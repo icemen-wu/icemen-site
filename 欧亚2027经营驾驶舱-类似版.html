@@ -536,9 +536,20 @@ t.sheetStubs=true}if(t.type=="array"){t.type="binary";var a=xk(e,t);t.type="arra
       configBusy = true;
       const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 20000);
       try {
-        const response = await fetch('./site-config.json', { cache: 'no-store', credentials: 'omit', signal: controller.signal });
-        if (!response.ok) throw new Error('无法读取云同步配置。');
-        const config = await response.json(), url = new URL(config.authApi);
+        let config = { authApi: 'https://api.icemen.bond' };
+        for (const configPath of ['./site-config.json', '../site-config.json', '/site-config.json']) {
+          try {
+            const response = await fetch(configPath, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
+            if (response.ok) {
+              const candidate = await response.json();
+              if (candidate && typeof candidate.authApi === 'string' && candidate.authApi.trim()) {
+                config = candidate;
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+        const url = new URL(config.authApi);
         if (url.protocol !== 'https:' && !(location.hostname === '127.0.0.1' && url.hostname === '127.0.0.1' && url.protocol === 'http:')) throw new Error('云同步服务需要使用HTTPS。');
         apiBase = url.href.replace(/\/$/, ''); retryDelay = 1500;
       } catch (error) {
