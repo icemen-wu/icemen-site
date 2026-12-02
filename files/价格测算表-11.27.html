@@ -1459,32 +1459,57 @@ init();
       error.requestAuthentication = authentication;
       throw error;
     }
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
-    try {
-      const headers = { Accept: 'application/json' };
-      if (authentication) headers.Authorization = 'Bearer ' + authentication;
-      if (body !== undefined) headers['Content-Type'] = 'application/json';
-      const response = await fetch(apiBase + path, {
-        method: body === undefined ? 'GET' : 'POST', headers,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        credentials: 'omit', cache: 'no-store', signal: controller.signal
-      });
-      let result;
-      try { result = await response.json(); } catch (_) { throw new Error('同步服务返回异常，请稍后重试。'); }
-      if (!response.ok) {
-        const error = new Error(result.message || '云同步暂时失败，请重试。');
-        error.status = response.status;
-        error.requestAuthentication = authentication;
-        error.code = result.error;
-        throw error;
-      }
-      return result;
-    } catch (error) {
-      if (error.name === 'AbortError') throw new Error('云同步连接超时，本机修改仍保留，请重试。');
-      if (error instanceof TypeError) throw new Error('无法连接云同步服务，本机修改仍保留。');
-      throw error;
-    } finally { clearTimeout(timeout); }
+    // A complete version library can contain product images and several
+    // months of detail data. Uploading or downloading that document can
+    // legitimately take longer than the short metadata requests. Keep the
+    // same requestId on retries so a response lost after the server commits
+    // is safely deduplicated by the API.
+    const isPriceDocument = path === API_PATH;
+    const timeoutMs = isPriceDocument ? (body === undefined ? 120000 : 180000) : 30000;
+    const maxAttempts = isPriceDocument ? 3 : 2;
+    const headers = { Accept: 'application/json' };
+    if (authentication) headers.Authorization = 'Bearer ' + authentication;
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    const serializedBody = body === undefined ? undefined : JSON.stringify(body);
+    let lastTransportError;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(apiBase + path, {
+          method: body === undefined ? 'GET' : 'POST', headers,
+          body: serializedBody, credentials: 'omit', cache: 'no-store', signal: controller.signal
+        });
+        let result;
+        try { result = await response.json(); } catch (_) { throw new Error('同步服务返回异常，请稍后重试。'); }
+        if (!response.ok) {
+          const error = new Error(result.message || '云同步暂时失败，请重试。');
+          error.status = response.status;
+          error.requestAuthentication = authentication;
+          error.code = result.error;
+          if (isPriceDocument && [502, 503, 504].includes(response.status) && attempt < maxAttempts) {
+            lastTransportError = error;
+            setMessage(`云同步服务暂时繁忙，正在安全重试（${attempt}/${maxAttempts - 1}）…`, 'pending');
+            await delay(Math.min(3000, 800 * attempt));
+            continue;
+          }
+          throw error;
+        }
+        return result;
+      } catch (error) {
+        const transport = error.name === 'AbortError' || error instanceof TypeError;
+        if (!transport) throw error;
+        lastTransportError = error;
+        if (attempt < maxAttempts) {
+          setMessage(isPriceDocument && body !== undefined
+            ? `云同步连接较慢，正在安全重试（${attempt}/${maxAttempts - 1}）…`
+            : '云同步连接较慢，正在重试…', 'pending');
+          await delay(Math.min(3000, 800 * attempt));
+        }
+      } finally { clearTimeout(timeout); }
+    }
+    if (lastTransportError?.name === 'AbortError') throw new Error('云同步连接超时，本机修改仍保留；请稍后再次点击保存，系统会继续使用同一请求安全重试。');
+    throw new Error('无法连接云同步服务，本机修改仍保留；请稍后再次点击保存。');
   }
 
   function handleError(error, context = '云同步失败') {
