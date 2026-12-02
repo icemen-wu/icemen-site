@@ -431,7 +431,9 @@ const PriceVersions = (() => {
       }
     }
     if (!items.length) return create(currentSnapshot, legacyInitial);
-    return { schema: 1, activeId: ids.has(library.activeId) ? library.activeId : items[0].id, items, ...(Array.isArray(library.importedSeeds)?{importedSeeds:[...new Set(library.importedSeeds.filter(id=>typeof id==='string'))]}:{}) };
+    const deletedVersionIds = Array.isArray(library.deletedVersionIds)
+      ? [...new Set(library.deletedVersionIds.filter(id => typeof id === 'string' && id.trim() && !ids.has(id)))] : [];
+    return { schema: 1, activeId: ids.has(library.activeId) ? library.activeId : items[0].id, items, ...(deletedVersionIds.length ? { deletedVersionIds } : {}), ...(Array.isArray(library.importedSeeds)?{importedSeeds:[...new Set(library.importedSeeds.filter(id=>typeof id==='string'))]}:{}) };
   }
 
   function existingLibrary(library) {
@@ -493,6 +495,7 @@ const PriceVersions = (() => {
       result.activeId = (result.items[index + 1] || result.items[index - 1]).id;
     }
     result.items.splice(index, 1);
+    result.deletedVersionIds = [...new Set([...(result.deletedVersionIds || []), versionId])];
     return { library: result, app: copy(find(result, result.activeId).state) };
   }
 
@@ -505,7 +508,32 @@ const PriceVersions = (() => {
     return result;
   }
 
-  return Object.freeze({ create, normalize, sync, add, duplicate, select, remove, rename });
+  function recover(primary, fallback) {
+    // Supplement missing entries only. The current library owns all matching
+    // versions, their contents, active selection and explicit deletion records.
+    if (!object(primary) || !Array.isArray(primary.items)) throw new Error('版本列表无效，请先创建一个版本');
+    const library = copy(primary);
+    const recoveredIds = [];
+    const ids = new Set(library.items.map(item => item.id));
+    const names = new Set(library.items.filter(item => typeof item.name === 'string').map(item => nameKey(item.name)));
+    const deleted = new Set(Array.isArray(library.deletedVersionIds) ? library.deletedVersionIds : []);
+    for (const candidate of Array.isArray(fallback?.items) ? fallback.items : []) {
+      if (!object(candidate) || typeof candidate.id !== 'string' || !candidate.id.trim()
+        || typeof candidate.name !== 'string' || !candidate.name.trim() || !validSnapshot(candidate.state)
+        || deleted.has(candidate.id) || ids.has(candidate.id) || names.has(nameKey(candidate.name))) continue;
+      library.items.push(copy(candidate));
+      ids.add(candidate.id);
+      names.add(nameKey(candidate.name));
+      recoveredIds.push(candidate.id);
+    }
+    if (recoveredIds.length && Array.isArray(fallback?.importedSeeds)) {
+      const seeds = fallback.importedSeeds.filter(id => recoveredIds.includes(id));
+      if (seeds.length) library.importedSeeds = [...new Set([...(library.importedSeeds || []), ...seeds])];
+    }
+    return { library, recoveredIds };
+  }
+
+  return Object.freeze({ create, normalize, sync, add, duplicate, select, remove, rename, recover });
 })();
 
 if (typeof module !== 'undefined' && module.exports) module.exports = PriceVersions;
@@ -1189,6 +1217,7 @@ function normalizeProcurement(r){Object.assign(r,procurement(r));return r;}
 const defaultLogic=()=>({mode:'source',masks:{product:{landed:true,shipping:true,storage:true,commission:true,ad:false,refund:false,currency:false,vat:false},sales:{landed:true,shipping:true,storage:true,commission:true,ad:true,refund:true,currency:false,vat:false},saihe:Object.fromEntries(Object.keys(costLabels).map(k=>[k,true]))}});
 const today=new Date();const defaultMonth=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}`;
 function fresh(){return {globalPlatforms:sourcePlatforms(),globalCategory:'',version:3,workspaceId:'main',periodSelection:{mode:'single',months:[],ranges:[]},rows:structuredClone(SOURCE.rows).map(normalizeProcurement),month:defaultMonth,columns:{owner:false,productType:false,platform:true,brand:false,model:true},global:Object.fromEntries(Object.entries(globalDefs).map(([k,v])=>[k,{enabled:true,value:v[2]}])),logic:{...defaultLogic(),platforms:Object.fromEntries(sourcePlatforms().map(p=>[p,defaultLogic()]))}};}
+let recoveredEmbeddedVersionIds=[],embeddedRecoveryOriginalVersions=null;
 let app=fresh(),initialSnapshot=null,expandedId=null,versions=null;let imageTarget=null,imageView=null,imageBusy=false,saveSequence=0,lastSavedAt=0;let versionAction=null;let logicPlatform=sourcePlatforms()[0]||'';let filters={query:'',platform:'',owner:'',productType:'',department:''};let confirmation=null;
 const $=id=>document.getElementById(id);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1301,13 +1330,14 @@ function validSnapshot(s){if(!s||s.version!==3||!Array.isArray(s.rows)||s.rows.l
 function loadSnapshot(s){if(!validSnapshot(s))throw Error('备份格式不匹配');const currentId=app.workspaceId||'main';app=upgradeSnapshot(s);app.workspaceId=currentId;expandedId=null;filters={query:'',platform:'',owner:'',productType:'',department:''};$('search').value='';render();save('数据与设置已恢复');}
 function downloadHtml(){save('正在生成 HTML');const doc=document.documentElement.cloneNode(true),payload=structuredClone(backupPayload()),workspaceId='export-'+Date.now()+'-'+Math.random().toString(16).slice(2);payload.app.workspaceId=workspaceId;for(const v of payload.versions.items)v.state.workspaceId=workspaceId;if(payload.initial)payload.initial.workspaceId=workspaceId;doc.querySelector('#embedded-state').textContent=JSON.stringify(payload).replace(/</g,'\\u003c');doc.querySelectorAll('dialog').forEach(d=>d.removeAttribute('open'));download('价格测算表_'+app.month+'.html','<!doctype html>\n'+doc.outerHTML,'text/html;charset=utf-8');status('已生成 HTML，包含所有版本及备注');}
 function openSettings(id){if(id==='globalPanel'){if(filters.productType&&app.globalCategory!==filters.productType){app.globalCategory=filters.productType;save('应用品类已按左侧筛选设置');}renderGlobalCategory();}for(const panel of $('settingsDialog').querySelectorAll('details'))panel.open=panel.id===id;$('settingsDialog').showModal();$('settingsDialog').scrollTop=0;}
-function applyBudgetSeed(){if(!BUDGET_SEED||!Array.isArray(BUDGET_SEED.rows)||versions.importedSeeds?.includes(BUDGET_SEED.id))return false;if(versions.items.some(v=>v.id===BUDGET_SEED.id)){versions.importedSeeds=[...new Set([...(versions.importedSeeds||[]),BUDGET_SEED.id])];return false;}syncVersions();const snapshot=fresh();snapshot.workspaceId=app.workspaceId||'main';snapshot.rows=structuredClone(BUDGET_SEED.rows);snapshot.sourceName=BUDGET_SEED.sourceName;snapshot.month=BUDGET_SEED.months[0];snapshot.globalPlatforms=platformsOf(snapshot.rows);snapshot.globalCategory='';snapshot.columns={owner:true,productType:true,platform:true,brand:false,model:true};snapshot.logic.platforms=Object.fromEntries(snapshot.globalPlatforms.map(p=>[p,defaultLogic()]));const result=PriceVersions.add(versions,snapshot,{name:versionNameAvailable(BUDGET_SEED.name),note:BUDGET_SEED.note,base:'current'}),entry=result.library.items.find(v=>v.id===result.library.activeId);entry.id=BUDGET_SEED.id;result.library.activeId=entry.id;result.library.importedSeeds=[...new Set([...(versions.importedSeeds||[]),entry.id])];versions=result.library;app=upgradeSnapshot(entry.state);return true;}
+function applyBudgetSeed(){if(!BUDGET_SEED||!Array.isArray(BUDGET_SEED.rows)||versions.importedSeeds?.includes(BUDGET_SEED.id)||versions.deletedVersionIds?.includes(BUDGET_SEED.id))return false;if(versions.items.some(v=>v.id===BUDGET_SEED.id)){versions.importedSeeds=[...new Set([...(versions.importedSeeds||[]),BUDGET_SEED.id])];return false;}syncVersions();const snapshot=fresh();snapshot.workspaceId=app.workspaceId||'main';snapshot.rows=structuredClone(BUDGET_SEED.rows);snapshot.sourceName=BUDGET_SEED.sourceName;snapshot.month=BUDGET_SEED.months[0];snapshot.globalPlatforms=platformsOf(snapshot.rows);snapshot.globalCategory='';snapshot.columns={owner:true,productType:true,platform:true,brand:false,model:true};snapshot.logic.platforms=Object.fromEntries(snapshot.globalPlatforms.map(p=>[p,defaultLogic()]));const result=PriceVersions.add(versions,snapshot,{name:versionNameAvailable(BUDGET_SEED.name),note:BUDGET_SEED.note,base:'current'}),entry=result.library.items.find(v=>v.id===result.library.activeId);entry.id=BUDGET_SEED.id;result.library.activeId=entry.id;result.library.importedSeeds=[...new Set([...(versions.importedSeeds||[]),entry.id])];versions=result.library;app=upgradeSnapshot(entry.state);return true;}
 async function init(){
  const embedded=JSON.parse($('embedded-state').textContent||'null');
  if(embedded?.app&&validSnapshot(embedded.app)){app=upgradeSnapshot(embedded.app);initialSnapshot=upgradeSnapshot(embedded.initial);status('已加载此 HTML 内保存的数据');}
  try{const saved=JSON.parse(localStorage.getItem(stateKey())||'null');if(validSnapshot(saved)){app=upgradeSnapshot(saved);status('已加载上次保存的数据');}const initial=JSON.parse(localStorage.getItem(initialKey())||'null');if(validSnapshot(initial))initialSnapshot=upgradeSnapshot(initial);}catch(e){status('已加载文件数据；浏览器记录读取失败，可导入备份');}
  let storedVersions=null;try{storedVersions=JSON.parse(localStorage.getItem(versionsKey())||'null');}catch(_){}try{versions=prepareVersionLibrary(storedVersions||embedded?.versions,app,initialSnapshot,false);const current=activeVersion();if(current){const workspaceId=app.workspaceId;app=upgradeSnapshot(current.state);app.workspaceId=workspaceId;}}catch(e){versions=PriceVersions.create(app,initialSnapshot);status('已保留当前数据；版本库读取失败，可导入完整备份');}
  if(PricePersistence.available()){try{const stored=await PricePersistence.read(app.workspaceId||'main');let localTime=0;try{localTime=Number(localStorage.getItem(savedAtKey())||0);}catch(_){}lastSavedAt=Math.max(lastSavedAt,Number.isFinite(localTime)?localTime:0);if(stored&&stored.savedAt>localTime&&validSnapshot(stored.app)){const workspaceId=app.workspaceId;versions=prepareVersionLibrary(stored.versions,stored.app,stored.initial,false);app=upgradeSnapshot(activeVersion().state);app.workspaceId=workspaceId;initialSnapshot=upgradeSnapshot(stored.initial);lastSavedAt=stored.savedAt;status('已加载上次保存的图片与数据');}}catch(_){status('已加载文件与浏览器数据；图片存储暂不可用');}}
+ if(embedded?.versions){const recovery=PriceVersions.recover(versions,embedded.versions);if(recovery.recoveredIds.length){embeddedRecoveryOriginalVersions=structuredClone(versions);versions=recovery.library;recoveredEmbeddedVersionIds=recovery.recoveredIds;status('已找回 '+recoveredEmbeddedVersionIds.length+' 个未显示版本，当前版本修改已保留');}}
  const budgetAdded=applyBudgetSeed();render();if(budgetAdded)save('已新增2027年部门预算版本，原有版本可切换查看');
  $('productImageFile').addEventListener('change',async e=>{const files=Array.from(e.target.files||[]),target=imageTarget;try{await uploadImages(files,target);}catch(err){status('图片上传失败：'+err.message);}finally{e.target.value='';}});
  $('selectedHead').addEventListener('click',e=>{const btn=e.target.closest('button');if(!btn)return;if(btn.dataset.uploadImage)chooseImages(btn.dataset.uploadImage);if(btn.dataset.imageCover)openImage(btn.dataset.imageCover);if(btn.dataset.viewImage)openImage(btn.dataset.imageRow,btn.dataset.viewImage);});
@@ -1611,11 +1641,18 @@ init();
       return false;
     }
     if (!Number.isSafeInteger(result.revision) || result.revision < 1) throw new Error('云端版本号无效，未替换本机数据。');
-    validateDocument(result.document);
+    const cloudLibrary = validateDocument(result.document);
     remoteRevision = Math.max(remoteRevision, result.revision);
     refreshButtons();
     const currentGeneration = generation;
     const current = captureDocument();
+    // Keep missing versions, even when the two libraries have the same count.
+    // Explicit deletions travel with the library and are respected by recover().
+    const recovery = PriceVersions.recover(cloudLibrary, current.versions);
+    const recoveredCount = recovery.recoveredIds.length;
+    const incoming = recoveredCount
+      ? { ...result.document, versions: recovery.library }
+      : result.document;
     const [currentFingerprint, cloudFingerprint] = await Promise.all([fingerprint(current), fingerprint(result.document)]);
     if (generation !== currentGeneration) {
       setMessage('读取期间本机数据已修改，未自动覆盖；请保存或手动加载云端。', 'pending');
@@ -1640,11 +1677,12 @@ init();
       return false;
     }
     const appliedGeneration = generation;
-    const restored = await replaceLocalDocument(result.document);
+    const restored = await replaceLocalDocument(incoming);
     revision = result.revision; remoteRevision = result.revision;
-    baseline = await fingerprint(restored); lastUpdatedAt = result.updatedAt || '';
-    dirty = generation !== appliedGeneration; pendingRequest = null; persistMetadata();
-    setMessage(dirty ? '已加载云端，之后的本机修改尚未同步；原本机内容也已备份。'
+    baseline = recoveredCount ? cloudFingerprint : await fingerprint(restored); lastUpdatedAt = result.updatedAt || '';
+    dirty = recoveredCount > 0 || generation !== appliedGeneration; pendingRequest = null; persistMetadata();
+    setMessage(recoveredCount ? `已保留云端最新数据，并补回 ${recoveredCount} 个缺失版本。请点击“保存并发布”同步完整版本库。`
+      : dirty ? '已加载云端，之后的本机修改尚未同步；原本机内容也已备份。'
       : '已加载云端全部版本；原本机内容可从“恢复本机备份”找回。', dirty ? 'pending' : 'success');
     return true;
   }
@@ -1852,7 +1890,17 @@ init();
     makeInterface(); installHooks();
     const initialGeneration = generation;
     const initialFingerprint = await fingerprint(captureDocument());
-    if (baseline && initialFingerprint !== baseline) dirty = true;
+    if (baseline && initialFingerprint !== baseline) {
+      // Recovering file versions is distinct from unsaved edits. This lets the
+      // cloud's latest shared versions load before we append the missing ones.
+      let beforeRecoveryFingerprint = '';
+      if (!dirty && typeof embeddedRecoveryOriginalVersions !== 'undefined' && embeddedRecoveryOriginalVersions) {
+        const beforeRecovery = captureDocument();
+        beforeRecovery.versions = clone(embeddedRecoveryOriginalVersions);
+        beforeRecoveryFingerprint = await fingerprint(beforeRecovery);
+      }
+      if (beforeRecoveryFingerprint !== baseline) dirty = true;
+    }
     if (generation !== initialGeneration) dirty = true;
     persistMetadata(); initialized = true;
     void refreshBackupEntries();
