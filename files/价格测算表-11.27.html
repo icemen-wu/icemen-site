@@ -1397,6 +1397,7 @@ init();
   const API_PATH = '/api/data/price-calculator';
   const MAX_BYTES = 19 * 1024 * 1024;
   const BACKUP_DB = 'icemen-price-cloud-backups-v1';
+  const AUTO_SYNC_MS = 60000;
   const clone = value => structuredClone(value);
   const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
   let ui, apiBase = '', localWorkspaceId = '', metaKey = '';
@@ -1405,6 +1406,7 @@ init();
   let saveBusy = false, loadBusy = false, saveQueued = false, pollBusy = false;
   let initialized = false, startupCheck = Promise.resolve(), pendingRequest = null;
   let backupDatabase, backupEntries = [], metadata = {};
+  let cloudChecked = false, autoSyncBusy = false;
 
   function captureDocument() {
     const document = { app: clone(app), initial: clone(initialSnapshot), versions: clone(versions) };
@@ -1461,7 +1463,7 @@ init();
     persistMetadata();
     if (!saveBusy && initialized) setMessage(remoteRevision > revision
       ? '本机有未同步修改，其他电脑也有更新；请先核对云端版本。'
-      : '本机有未同步修改，点击“保存并发布”同步全部版本。', 'pending');
+      : '本机有修改，将在1分钟内自动同步；也可点击“保存并发布”。', 'pending');
   }
 
   function session() {
@@ -1481,7 +1483,7 @@ init();
     ui.restore.disabled = loadBusy || saveBusy;
   }
 
-  async function apiRequest(path, body, authentication = session()?.token) {
+  async function apiRequest(path, body, authentication = session()?.token, { silent = false } = {}) {
     if (!apiBase) throw new Error('同步服务尚未连接，请稍后重试。');
     if (path !== '/api/login' && !authentication) {
       const error = new Error('请先登录同步；本机数据会继续保留。');
@@ -1519,7 +1521,7 @@ init();
           error.code = result.error;
           if (isPriceDocument && [502, 503, 504].includes(response.status) && attempt < maxAttempts) {
             lastTransportError = error;
-            setMessage(`云同步服务暂时繁忙，正在安全重试（${attempt}/${maxAttempts - 1}）…`, 'pending');
+            if (!silent) setMessage(`云同步服务暂时繁忙，正在安全重试（${attempt}/${maxAttempts - 1}）…`, 'pending');
             await delay(Math.min(3000, 800 * attempt));
             continue;
           }
@@ -1531,7 +1533,7 @@ init();
         if (!transport) throw error;
         lastTransportError = error;
         if (attempt < maxAttempts) {
-          setMessage(isPriceDocument && body !== undefined
+          if (!silent) setMessage(isPriceDocument && body !== undefined
             ? `云同步连接较慢，正在安全重试（${attempt}/${maxAttempts - 1}）…`
             : '云同步连接较慢，正在重试…', 'pending');
           await delay(Math.min(3000, 800 * attempt));
@@ -1633,8 +1635,9 @@ init();
     return restored;
   }
 
-  async function acceptCloud(result, { manual = false, startedAtGeneration = generation } = {}) {
+  async function acceptCloud(result, { manual = false, startedAtGeneration = generation, startup = false } = {}) {
     if (!result.exists) {
+      cloudChecked = true;
       revision = 0; remoteRevision = 0; lastUpdatedAt = '';
       persistMetadata(); refreshButtons();
       setMessage('云端尚无数据，点击“保存并发布”首次同步全部版本。', dirty ? 'pending' : '');
@@ -1642,6 +1645,7 @@ init();
     }
     if (!Number.isSafeInteger(result.revision) || result.revision < 1) throw new Error('云端版本号无效，未替换本机数据。');
     const cloudLibrary = validateDocument(result.document);
+    cloudChecked = true;
     remoteRevision = Math.max(remoteRevision, result.revision);
     refreshButtons();
     const currentGeneration = generation;
@@ -1658,7 +1662,8 @@ init();
       setMessage('读取期间本机数据已修改，未自动覆盖；请保存或手动加载云端。', 'pending');
       return false;
     }
-    if (!manual && (dirty || generation !== startedAtGeneration)) {
+    const restoreOnOpen = startup && generation === 0 && startedAtGeneration === 0;
+    if (!manual && ((dirty && !restoreOnOpen) || generation !== startedAtGeneration)) {
       setMessage('云端已有数据；本机有未同步修改，未自动覆盖。可先加载云端，本机内容会独立备份。', 'pending');
       return false;
     }
@@ -1672,7 +1677,7 @@ init();
     const backupGeneration = generation;
     try { await writeBackup(current, manual ? '手动加载云端前' : '自动加载云端前'); }
     catch (_) { throw new Error('无法保存完整本机备份，未加载云端。请先保留本机数据或使用页面的备份功能。'); }
-    if (generation !== backupGeneration || (!manual && dirty)) {
+    if (generation !== backupGeneration || (!manual && dirty && !restoreOnOpen)) {
       setMessage('备份期间本机又有修改，已停止加载云端，现有数据保留。', 'pending');
       return false;
     }
@@ -1681,55 +1686,72 @@ init();
     revision = result.revision; remoteRevision = result.revision;
     baseline = recoveredCount ? cloudFingerprint : await fingerprint(restored); lastUpdatedAt = result.updatedAt || '';
     dirty = recoveredCount > 0 || generation !== appliedGeneration; pendingRequest = null; persistMetadata();
-    setMessage(recoveredCount ? `已保留云端最新数据，并补回 ${recoveredCount} 个缺失版本。请点击“保存并发布”同步完整版本库。`
-      : dirty ? '已加载云端，之后的本机修改尚未同步；原本机内容也已备份。'
-      : '已加载云端全部版本；原本机内容可从“恢复本机备份”找回。', dirty ? 'pending' : 'success');
+    setMessage(recoveredCount ? `已保留云端最新数据，并补回 ${recoveredCount} 个缺失版本；将在1分钟内自动同步。`
+      : dirty ? '已加载云端，之后的修改将在1分钟内自动同步；原本机内容也已备份。'
+      : '已自动加载云端最新全部版本；原本机内容可从“恢复本机备份”找回。', dirty ? 'pending' : 'success');
     return true;
   }
 
-  async function loadCloud(manual = false) {
+  async function loadCloud(manual = false, { startup = false } = {}) {
     if (loadBusy || saveBusy) return false;
     loadBusy = true; refreshButtons();
     const startedAtGeneration = generation;
+    setMessage(startup ? '正在自动加载云端最新数据…' : '正在加载云端最新数据…', 'pending');
     try {
       const result = await apiRequest(API_PATH);
-      return await acceptCloud(result, { manual, startedAtGeneration });
-    } catch (error) { handleError(error, '加载云端失败'); return false; }
+      return await acceptCloud(result, { manual, startedAtGeneration, startup });
+    } catch (error) { cloudChecked = false; handleError(error, '加载云端失败'); return false; }
     finally { loadBusy = false; refreshButtons(); }
   }
 
-  async function saveCloud() {
-    if (saveBusy) { saveQueued = true; return; }
+  async function saveCloud({ automatic = false } = {}) {
+    if (saveBusy) { if (!automatic) saveQueued = true; return; }
     await startupCheck;
-    if (saveBusy) { saveQueued = true; return; }
+    if (saveBusy) { if (!automatic) saveQueued = true; return; }
+    if (pollBusy) { if (!automatic) setMessage('正在检查云端更新，修改已保留并会自动同步。', 'pending'); return; }
     if (!apiBase) { setMessage('云同步正在连接，请稍后再次点击“保存并发布”；本机修改仍保留。', 'pending'); return; }
     if (loadBusy) { setMessage('正在读取云端，请稍后再点击“保存并发布”；本机修改仍保留。', 'pending'); return; }
     if (!session()) {
       setMessage('修改已保留在当前页面；请登录同步，再点击“保存并发布”。', 'pending');
       refreshButtons(); return;
     }
+    if (!cloudChecked) {
+      await loadCloud(false, { startup: true });
+      if (!cloudChecked || saveBusy || loadBusy) return;
+    }
+    if (automatic && ((!dirty && !pendingRequest) || (remoteRevision > revision && !pendingRequest) || !session())) return;
     saveBusy = true; refreshButtons();
     let completed = false;
     try {
-      const document = captureDocument();
-      const bytes = new TextEncoder().encode(JSON.stringify(document)).byteLength;
-      if (bytes > MAX_BYTES) throw new Error('完整数据超过当前云同步容量（19 MiB），未删减任何版本或图片；本机数据仍保留。');
-      const sentGeneration = generation;
-      const sentFingerprint = await fingerprint(document);
-      if (!pendingRequest || pendingRequest.fingerprint !== sentFingerprint || pendingRequest.baseRevision !== revision) {
-        pendingRequest = { requestId: crypto.randomUUID(), baseRevision: revision, document, fingerprint: sentFingerprint };
+      // Finish an uncertain request before sending a newer edit. Its response
+      // may have been lost after the server committed, so preserve the exact
+      // request identity and document until the API confirms success or conflict.
+      if (!pendingRequest) {
+        const document = captureDocument();
+        const bytes = new TextEncoder().encode(JSON.stringify(document)).byteLength;
+        if (bytes > MAX_BYTES) throw new Error('完整数据超过当前云同步容量（19 MiB），未删减任何版本或图片；本机数据仍保留。');
+        const sentGeneration = generation;
+        const sentFingerprint = await fingerprint(document);
+        if (automatic && sentFingerprint === baseline) {
+          if (generation === sentGeneration) { dirty = false; persistMetadata(); }
+          return;
+        }
+        pendingRequest = { requestId: crypto.randomUUID(), baseRevision: revision, document, fingerprint: sentFingerprint, generation: sentGeneration };
       }
-      setMessage('正在保存全部版本到云端…', 'pending');
+      const request = pendingRequest;
+      setMessage(automatic ? '正在自动同步全部版本到云端…' : '正在保存全部版本到云端…', 'pending');
       const result = await apiRequest(API_PATH, {
-        baseRevision: pendingRequest.baseRevision, document: pendingRequest.document, requestId: pendingRequest.requestId
+        baseRevision: request.baseRevision, document: request.document, requestId: request.requestId
       });
       if (!result.ok || !Number.isSafeInteger(result.revision) || result.revision < 1) throw new Error('云端未返回有效保存结果，请核对后重试。');
-      revision = result.revision; remoteRevision = result.revision;
-      baseline = sentFingerprint; lastUpdatedAt = result.updatedAt || '';
+      revision = result.revision; remoteRevision = Math.max(remoteRevision, result.revision);
+      baseline = request.fingerprint; lastUpdatedAt = result.updatedAt || '';
       pendingRequest = null;
-      dirty = generation !== sentGeneration;
+      dirty = generation !== request.generation;
       persistMetadata(); completed = true;
-      setMessage(dirty ? '本次全部版本已同步；之后新增的修改还需点击“保存并发布”。' : '全部版本已同步到云端，其他电脑登录后可加载。', dirty ? 'pending' : 'success');
+      setMessage(dirty ? '本次全部版本已同步；之后新增的修改将在下一分钟自动同步。'
+        : automatic ? '已自动同步全部版本到云端 · ' + new Date().toLocaleTimeString('zh-CN')
+        : '全部版本已同步到云端，其他电脑打开后会自动加载。', dirty ? 'pending' : 'success');
     } catch (error) {
       if (error.status === 409 || error.code === 'revision_conflict') {
         pendingRequest = null; saveQueued = false;
@@ -1744,18 +1766,38 @@ init();
     }
   }
 
-  async function pollCloud() {
-    if (!initialized || document.visibilityState === 'hidden' || !session() || saveBusy || loadBusy || pollBusy) return;
+  async function pollCloud({ forAutoSync = false } = {}) {
+    if (!initialized || (!forAutoSync && document.visibilityState === 'hidden') || !session() || saveBusy || loadBusy || pollBusy || (autoSyncBusy && !forAutoSync)) return false;
     pollBusy = true;
+    let shouldLoad = false;
     try {
-      const result = await apiRequest(API_PATH + '?metadata=1');
+      const result = await apiRequest(API_PATH + '?metadata=1', undefined, session()?.token, { silent: true });
       if (result.exists && Number.isSafeInteger(result.revision) && result.revision > revision) {
         remoteRevision = result.revision;
-        setMessage(dirty ? '其他电脑已更新云端，本机也有未同步修改；未覆盖任何数据。'
-          : '其他电脑已更新，点击“加载云端”查看最新全部版本。', 'pending');
+        shouldLoad = !dirty;
+        if (dirty) setMessage('其他电脑已更新云端，本机也有修改；已暂停自动同步，请先核对双方数据。', 'pending');
       }
-    } catch (error) { if (error.status === 401) handleError(error); }
+    } catch (error) { if (error.status === 401) handleError(error); return false; }
     finally { pollBusy = false; refreshButtons(); }
+    if (shouldLoad) return await loadCloud(false);
+    return true;
+  }
+
+  async function autoSyncTick() {
+    if (!initialized || !apiBase || !session() || saveBusy || loadBusy || pollBusy || autoSyncBusy) return;
+    autoSyncBusy = true;
+    try {
+      if (!cloudChecked) {
+        await loadCloud(false, { startup: true });
+        if (!cloudChecked) return;
+      }
+      if (pendingRequest) {
+        await saveCloud({ automatic: true });
+        return;
+      }
+      if (!await pollCloud({ forAutoSync: true })) return;
+      if (dirty && remoteRevision <= revision) await saveCloud({ automatic: true });
+    } finally { autoSyncBusy = false; }
   }
 
   function element(tag, properties = {}, text) {
@@ -1775,6 +1817,9 @@ init();
     const load = element('button', { type: 'button', hidden: true }, '加载云端');
     const restore = element('button', { type: 'button', hidden: true }, '恢复本机备份');
     bar.append(statusNode, login, load, restore);
+    const policy = element('small', { id: 'price-cloud-sync-policy' }, '打开时自动加载云端最新数据 · 有修改时每1分钟自动同步');
+    policy.style = 'flex-basis:100%;color:#647a82';
+    bar.append(policy);
     const loginDialog = element('dialog', { className: 'price-cloud-dialog' });
     const loginForm = element('form');
     const password = element('input', { id: 'price-cloud-password', type: 'password', autocomplete: 'current-password', required: true, maxLength: 64 });
@@ -1793,7 +1838,7 @@ init();
     const backupCancel = element('button', { type: 'button' }, '取消');
     const backupSubmit = element('button', { type: 'submit', className: 'primary' }, '恢复所选备份');
     const backupActions = element('div', { className: 'cloud-actions' }); backupActions.append(backupCancel, backupSubmit);
-    backupForm.append(element('h2', {}, '恢复本机备份'), element('p', { className: 'cloud-help' }, '备份包含当时全部版本、备注、图片和月度数据。恢复后不会自动覆盖云端，需要再次点击“保存并发布”。'), element('label', { htmlFor: backupSelect.id }, '选择备份时间'), backupSelect, backupMessage, backupActions);
+    backupForm.append(element('h2', {}, '恢复本机备份'), element('p', { className: 'cloud-help' }, '备份包含当时全部版本、备注、图片和月度数据。恢复后将在1分钟内自动同步到云端，也可点击“保存并发布”立即同步。'), element('label', { htmlFor: backupSelect.id }, '选择备份时间'), backupSelect, backupMessage, backupActions);
     backupDialog.append(backupForm);
     for (const node of [style, bar, loginDialog, backupDialog]) node.dataset.priceCloudSync = '';
     document.head.append(style);
@@ -1811,7 +1856,7 @@ init();
         if (typeof result.token !== 'string' || !result.token || !Number.isFinite(result.expiresAt) || result.expiresAt <= Date.now()) throw new Error('服务未返回有效登录信息。');
         sessionStorage.setItem(SESSION_KEY, JSON.stringify({ token: result.token, until: result.expiresAt }));
         password.value = ''; loginDialog.close(); refreshButtons();
-        startupCheck = loadCloud(false); await startupCheck;
+        startupCheck = loadCloud(false, { startup: true }); await startupCheck;
       } catch (error) { password.value = ''; loginMessage.textContent = error.message; }
       finally { loginSubmit.disabled = false; }
     });
@@ -1831,12 +1876,12 @@ init();
       const startedAtGeneration = generation;
       try {
         const restored = await readBackup(backupSelect.value); validateDocument(restored);
-        if (!confirm('将恢复所选备份中的全部版本。当前页面内容会另存为备份，云端不会自动改变，是否继续？')) return;
+        if (!confirm('将恢复所选备份中的全部版本，并在1分钟内自动同步到云端。当前页面内容会另存为备份，是否继续？')) return;
         await writeBackup(captureDocument(), '恢复其他备份前');
         if (generation !== startedAtGeneration) throw new Error('恢复期间本机又有修改，已停止替换。');
         await replaceLocalDocument(restored);
         markDirty(); pendingRequest = null; backupDialog.close();
-        setMessage('已恢复本机全部版本备份，尚未同步；请核对后点击“保存并发布”。', 'pending');
+        setMessage('已恢复本机全部版本备份，将在1分钟内自动同步；也可点击“保存并发布”立即同步。', 'pending');
       } catch (error) { backupMessage.textContent = error.message; }
       finally { backupSubmit.disabled = false; loadBusy = false; refreshButtons(); }
     });
@@ -1869,9 +1914,11 @@ init();
       persistMetadata();
       event.preventDefault(); event.returnValue = '';
     });
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') void pollCloud(); });
-    window.addEventListener('focus', () => { void pollCloud(); });
-    setInterval(() => { void pollCloud(); }, 30000);
+    const resumeSync = () => { if (dirty || !cloudChecked) void autoSyncTick(); else void pollCloud(); };
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') resumeSync(); });
+    window.addEventListener('focus', resumeSync);
+    window.addEventListener('online', resumeSync);
+    setInterval(() => { void autoSyncTick(); }, AUTO_SYNC_MS);
   }
 
   async function initialize() {
@@ -1923,8 +1970,8 @@ init();
     const url = new URL(config.authApi);
     if (url.protocol !== 'https:' && !(location.hostname === '127.0.0.1' && url.hostname === '127.0.0.1' && url.protocol === 'http:')) throw new Error('云同步服务需要使用 HTTPS。');
     apiBase = url.href.replace(/\/$/, '');
-    if (session()) startupCheck = loadCloud(false);
-    else setMessage('登录同步后，点击“保存并发布”可将全部版本保存到云端。', dirty ? 'pending' : '');
+    if (session()) startupCheck = loadCloud(false, { startup: true });
+    else setMessage('登录后会自动加载云端最新数据；有修改时每1分钟自动同步。', dirty ? 'pending' : '');
     refreshButtons();
     await startupCheck;
   }
@@ -1935,6 +1982,5 @@ init();
 
   start();
 })();
-
 </script>
 </body></html>
