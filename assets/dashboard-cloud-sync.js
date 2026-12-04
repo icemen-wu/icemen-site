@@ -9,9 +9,10 @@
   const API_PATH = '/api/data/operating-dashboard';
   const BACKUP_DB = 'icemen-operating-dashboard-backups-v1';
   const MAX_BYTES = 19 * 1024 * 1024;
+  const AUTO_SYNC_INTERVAL_MS = 60000;
   let ui, apiBase = '', initialized = false, applying = false;
   let revision = 0, remoteRevision = 0, baseline = '', dirty = false, generation = 0, updatedAt = '';
-  let saveBusy = false, loadBusy = false, pollBusy = false, pendingRequest = null;
+  let saveBusy = false, loadBusy = false, pollBusy = false, autoSyncBusy = false, pendingRequest = null;
   let startupCheck = Promise.resolve(), backupDatabase, backupEntries = [];
   let configBusy = false, needsFullLoad = true, retryTimer = null, retryDelay = 1500;
 
@@ -36,13 +37,31 @@
         !Array.isArray(value.rows) || !value.rows.length || value.rows.length > 100000) {
       throw new Error('经营数据格式不正确，未替换本机数据。');
     }
-    for (const row of value.rows) {
-      if (!row || typeof row !== 'object' || Array.isArray(row) ||
-          !/^20\d{2}(0[1-9]|1[0-2])$/.test(String(row['月份'] || '')) ||
-          numeric.some(key => !Object.hasOwn(row, key) ||
-            !(row[key] === null || ((typeof row[key] === 'number' || typeof row[key] === 'string') && Number.isFinite(Number(row[key])))))) {
-        throw new Error('经营明细缺少有效月份、销量、销售额或利润，未替换数据。');
+    // Excel leaves trailing blank cells as `undefined`, and some historical
+    // uploads contain an empty/legacy month value.  Preserve those rows and
+    // normalize the missing numeric cells to null so the complete dataset can
+    // still be saved and synchronized instead of being rejected wholesale.
+    value.rows = value.rows.map(row => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) {
+        throw new Error('经营明细包含无法识别的数据行，未替换本机数据。');
       }
+      const normalized = { ...row };
+      if (!Object.hasOwn(normalized, '月份') || normalized['月份'] === undefined) normalized['月份'] = null;
+      else if (normalized['月份'] !== null) normalized['月份'] = String(normalized['月份']).replace(/\.0$/, '').trim();
+      for (const key of numeric) {
+        const cell = normalized[key];
+        if (!Object.hasOwn(normalized, key) || cell === undefined || cell === '' ||
+            !(cell === null || (typeof cell === 'number' && Number.isFinite(cell)) ||
+              (typeof cell === 'string' && Number.isFinite(Number(cell))))) normalized[key] = null;
+      }
+      for (const key of Object.keys(normalized)) {
+        if (normalized[key] === undefined) normalized[key] = null;
+        else if (normalized[key] !== null && !['string', 'boolean'].includes(typeof normalized[key]) &&
+            !(typeof normalized[key] === 'number' && Number.isFinite(normalized[key]))) normalized[key] = null;
+      }
+      return normalized;
+    });
+    for (const row of value.rows) {
       for (const [key, cell] of Object.entries(row)) {
         if (['__proto__', 'constructor', 'prototype'].includes(key) ||
             !(cell === null || ['string', 'boolean'].includes(typeof cell) || (typeof cell === 'number' && Number.isFinite(cell)))) {
@@ -69,7 +88,7 @@
     if (!ui) return;
     ui.status.textContent = text;
     ui.bar.dataset.kind = kind;
-    ui.save.textContent = saveBusy ? '正在保存…' : '保存更新';
+    ui.save.textContent = saveBusy ? '正在保存…' : '保存并发布';
   }
 
   function persistMetadata() {
@@ -83,7 +102,7 @@
     persistMetadata();
     if (!saveBusy) message(remoteRevision > revision
       ? '其他电脑有新数据，稍后将先备份本机修改，再自动加载最新数据。'
-      : '数据已在本机更新，点击“保存更新”同步到其他电脑。', 'pending');
+      : '数据已在本机更新，将在下一分钟自动同步；也可点击“保存并发布”立即同步。', 'pending');
     refreshButtons();
   }
 
@@ -103,7 +122,7 @@
     ui.load.disabled = !apiBase || saveBusy || loadBusy;
     ui.restore.hidden = !backupEntries.length;
     ui.restore.disabled = saveBusy || loadBusy;
-    ui.save.textContent = saveBusy ? '正在保存…' : '保存更新';
+    ui.save.textContent = saveBusy ? '正在保存…' : '保存并发布';
   }
 
   async function apiRequest(path, body, token = session()?.token) {
@@ -212,7 +231,7 @@
       if (revision > 0) throw new Error('云端数据暂不可用，保留本机数据，请稍后重试。');
       remoteRevision = 0;
       needsFullLoad = false;
-      message('云端尚无经营数据，点击“保存更新”首次同步整份数据。', 'pending');
+      message('云端尚无经营数据；本机修改将在下一分钟自动同步，也可点击“保存并发布”立即同步。', 'pending');
       return false;
     }
     if (!Number.isSafeInteger(result.revision) || result.revision < 1) throw new Error('云端版本号无效，未替换数据。');
@@ -230,7 +249,7 @@
       revision = result.revision; baseline = localFingerprint; dirty = false;
       updatedAt = result.updatedAt || ''; pendingRequest = null; persistMetadata();
       needsFullLoad = false; retryDelay = 1500;
-      message('经营数据已与云端一致，其他电脑可查看相同数据。', 'success'); return true;
+      message('经营数据已与云端一致，每分钟自动检查并同步修改。', 'success'); return true;
     }
     const hadUnsavedChanges = dirty;
     const backupGeneration = generation;
@@ -266,41 +285,56 @@
     finally { loadBusy = false; refreshButtons(); }
   }
 
-  async function saveCloud() {
+  async function saveCloud({ automatic = false } = {}) {
     await startupCheck;
-    if (saveBusy || loadBusy || bridge.isImporting?.()) return;
+    if (saveBusy || loadBusy || pollBusy || bridge.isImporting?.()) return;
+    if (automatic && ((!dirty && !pendingRequest) || !apiBase || !session() ||
+        (remoteRevision > revision && !pendingRequest))) return;
     if (!apiBase) {
       message(location.protocol === 'file:' ? '当前为本地文件，数据仅保留在本机；请从工作台网站打开以同步。'
         : '云同步暂未连接，正在自动重连；连上后请再次保存，本机数据仍保留。', 'pending');
       scheduleRefresh(true); return;
     }
-    if (!session()) { message('请登录同步，再点击“保存更新”；本机数据仍保留。', 'pending'); openLogin(); return; }
+    if (!session()) { message('请登录同步，再点击“保存并发布”；本机数据仍保留。', 'pending'); openLogin(); return; }
+    // Never publish an unchecked startup snapshot. An uncertain POST is retried
+    // first with its original identity because the server may have committed it.
+    if (needsFullLoad && !pendingRequest) {
+      await loadCloud(true);
+      if (needsFullLoad || saveBusy || loadBusy || bridge.isImporting?.()) return;
+      if (automatic && !dirty) return;
+    }
     saveBusy = true; refreshButtons();
     let conflict = false;
     try {
-      const document = validateDocument(bridge.capture());
-      if (new TextEncoder().encode(JSON.stringify(document)).byteLength > MAX_BYTES) throw new Error('完整数据超过19 MiB，未删减任何内容；请减少数据量后重试。');
-      const sentGeneration = generation, sentFingerprint = await fingerprint(document);
-      if (!pendingRequest || pendingRequest.fingerprint !== sentFingerprint || pendingRequest.baseRevision !== revision) {
-        pendingRequest = { requestId: crypto.randomUUID(), baseRevision: revision, document, fingerprint: sentFingerprint };
+      if (!pendingRequest) {
+        const document = validateDocument(bridge.capture());
+        if (new TextEncoder().encode(JSON.stringify(document)).byteLength > MAX_BYTES) throw new Error('完整数据超过19 MiB，未删减任何内容；请减少数据量后重试。');
+        const sentGeneration = generation, sentFingerprint = await fingerprint(document);
+        if (automatic && sentFingerprint === baseline) {
+          if (generation === sentGeneration) { dirty = false; persistMetadata(); }
+          message('经营数据已与云端一致，每分钟自动检查修改。', 'success');
+          return;
+        }
+        pendingRequest = { requestId: crypto.randomUUID(), baseRevision: revision, document, fingerprint: sentFingerprint, generation: sentGeneration };
       }
-      message('正在保存整份经营数据到云端…', 'pending');
+      const request = pendingRequest;
+      message(automatic ? '正在自动同步整份经营数据到云端…' : '正在保存整份经营数据到云端…', 'pending');
       const result = await apiRequest(API_PATH, {
-        baseRevision: pendingRequest.baseRevision, requestId: pendingRequest.requestId, document: pendingRequest.document
+        baseRevision: request.baseRevision, requestId: request.requestId, document: request.document
       });
       if (!result.ok || !Number.isSafeInteger(result.revision) || result.revision < 1) throw new Error('云端未返回有效保存结果，请重试。');
-      revision = result.revision; remoteRevision = result.revision; baseline = sentFingerprint;
-      updatedAt = result.updatedAt || ''; pendingRequest = null; dirty = generation !== sentGeneration;
+      revision = result.revision; remoteRevision = Math.max(remoteRevision, result.revision); baseline = request.fingerprint;
+      updatedAt = result.updatedAt || ''; pendingRequest = null; dirty = generation !== request.generation;
       needsFullLoad = false; retryDelay = 1500;
       persistMetadata();
-      message(dirty ? '本次数据已保存；保存期间的新修改尚未同步，请再次保存。'
-        : '已保存到云端 · ' + new Date(updatedAt || Date.now()).toLocaleString('zh-CN') + '，其他电脑打开后自动加载。', dirty ? 'pending' : 'success');
+      message(dirty ? '本次数据已同步；之后新增的修改将在下一分钟自动同步，也可立即保存发布。'
+        : (automatic ? '已自动同步到云端 · ' : '已保存到云端 · ') + new Date(updatedAt || Date.now()).toLocaleString('zh-CN') + '，其他电脑打开后自动加载；每分钟自动检查修改。', dirty ? 'pending' : 'success');
     } catch (error) {
       if (error.status === 409) {
         pendingRequest = null; remoteRevision = Math.max(remoteRevision, revision + 1);
         needsFullLoad = true; conflict = true;
       }
-      handleError(error, '保存失败');
+      handleError(error, automatic ? '自动同步暂未完成，下次检查将重试' : '保存失败');
     } finally {
       saveBusy = false; refreshButtons();
       if (conflict) await loadCloud(true);
@@ -308,36 +342,69 @@
     }
   }
 
-  async function pollCloud() {
-    if (!initialized || document.visibilityState === 'hidden' || !session() || saveBusy || loadBusy || pollBusy) return;
-    if (bridge.isImporting?.()) { scheduleRefresh(); return; }
-    if (needsFullLoad) { await loadCloud(true); return; }
+  async function pollCloud({ forAutoSync = false } = {}) {
+    if (!initialized || (!forAutoSync && document.visibilityState === 'hidden') || !session() ||
+        saveBusy || loadBusy || pollBusy || pendingRequest || (autoSyncBusy && !forAutoSync)) return false;
+    if (bridge.isImporting?.()) { scheduleRefresh(); return false; }
+    if (needsFullLoad) { await loadCloud(true); return !needsFullLoad; }
     pollBusy = true;
     try {
       const result = await apiRequest(API_PATH + '?metadata=1');
+      if (typeof result.exists !== 'boolean' || !Number.isSafeInteger(result.revision) || result.revision < 0 ||
+          (result.exists && result.revision < 1) || (!result.exists && result.revision !== 0) || result.revision < revision) {
+        throw new Error('云端版本信息无效，保留本机修改并稍后重试。');
+      }
       if (result.exists && Number.isSafeInteger(result.revision) && result.revision > revision) {
         remoteRevision = result.revision;
         needsFullLoad = true;
-        await loadCloud(true);
+        if (!await loadCloud(true)) return false;
       }
       retryDelay = 1500;
+      return true;
     } catch (error) {
       handleError(error, '自动检查暂未完成，稍后自动重试');
       if (error.status !== 401) scheduleRefresh(true);
+      return false;
     }
     finally { pollBusy = false; refreshButtons(); }
   }
 
-  async function refreshConnection() {
-    if (!initialized || location.protocol === 'file:' || document.visibilityState === 'hidden') return;
+  async function autoSyncTick() {
+    if (!initialized || location.protocol === 'file:' || saveBusy || loadBusy || pollBusy || autoSyncBusy || bridge.isImporting?.()) return;
+    if (!session()) {
+      message('登录后自动加载云端最新数据，并每分钟自动同步修改；本机内容会先备份。', 'pending');
+      refreshButtons(); return;
+    }
+    if (!apiBase) { await refreshConnection({ forAutoSync: true }); return; }
+    autoSyncBusy = true;
+    try {
+      if (pendingRequest) { await saveCloud({ automatic: true }); return; }
+      if (!await pollCloud({ forAutoSync: true })) return;
+      if (dirty && remoteRevision <= revision) await saveCloud({ automatic: true });
+    } finally { autoSyncBusy = false; }
+  }
+
+  async function refreshConnection({ forAutoSync = false } = {}) {
+    if (!initialized || location.protocol === 'file:' || (!forAutoSync && document.visibilityState === 'hidden')) return;
     if (!apiBase) {
       if (configBusy) return;
       configBusy = true;
       const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 20000);
       try {
-        const response = await fetch('./site-config.json', { cache: 'no-store', credentials: 'omit', signal: controller.signal });
-        if (!response.ok) throw new Error('无法读取云同步配置。');
-        const config = await response.json(), url = new URL(config.authApi);
+        let config = { authApi: 'https://api.icemen.bond' };
+        for (const configPath of ['./site-config.json', '../site-config.json', '/site-config.json']) {
+          try {
+            const response = await fetch(configPath, { cache: 'no-store', credentials: 'omit', signal: controller.signal });
+            if (response.ok) {
+              const candidate = await response.json();
+              if (candidate && typeof candidate.authApi === 'string' && candidate.authApi.trim()) {
+                config = candidate;
+                break;
+              }
+            }
+          } catch (_) {}
+        }
+        const url = new URL(config.authApi);
         if (url.protocol !== 'https:' && !(location.hostname === '127.0.0.1' && url.hostname === '127.0.0.1' && url.protocol === 'http:')) throw new Error('云同步服务需要使用HTTPS。');
         apiBase = url.href.replace(/\/$/, ''); retryDelay = 1500;
       } catch (error) {
@@ -346,10 +413,10 @@
       } finally { clearTimeout(timeout); configBusy = false; refreshButtons(); }
     }
     if (!session()) {
-      message('登录同步后将自动显示云端最新数据；本机修改会先备份。', 'pending');
+      message('登录后自动加载云端最新数据，并每分钟自动同步修改；本机内容会先备份。', 'pending');
       refreshButtons(); return;
     }
-    await pollCloud();
+    await pollCloud({ forAutoSync });
   }
 
   function node(tag, properties = {}, text) {
@@ -380,7 +447,7 @@
     const loginCancel = node('button', { type: 'button', className: 'btn' }, '取消');
     const loginSubmit = node('button', { type: 'submit', className: 'btn btn-primary' }, '登录同步');
     const loginActions = node('div', { className: 'cloud-actions' }); loginActions.append(loginCancel, loginSubmit);
-    loginForm.append(node('h2', {}, '登录经营数据同步'), node('p', {}, '使用导航工作台的同一个口令。登录后可保存整份经营数据，并在其他电脑加载。'), node('label', { htmlFor: password.id }, '工作台访问口令'), password, loginMessage, loginActions);
+    loginForm.append(node('h2', {}, '登录经营数据同步'), node('p', {}, '使用导航工作台的同一个口令。登录后自动加载云端最新数据，并每分钟自动同步修改；也可手动保存并发布。'), node('label', { htmlFor: password.id }, '工作台访问口令'), password, loginMessage, loginActions);
     loginDialog.append(loginForm);
     const backupDialog = node('dialog', { className: 'dashboard-cloud-dialog' }), backupForm = node('form');
     const backupSelect = node('select', { id: 'dashboard-cloud-backup', required: true });
@@ -388,7 +455,7 @@
     const backupCancel = node('button', { type: 'button', className: 'btn' }, '取消');
     const backupSubmit = node('button', { type: 'submit', className: 'btn btn-primary' }, '恢复备份');
     const backupActions = node('div', { className: 'cloud-actions' }); backupActions.append(backupCancel, backupSubmit);
-    backupForm.append(node('h2', {}, '恢复本机备份'), node('p', {}, '加载云端前会保存本机整份经营数据。恢复后仅更新本机；核对后点击“保存更新”才会同步到其他电脑。'), node('label', { htmlFor: backupSelect.id }, '选择备份'), backupSelect, backupMessage, backupActions);
+    backupForm.append(node('h2', {}, '恢复本机备份'), node('p', {}, '加载云端前会保存本机整份经营数据。恢复的内容将在下一分钟自动同步，也可点击“保存并发布”立即同步。'), node('label', { htmlFor: backupSelect.id }, '选择备份'), backupSelect, backupMessage, backupActions);
     backupDialog.append(backupForm);
     document.head.append(style); document.querySelector('header').append(bar); document.body.append(loginDialog, backupDialog);
     ui = { bar, status, save: document.getElementById('dashboardSaveBtn'), login, load, restore, loginDialog, password, loginMessage };
@@ -421,11 +488,11 @@
       const startedAtGeneration = generation;
       try {
         const restored = validateDocument(await readBackup(backupSelect.value));
-        if (!confirm('将恢复所选整份经营数据，当前数据会另存备份，云端不会自动改变，是否继续？')) return;
+        if (!confirm('将恢复所选整份经营数据，当前数据会另存备份；恢复后将在下一分钟自动同步，也可立即保存发布，是否继续？')) return;
         await writeBackup(bridge.capture(), '恢复其他备份前');
         if (generation !== startedAtGeneration) throw new Error('恢复期间本机又有修改，已停止替换。');
         const persisted = replaceLocal(restored); markDirty(); pendingRequest = null; needsFullLoad = false; backupDialog.close();
-        message(persisted === false ? '已恢复备份，但本机存储空间不足，请及时保存到云端。' : '已恢复本机备份；请核对后点击“保存更新”同步。', 'pending');
+        message(persisted === false ? '已恢复备份，但本机存储空间不足，请及时保存到云端。' : '已恢复本机备份，将在下一分钟自动同步；也可点击“保存并发布”立即同步。', 'pending');
       } catch (error) { backupMessage.textContent = error.message; }
       finally { loadBusy = false; backupSubmit.disabled = false; refreshButtons(); }
     });
@@ -452,7 +519,7 @@
     document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') void refreshConnection(); });
     window.addEventListener('focus', () => { void refreshConnection(); });
     window.addEventListener('online', () => { void refreshConnection(); });
-    setInterval(() => { void refreshConnection(); }, 15000);
+    setInterval(() => { void autoSyncTick(); }, AUTO_SYNC_INTERVAL_MS);
     await refreshConnection();
     refreshButtons();
   }
