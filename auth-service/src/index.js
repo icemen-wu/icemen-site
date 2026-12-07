@@ -91,6 +91,7 @@ function route(request) {
     '/api/cards/save': 'POST',
     '/api/cards/delete': 'POST',
     '/api/cards/restore': 'POST',
+    '/api/cards/organize': 'POST',
     '/api/cards/asset/start': 'POST',
     '/api/cards/asset/chunk': 'POST',
   };

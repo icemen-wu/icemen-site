@@ -404,6 +404,24 @@
       if (unlocked) renderFiles();
     }
   });
+  const cardColumnsControl = $('cards-columns'), cardGrid = $('cards-grid');
+  if (cardColumnsControl && cardGrid) {
+    const savedColumns = read('icemen.cards.columns.v1');
+    cardColumnsControl.value = /^[1-6]$/.test(savedColumns || '') ? savedColumns : 'auto';
+    function applyCardColumns() {
+      const choice = cardColumnsControl.value;
+      if (choice === 'auto') { cardGrid.style.removeProperty('grid-template-columns'); return; }
+      const available = Math.max(1, Math.floor((cardGrid.clientWidth + 14) / 219));
+      cardGrid.style.gridTemplateColumns = 'repeat(' + Math.min(Number(choice), available) + ', minmax(0, 1fr))';
+    }
+    cardColumnsControl.addEventListener('change', () => {
+      try { localStorage.setItem('icemen.cards.columns.v1', cardColumnsControl.value); } catch (_) {}
+      applyCardColumns();
+    });
+    if (typeof ResizeObserver === 'function') new ResizeObserver(applyCardColumns).observe(cardGrid);
+    else window.addEventListener('resize', applyCardColumns);
+    applyCardColumns();
+  }
   async function initialize() {
     try {
       const [navigationResponse,siteResponse] = await Promise.all([fetch('./navigation.json',{cache:'default'}),fetch('./site-config.json',{cache:'default'})]);

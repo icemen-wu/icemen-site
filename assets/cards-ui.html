@@ -1,11 +1,11 @@
 <section class="cards-view" id="cards-view" hidden aria-label="系统与跳转卡片">
-  <div class="cards-toolbar"><span class="cards-sync" id="cards-sync" role="status" aria-live="polite">正在读取云端…</span><div class="cards-actions"><button class="secondary-button" id="cards-refresh" type="button">刷新云端</button><button class="primary-button" id="cards-add" type="button">＋ 添加卡片</button></div></div>
+  <div class="cards-toolbar"><span class="cards-sync" id="cards-sync" role="status" aria-live="polite">正在读取云端…</span><div class="cards-actions"><label for="cards-columns">每行 <select class="secondary-button" id="cards-columns" aria-label="每行显示的卡片数量"><option value="auto">自动</option><option value="1">1 张</option><option value="2">2 张</option><option value="3">3 张</option><option value="4">4 张</option><option value="5">5 张</option><option value="6">6 张</option></select></label><button class="secondary-button" id="cards-refresh" type="button">刷新云端</button><button class="primary-button" id="cards-add" type="button">＋ 添加卡片</button></div></div>
   <div class="cards-filters" id="cards-filters" aria-label="卡片分类"></div>
   <div class="cards-search-slot" id="cards-search-slot"></div>
   <div class="cards-groups" id="cards-groups" aria-label="卡片分组"></div>
   <div class="cards-grid" id="cards-grid"></div>
   <div class="cards-empty" id="cards-empty" hidden><strong id="cards-empty-title">把常用内容放在这里</strong><p id="cards-empty-description">添加网址、上传文件，或写下一段文案。登录后随时继续使用。</p><button class="primary-button" id="cards-empty-add" type="button">添加第一张卡片</button></div>
-  <p class="cards-footnote">同一工作台口令登录后可跨设备查看 · 附件单个最大 100 MB · 点击“保存到云端”保存文案修改</p>
+  <p class="cards-footnote">拖动卡片右上角的移动手柄调整顺序，自动保存。每行数量按当前设备记住。<br>同一工作台口令登录后可跨设备查看 · 附件单个最大 100 MB · 点击“保存到云端”保存文案修改</p>
 </section>
 <dialog class="cards-dialog" id="card-editor" aria-labelledby="card-editor-title">
   <div class="cards-dialog-header"><h2 id="card-editor-title">添加卡片</h2><button class="cards-close" id="card-editor-close" type="button" aria-label="关闭卡片编辑">×</button></div>
