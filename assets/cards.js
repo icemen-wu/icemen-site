@@ -8,8 +8,8 @@
   const safeUrl=value=>{try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}};
   window.IcemenCards=class {
     constructor({request,assetRequest,announce,expire,active}) {
-      Object.assign(this,{request,assetRequest,announce,expire,active});this.items=[];this.filter='all';this.query='';this.generation=0;this.previewGeneration=0;this.busy=false;this.loading=false;
-      for(const [value,label]of Object.entries({all:'全部',...labels,trash:'回收站'})){
+      Object.assign(this,{request,assetRequest,announce,expire,active});this.items=[];this.filter='all';this.group='all';this.query='';this.generation=0;this.previewGeneration=0;this.busy=false;this.loading=false;
+      for(const [value,label]of Object.entries({all:'全部',favorite:'收藏',...labels,trash:'回收站'})){
         const b=node('button','cards-filter',label);b.type='button';b.dataset.filter=value;b.setAttribute('aria-pressed',String(value==='all'));
         b.onclick=()=>{this.filter=value;this.render();};$('cards-filters').append(b);
       }
@@ -32,7 +32,7 @@
       document.addEventListener('visibilitychange',()=>{if(!document.hidden&&this.active()&&!this.busy&&!$('card-editor').open)this.load(true);});
       setInterval(()=>{if(this.active()&&!document.hidden&&!this.busy&&!$('card-editor').open)this.load(true);},60000);
     }
-    reset(){this.generation++;this.previewGeneration++;this.items=[];this.busy=false;this.loading=false;this.editItem=null;this.upload=null;this.pending=null;this.filter='all';this.query='';for(const id of ['card-editor','card-preview','card-delete-dialog'])if($(id).open)$(id).close();this.clearPreview();$('card-form').reset();$('cards-grid').replaceChildren();}
+    reset(){this.generation++;this.previewGeneration++;this.items=[];this.busy=false;this.loading=false;this.editItem=null;this.upload=null;this.pending=null;this.filter='all';this.group='all';this.query='';for(const id of ['card-editor','card-preview','card-delete-dialog'])if($(id).open)$(id).close();this.clearPreview();$('card-form').reset();$('cards-grid').replaceChildren();}
     clearPreview(){this.previewGeneration++;if(this.previewBlob)URL.revokeObjectURL(this.previewBlob);this.previewBlob=null;this.previewItem=null;$('card-preview-content').querySelectorAll('video').forEach(v=>{v.pause();v.removeAttribute('src');v.load();});$('card-preview-content').replaceChildren();}
     status(text,error=false){$('cards-sync').textContent=text;$('cards-sync').classList.toggle('is-error',error);}
     error(e,target){if(e.status===401){this.expire();return;}$(target).textContent=e.message||'操作失败，请重试。';}
@@ -45,21 +45,29 @@
     }
     search(q){this.query=q.trim().toLocaleLowerCase();this.render();}
     render(){
-      const list=this.items.filter(c=>(this.filter==='trash'?!!c.deletedAt:!c.deletedAt)&&(this.filter==='all'||this.filter==='trash'||c.kind===this.filter)&&[c.title,c.description,c.url,c.body,c.asset?.filename].join(' ').toLocaleLowerCase().includes(this.query)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+      const list=this.items.filter(c=>(this.filter==='trash'?!!c.deletedAt:!c.deletedAt)&&(this.filter==='all'||this.filter==='trash'||this.filter==='favorite'&&c.favorite||c.kind===this.filter)&&(this.group==='all'||(c.group||'')===this.group)&&[c.title,c.description,c.group,c.url,c.body,c.asset?.filename].join(' ').toLocaleLowerCase().includes(this.query)).sort((a,b)=>(a.position??Date.parse(a.createdAt))-(b.position??Date.parse(b.createdAt)));
       $('cards-grid').replaceChildren(...list.map(c=>this.card(c)));$('cards-empty').hidden=!!list.length;
       $('cards-empty-title').textContent=this.query?'没有找到匹配的卡片':this.filter==='trash'?'回收站是空的':'把常用内容放在这里';
       $('cards-empty-description').textContent=this.filter==='trash'?'删除的卡片在这里保留 30 天，可随时恢复。':this.query?'换个关键词，或切换卡片分类。':'添加网址、上传文件，或写下一段文案。登录后随时继续使用。';
       $('cards-empty-add').hidden=this.filter==='trash'||!!this.query;
-      for(const b of $('cards-filters').children){const k=b.dataset.filter;b.setAttribute('aria-pressed',String(k===this.filter));b.textContent=(k==='all'?'全部':k==='trash'?'回收站':labels[k])+' '+this.items.filter(c=>k==='trash'?c.deletedAt:!c.deletedAt&&(k==='all'||c.kind===k)).length;}
+      for(const b of $('cards-filters').children){const k=b.dataset.filter;b.setAttribute('aria-pressed',String(k===this.filter));b.textContent=(k==='all'?'全部':k==='trash'?'回收站':k==='favorite'?'收藏':labels[k])+' '+this.items.filter(c=>k==='trash'?c.deletedAt:!c.deletedAt&&(k==='all'||k==='favorite'&&c.favorite||c.kind===k)).length;}
+      const groups=[...new Set(this.items.filter(c=>!c.deletedAt&&c.group).map(c=>c.group))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
+      if(this.group!=='all'&&!groups.includes(this.group))this.group='all';
+      $('card-group-list').replaceChildren(...groups.map(g=>{const o=node('option');o.value=g;return o;}));
+      const groupBar=$('cards-groups');groupBar.replaceChildren();
+      for(const g of ['all',...groups]){const b=node('button','cards-group',g==='all'?'所有分组':g);b.type='button';b.setAttribute('aria-pressed',String(this.group===g));b.onclick=()=>{this.group=g;this.render();};groupBar.append(b);}
+      if(this.group!=='all'){const rename=node('button','cards-group-action','重命名分组');rename.type='button';rename.onclick=()=>this.renameGroup();groupBar.append(rename);}
     }
     card(c){
       const box=node('article','workspace-card');box.setAttribute('aria-label',c.title);box.dataset.cardId=c.id;
+      if(!c.deletedAt){box.draggable=true;box.ondragstart=e=>{this.dragId=c.id;e.dataTransfer.effectAllowed='move';};box.ondragover=e=>{if(this.dragId&&this.dragId!==c.id)e.preventDefault();};box.ondrop=e=>{e.preventDefault();if(this.dragId&&this.dragId!==c.id){const rect=box.getBoundingClientRect();this.move(this.dragId,c.id,e.clientX>rect.left+rect.width/2);}};box.ondragend=()=>{this.dragId=null;};}
       const href=c.kind==='link'&&!c.deletedAt?safeUrl(c.url):null,open=node(href?'a':'button','card-open');
       if(href){open.href=href;open.target='_blank';open.rel='noopener noreferrer';}else{open.type='button';open.onclick=()=>c.deletedAt?this.restore(c):this.preview(c);}
       const symbol=node('span','card-symbol',marks[c.kind]);symbol.dataset.kind=c.kind;symbol.setAttribute('aria-hidden','true');
       open.append(symbol,node('span','card-name',c.title),node('span','card-description',c.description||(c.kind==='note'?c.body:'点击'+(c.kind==='link'?'打开网址':c.kind==='video'?'播放视频':c.kind==='image'?'查看图片':'查看内容'))));
       open.append(node('span','card-location',c.deletedAt?'已删除 · 点击恢复':c.kind==='link'?(href?new URL(href).hostname:'网址无效'):c.asset?c.asset.filename+' · '+size(c.asset.size):'云端文案'));
-      const bottom=node('div','card-bottom'),controls=node('div','card-controls');bottom.append(node('span','card-kind',labels[c.kind]||'卡片'),controls);
+      const bottom=node('div','card-bottom'),controls=node('div','card-controls');bottom.append(node('span','card-kind',(c.group?c.group+' · ':'')+(labels[c.kind]||'卡片')),controls);
+      if(!c.deletedAt){const star=node('button','card-star',c.favorite?'★':'☆');star.type='button';star.title=c.favorite?'取消收藏':'加入收藏';star.setAttribute('aria-label',star.title+c.title);star.onclick=()=>this.organize(c,{favorite:!c.favorite});controls.append(star);}
       const edit=node('button','',c.deletedAt?'恢复':'编辑');edit.type='button';edit.setAttribute('aria-label',(c.deletedAt?'恢复':'编辑')+c.title);edit.disabled=this.busy;edit.onclick=()=>c.deletedAt?this.restore(c):this.edit(c);controls.append(edit);
       if(!c.deletedAt){const del=node('button','card-delete','删除');del.type='button';del.disabled=this.busy;del.setAttribute('aria-label','删除'+c.title);del.onclick=()=>{this.deleteItem=c;$('card-delete-description').textContent='将“'+c.title+'”移入回收站？';$('card-delete-feedback').textContent='';$('card-delete-dialog').showModal();};controls.append(del);}
       box.append(open,bottom);return box;
@@ -72,7 +80,7 @@
       $('card-title').placeholder=kind==='link'?'例如：OTTO 卖家后台':kind==='note'?'例如：新品上架文案':'为附件起一个容易找到的名字';
       $('card-file-hint').textContent=(kind==='image'?'支持 PNG、JPG、GIF、WebP。':kind==='video'?'支持 MP4、WebM、MOV、M4V，播放能力取决于浏览器。':'支持文档、表格、压缩包等文件。')+'单个文件最大 100 MB。';
     }
-    draft(){return JSON.stringify([this.kind,$('card-title').value,$('card-description').value,$('card-url').value,$('card-body').value,$('card-file').files[0]?.name||'']);}
+    draft(){return JSON.stringify([this.kind,$('card-title').value,$('card-description').value,$('card-group').value,$('card-url').value,$('card-body').value,$('card-file').files[0]?.name||'']);}
     dirty(){return $('card-editor').open&&this.initialDraft!==this.draft();}
     closeEditor(){if(this.busy)return;if(this.dirty()&&!confirm('还有未保存的修改，确定关闭吗？'))return;$('card-editor').close();}
     async edit(item){
@@ -81,7 +89,7 @@
         if(item)item=(await this.request('/api/cards/item?id='+item.id)).item;
         if(g!==this.generation||serial!==this.editSerial)return;if(item?.deletedAt)throw new Error('卡片已删除，请从回收站恢复。');
         this.editItem=item||{id:crypto.randomUUID(),revision:0};this.upload=null;this.pending=null;$('card-form').reset();
-        $('card-editor-title').textContent=item?'编辑卡片':'添加卡片';$('card-title').value=item?.title||'';$('card-description').value=item?.description||'';$('card-url').value=item?.url||'';$('card-body').value=item?.body||'';
+        $('card-editor-title').textContent=item?'编辑卡片':'添加卡片';$('card-title').value=item?.title||'';$('card-description').value=item?.description||'';$('card-group').value=item?.group||(this.group==='all'?'':this.group);$('card-url').value=item?.url||'';$('card-body').value=item?.body||'';
         $('card-existing-file').textContent=item?.asset?'当前附件：'+item.asset.filename+'；不选新文件将保留原附件。':'';$('card-feedback').textContent='';$('card-progress').hidden=true;
         this.setBusy(false);this.setKind(item?.kind||'link');this.initialDraft=this.draft();$('card-editor').showModal();$('card-title').focus();
       }catch(e){if(g===this.generation){this.error(e,'cards-sync');$('cards-sync').classList.add('is-error');}}
@@ -102,7 +110,7 @@
     }
     async save(){
       if(this.busy||!this.editItem)return;
-      const g=this.generation,body={id:this.editItem.id,baseRevision:this.editItem.revision,kind:this.kind,title:$('card-title').value.trim(),description:$('card-description').value.trim()};
+      const g=this.generation,body={id:this.editItem.id,baseRevision:this.editItem.revision,kind:this.kind,title:$('card-title').value.trim(),description:$('card-description').value.trim(),group:$('card-group').value.trim()};
       if(this.kind==='link'){body.url=safeUrl($('card-url').value.trim());if(!body.url){$('card-feedback').textContent='请输入有效的 HTTP 或 HTTPS 网址。';return;}}
       if(this.kind==='note')body.body=$('card-body').value;
       this.setBusy(true);$('card-feedback').textContent='正在保存到云端…';
@@ -126,6 +134,24 @@
       if(this.busy)return;const g=this.generation;this.setBusy(true);
       try{const r=await this.retry('/api/cards/restore',{id:c.id,baseRevision:c.revision,requestId:crypto.randomUUID()},g);if(g!==this.generation)return;this.items=this.items.filter(i=>i.id!==c.id).concat(r.item);this.render();this.status('卡片已恢复');}
       catch(e){if(g===this.generation)this.error(e,'cards-sync');}finally{if(g===this.generation){this.setBusy(false);this.render();}}
+    }
+    async organize(c,changes){
+      if(this.busy)return;const g=this.generation;this.busy=true;
+      try{const r=await this.retry('/api/cards/organize',{id:c.id,baseRevision:c.revision,requestId:crypto.randomUUID(),...changes},g);if(g!==this.generation)return;this.items=this.items.map(i=>i.id===c.id?r.item:i);this.render();this.status('已保存到云端');}
+      catch(e){if(g===this.generation){this.error(e,'cards-sync');this.load(true);}}
+      finally{if(g===this.generation)this.busy=false;}
+    }
+    async renameGroup(){
+      const old=this.group,name=prompt('新分组名称',old);if(name===null)return;const next=name.trim();if(!next||next.length>60||next===old)return;
+      for(const c of this.items.filter(i=>!i.deletedAt&&i.group===old))await this.organize(c,{group:next});
+      this.group=next;this.render();
+    }
+    async move(sourceId,targetId,after=false){
+      if(this.busy)return;const ordered=this.items.filter(i=>!i.deletedAt).sort((a,b)=>(a.position??Date.parse(a.createdAt))-(b.position??Date.parse(b.createdAt)));
+      const source=ordered.find(i=>i.id===sourceId);if(!source)return;
+      const without=ordered.filter(i=>i.id!==sourceId),targetIndex=without.findIndex(i=>i.id===targetId);if(targetIndex<0)return;const at=targetIndex+(after?1:0);
+      const before=without[at-1],target=without[at],left=before?(before.position??Date.parse(before.createdAt)):(target.position??Date.parse(target.createdAt))-1000,right=target?(target.position??Date.parse(target.createdAt)):left+1000;
+      await this.organize(source,{position:(left+right)/2});
     }
     async preview(c){
       this.clearPreview();const g=this.generation,p=this.previewGeneration;this.previewItem=c;

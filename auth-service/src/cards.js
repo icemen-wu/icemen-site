@@ -86,7 +86,7 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
     if(previous?.deletedAt)fail(409,'card_deleted','卡片已被删除，请先从回收站恢复。');
     if(!previous&&(await storage.list({prefix:CARD})).size>=500)fail(400,'too_many_cards','最多保存 500 张卡片（含回收站）。');
     if(!['link','note','file','image','video'].includes(b.kind))fail(400,'invalid_kind','卡片类型无效。');
-    next={id,title:field(b.title,80,'名称',fail,true).trim(),description:field(b.description||'',240,'说明',fail),kind:b.kind,createdAt:previous?.createdAt||updatedAt};
+    next={id,title:field(b.title,80,'名称',fail,true).trim(),description:field(b.description||'',240,'说明',fail),group:field(b.group||'',60,'分组',fail).trim(),favorite:previous?.favorite||false,position:previous?.position??Date.now(),kind:b.kind,createdAt:previous?.createdAt||updatedAt};
     if(b.kind==='link'){
       field(b.url,2048,'网址',fail,true);let target;try{target=new URL(b.url);}catch{fail(400,'invalid_url','请输入完整的网址，例如 https://example.com。');}
       if(!['https:','http:'].includes(target.protocol)||target.username||target.password)fail(400,'invalid_url','仅支持不包含账号密码的 HTTP 或 HTTPS 网址。');next.url=target.href;
@@ -99,6 +99,12 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
     if(!previous)fail(404,'card_not_found','卡片不存在。');next={...previous};
     if(path==='/api/cards/delete')next.deletedAt=previous.deletedAt||updatedAt;
     else if(path==='/api/cards/restore'){if(!previous.deletedAt)fail(409,'not_deleted','卡片已恢复。');delete next.deletedAt;}
+    else if(path==='/api/cards/organize'){
+      if(previous.deletedAt)fail(409,'card_deleted','卡片已被删除。');
+      if(b.group!==undefined)next.group=field(b.group,60,'分组',fail).trim();
+      if(b.favorite!==undefined){if(typeof b.favorite!=='boolean')fail(400,'invalid_favorite','收藏状态无效。');next.favorite=b.favorite;}
+      if(b.position!==undefined){if(typeof b.position!=='number'||!Number.isFinite(b.position)||Math.abs(b.position)>1e15)fail(400,'invalid_position','排序位置无效。');next.position=b.position;}
+    }
     else fail(404,'not_found','接口不存在。');
   }
   Object.assign(next,{updatedAt,revision:b.baseRevision+1,baseRevision:b.baseRevision,requestId,requestHash});

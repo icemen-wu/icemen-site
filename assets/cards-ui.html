@@ -1,6 +1,9 @@
 <section class="cards-view" id="cards-view" hidden aria-label="系统与跳转卡片">
   <div class="cards-toolbar"><span class="cards-sync" id="cards-sync" role="status" aria-live="polite">正在读取云端…</span><div class="cards-actions"><button class="secondary-button" id="cards-refresh" type="button">刷新云端</button><button class="primary-button" id="cards-add" type="button">＋ 添加卡片</button></div></div>
-  <div class="cards-filters" id="cards-filters" aria-label="卡片分类"></div><div class="cards-grid" id="cards-grid"></div>
+  <div class="cards-filters" id="cards-filters" aria-label="卡片分类"></div>
+  <div class="cards-search-slot" id="cards-search-slot"></div>
+  <div class="cards-groups" id="cards-groups" aria-label="卡片分组"></div>
+  <div class="cards-grid" id="cards-grid"></div>
   <div class="cards-empty" id="cards-empty" hidden><strong id="cards-empty-title">把常用内容放在这里</strong><p id="cards-empty-description">添加网址、上传文件，或写下一段文案。登录后随时继续使用。</p><button class="primary-button" id="cards-empty-add" type="button">添加第一张卡片</button></div>
   <p class="cards-footnote">同一工作台口令登录后可跨设备查看 · 附件单个最大 100 MB · 点击“保存到云端”保存文案修改</p>
 </section>
@@ -9,6 +12,7 @@
   <form id="card-form"><div class="cards-edit-types" id="card-types" aria-label="卡片类型"></div>
     <label for="card-title">卡片名称</label><input id="card-title" maxlength="80" placeholder="例如：OTTO 卖家后台" required>
     <label for="card-description">说明（选填）</label><input id="card-description" maxlength="240" placeholder="简单说明用途，方便以后查找">
+    <label for="card-group">分组（选填）</label><input id="card-group" maxlength="60" list="card-group-list" placeholder="例如：XFuture"><datalist id="card-group-list"></datalist>
     <div id="card-link-fields"><label for="card-url">跳转网址</label><input id="card-url" type="url" maxlength="2048" placeholder="https://"><p class="cards-hint">点击卡片将在新标签页打开网址。</p></div>
     <div id="card-note-fields" hidden><label for="card-body">文案内容</label><textarea id="card-body" rows="9" maxlength="20000" placeholder="写下文案、操作步骤或工作笔记…"></textarea><p class="cards-hint">最多 20,000 字符。支持保留换行及复制文案。</p></div>
     <div id="card-file-fields" hidden><label for="card-file">选择附件</label><input id="card-file" type="file"><p class="cards-hint" id="card-file-hint">单个文件最大 100 MB；保存时上传至云端。</p><p class="cards-hint" id="card-existing-file"></p></div>
