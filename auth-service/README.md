@@ -1,5 +1,13 @@
 # ICEMEN 工作台服务
 
+## 系统/跳转卡片
+
+工作台左栏的「系统/跳转」支持网址、文案、文件、图片和视频卡片。卡片及附件存于现有 `icemen-auth` Durable Object，使用工作台统一口令登录后可跨电脑读取；卡片内容不提交到公开的 GitHub Pages 仓库。添加、编辑和删除均即时保存到云端，删除后进入回收站，30 天内可恢复。页面每分钟检查一次云端列表，并提供手动刷新。
+
+附件按 1 MiB 请求分块上传、按 64 KiB 存储分块保存，单个文件上限 100 MiB，总附件额度 2 GiB。文件下载时使用原有 Bearer 登录令牌；图片和浏览器支持的视频可以在卡片中预览。修改冲突返回 409，不覆盖另一台电脑的新版本。确认上传成功以页面显示的“已保存到云端”为准。视频需先完整下载到浏览器才能播放，大文件请留意网络流量。
+
+接口：`GET /api/cards`、`GET /api/cards/item?id=`、`POST /api/cards/save`、`POST /api/cards/delete`、`POST /api/cards/restore`、`POST /api/cards/asset/start`、`POST /api/cards/asset/chunk`、`GET /api/cards/asset?cardId=&id=`。所有接口沿用现有 Bearer 会话。发布顺序：先部署 `auth-service`，验证新接口需要登录且返回空列表，再发布网站静态文件；不要先发布网页，因为旧 Worker 不认识新接口。
+
 Cloudflare Workers 为 GitHub Pages 工作台提供统一口令、网站内文件上传、更新与删除，以及价格测算表和经营驾驶舱的数据云同步。一个 SQLite Durable Object 保存认证状态、GitHub 专用连接和各模块最新完整数据；浏览器使用有时效的 Bearer token 调用服务。
 
 ## 使用流程

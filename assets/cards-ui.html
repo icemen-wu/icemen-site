@@ -1,0 +1,20 @@
+<section class="cards-view" id="cards-view" hidden aria-label="系统与跳转卡片">
+  <div class="cards-toolbar"><span class="cards-sync" id="cards-sync" role="status" aria-live="polite">正在读取云端…</span><div class="cards-actions"><button class="secondary-button" id="cards-refresh" type="button">刷新云端</button><button class="primary-button" id="cards-add" type="button">＋ 添加卡片</button></div></div>
+  <div class="cards-filters" id="cards-filters" aria-label="卡片分类"></div><div class="cards-grid" id="cards-grid"></div>
+  <div class="cards-empty" id="cards-empty" hidden><strong id="cards-empty-title">把常用内容放在这里</strong><p id="cards-empty-description">添加网址、上传文件，或写下一段文案。登录后随时继续使用。</p><button class="primary-button" id="cards-empty-add" type="button">添加第一张卡片</button></div>
+  <p class="cards-footnote">同一工作台口令登录后可跨设备查看 · 附件单个最大 100 MB · 点击“保存到云端”保存文案修改</p>
+</section>
+<dialog class="cards-dialog" id="card-editor" aria-labelledby="card-editor-title">
+  <div class="cards-dialog-header"><h2 id="card-editor-title">添加卡片</h2><button class="cards-close" id="card-editor-close" type="button" aria-label="关闭卡片编辑">×</button></div>
+  <form id="card-form"><div class="cards-edit-types" id="card-types" aria-label="卡片类型"></div>
+    <label for="card-title">卡片名称</label><input id="card-title" maxlength="80" placeholder="例如：OTTO 卖家后台" required>
+    <label for="card-description">说明（选填）</label><input id="card-description" maxlength="240" placeholder="简单说明用途，方便以后查找">
+    <div id="card-link-fields"><label for="card-url">跳转网址</label><input id="card-url" type="url" maxlength="2048" placeholder="https://"><p class="cards-hint">点击卡片将在新标签页打开网址。</p></div>
+    <div id="card-note-fields" hidden><label for="card-body">文案内容</label><textarea id="card-body" rows="9" maxlength="20000" placeholder="写下文案、操作步骤或工作笔记…"></textarea><p class="cards-hint">最多 20,000 字符。支持保留换行及复制文案。</p></div>
+    <div id="card-file-fields" hidden><label for="card-file">选择附件</label><input id="card-file" type="file"><p class="cards-hint" id="card-file-hint">单个文件最大 100 MB；保存时上传至云端。</p><p class="cards-hint" id="card-existing-file"></p></div>
+    <progress id="card-progress" max="100" value="0" hidden aria-label="附件上传进度"></progress><p class="cards-feedback" id="card-feedback" role="status" aria-live="polite"></p>
+    <div class="cards-dialog-actions"><button class="secondary-button" id="card-cancel" type="button">取消</button><button class="primary-button" id="card-save" type="submit">保存到云端</button></div>
+  </form>
+</dialog>
+<dialog class="cards-dialog cards-preview" id="card-preview" aria-labelledby="card-preview-title"><div class="cards-dialog-header"><h2 id="card-preview-title">卡片内容</h2><button class="cards-close" id="card-preview-close" type="button" aria-label="关闭内容预览">×</button></div><p id="card-preview-description"></p><div class="cards-preview-content" id="card-preview-content"></div><p class="cards-feedback" id="card-preview-feedback" role="status" aria-live="polite"></p><div class="cards-dialog-actions"><button class="secondary-button" id="card-copy" type="button" hidden>复制文案</button><button class="secondary-button" id="card-download" type="button" hidden>下载附件</button><button class="primary-button" id="card-preview-edit" type="button">编辑卡片</button></div></dialog>
+<dialog class="cards-dialog" id="card-delete-dialog" aria-labelledby="card-delete-title"><div class="cards-dialog-header"><h2 id="card-delete-title">删除卡片</h2></div><p id="card-delete-description"></p><p class="cards-warning">卡片将移入回收站，30 天内可以恢复。到期后卡片和附件会自动清理。</p><p class="cards-feedback" id="card-delete-feedback" role="status"></p><div class="cards-dialog-actions"><button class="secondary-button" id="card-delete-cancel" type="button">取消</button><button class="danger-button" id="card-delete-confirm" type="button">移入回收站</button></div></dialog>

@@ -1,6 +1,7 @@
 import { GitHubFiles, GitHubError, MAX_UPLOAD_JSON_BYTES } from './github.js';
 import { handlePriceData } from './cloud-documents.js';
 import { handleDashboardData } from './dashboard-documents.js';
+import { handleCards, cleanupCards } from './cards.js';
 
 const ALLOWED_ORIGINS = new Set([
   'https://icemen.bond',
@@ -84,6 +85,14 @@ function route(request) {
     '/api/publish-status': 'GET',
     '/api/data/price-calculator': ['GET', 'POST'],
     '/api/data/operating-dashboard': ['GET', 'POST'],
+    '/api/cards': 'GET',
+    '/api/cards/item': 'GET',
+    '/api/cards/asset': 'GET',
+    '/api/cards/save': 'POST',
+    '/api/cards/delete': 'POST',
+    '/api/cards/restore': 'POST',
+    '/api/cards/asset/start': 'POST',
+    '/api/cards/asset/chunk': 'POST',
   };
   const method = methods[pathname];
   if (!method) throw new ApiError(404, 'not_found', '接口不存在。');
@@ -256,6 +265,12 @@ export class AuthState {
       : { count: 1, resetAt: now + FAILURE_WINDOW_MS });
   }
 
+  alarm() {
+    const result = this.queue.then(async () => { await this.ready; await cleanupCards(this.ctx.storage); });
+    this.queue = result.catch(() => undefined);
+    return result;
+  }
+
   async verifyPassword(password) {
     const computed = await passwordHash(password, this.auth.salt, this.auth.iterations);
     return equalHex(computed, this.auth.hash);
@@ -300,6 +315,14 @@ export class AuthState {
 
   async handle(request) {
     const pathname = route(request);
+    if (pathname === '/api/cards' || pathname.startsWith('/api/cards/')) {
+      await this.session(request);
+      return handleCards(request, this.ctx, {
+        readJson: value => readJson(value, 1.5 * 1024 * 1024),
+        fail: (status, code, message) => { throw new ApiError(status, code, message); },
+        json: (data, status = 200) => jsonResponse(request, data, status),
+      });
+    }
     if (pathname === '/api/data/operating-dashboard') {
       await this.session(request);
       return handleDashboardData(request, this.ctx, {

@@ -1,0 +1,150 @@
+(() => {
+  'use strict';
+  const $=id=>document.getElementById(id), labels={link:'网址',file:'文件',image:'图片',video:'视频',note:'文案'};
+  const marks={link:'↗',file:'▤',image:'▧',video:'▷',note:'文'};
+  const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
+  const size=n=>n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+  const fileKind=name=>/\.(png|jpe?g|gif|webp)$/i.test(name)?'image':/\.(mp4|webm|mov|m4v)$/i.test(name)?'video':'file';
+  const safeUrl=value=>{try{const u=new URL(value);return ['http:','https:'].includes(u.protocol)&&!u.username&&!u.password?u.href:null;}catch{return null;}};
+  window.IcemenCards=class {
+    constructor({request,assetRequest,announce,expire,active}) {
+      Object.assign(this,{request,assetRequest,announce,expire,active});this.items=[];this.filter='all';this.query='';this.generation=0;this.previewGeneration=0;this.busy=false;this.loading=false;
+      for(const [value,label]of Object.entries({all:'全部',...labels,trash:'回收站'})){
+        const b=node('button','cards-filter',label);b.type='button';b.dataset.filter=value;b.setAttribute('aria-pressed',String(value==='all'));
+        b.onclick=()=>{this.filter=value;this.render();};$('cards-filters').append(b);
+      }
+      for(const [value,label]of Object.entries(labels)){
+        const b=node('button','',label);b.type='button';b.dataset.kind=value;b.onclick=()=>this.setKind(value);$('card-types').append(b);
+      }
+      $('cards-add').onclick=$('cards-empty-add').onclick=()=>this.edit();$('cards-refresh').onclick=()=>this.load();
+      $('card-editor-close').onclick=$('card-cancel').onclick=()=>this.closeEditor();
+      $('card-editor').addEventListener('cancel',e=>{e.preventDefault();this.closeEditor();});
+      $('card-form').onsubmit=e=>{e.preventDefault();this.save();};
+      $('card-file').onchange=()=>{const f=$('card-file').files[0];this.upload=null;if(f&&!$('card-title').value)$('card-title').value=f.name.replace(/\.[^.]+$/,'').slice(0,80);$('card-existing-file').textContent=f?f.name+' · '+size(f.size):this.editItem?.asset?.filename||'';};
+      $('card-preview-close').onclick=()=>$('card-preview').close();$('card-preview').addEventListener('close',()=>this.clearPreview());
+      $('card-preview-edit').onclick=()=>{const item=this.previewItem;$('card-preview').close();if(item)this.edit(item);};
+      $('card-copy').onclick=async()=>{try{await navigator.clipboard.writeText(this.previewItem?.body||'');this.announce('文案已复制');}catch{$('card-preview-feedback').textContent='复制失败，请选中文案后手动复制。';}};
+      $('card-download').onclick=()=>{if(!this.previewBlob||!this.previewItem)return;const a=node('a');a.href=this.previewBlob;a.download=this.previewItem.asset.filename;document.body.append(a);a.click();a.remove();};
+      $('card-delete-cancel').onclick=()=>{if(!this.busy)$('card-delete-dialog').close();};
+      $('card-delete-dialog').addEventListener('cancel',e=>{if(this.busy)e.preventDefault();});
+      $('card-delete-confirm').onclick=()=>this.remove();
+      window.addEventListener('beforeunload',e=>{if(this.busy||this.dirty()){e.preventDefault();e.returnValue='';}});
+      document.addEventListener('visibilitychange',()=>{if(!document.hidden&&this.active()&&!this.busy&&!$('card-editor').open)this.load(true);});
+      setInterval(()=>{if(this.active()&&!document.hidden&&!this.busy&&!$('card-editor').open)this.load(true);},60000);
+    }
+    reset(){this.generation++;this.previewGeneration++;this.items=[];this.busy=false;this.loading=false;this.editItem=null;this.upload=null;this.pending=null;this.filter='all';this.query='';for(const id of ['card-editor','card-preview','card-delete-dialog'])if($(id).open)$(id).close();this.clearPreview();$('card-form').reset();$('cards-grid').replaceChildren();}
+    clearPreview(){this.previewGeneration++;if(this.previewBlob)URL.revokeObjectURL(this.previewBlob);this.previewBlob=null;this.previewItem=null;$('card-preview-content').querySelectorAll('video').forEach(v=>{v.pause();v.removeAttribute('src');v.load();});$('card-preview-content').replaceChildren();}
+    status(text,error=false){$('cards-sync').textContent=text;$('cards-sync').classList.toggle('is-error',error);}
+    error(e,target){if(e.status===401){this.expire();return;}$(target).textContent=e.message||'操作失败，请重试。';}
+    async retry(path,body,g){for(let attempt=0;;attempt++){if(g!==this.generation)throw new Error('登录状态已变化');try{return await this.request(path,body,undefined,120000);}catch(e){if(e.status&&e.status<500||attempt>=2)throw e;await new Promise(r=>setTimeout(r,700*(attempt+1)));}}}
+    async load(quiet=false){
+      if(this.loading||this.busy)return;this.loading=true;const g=this.generation;$('cards-refresh').disabled=true;if(!quiet)this.status('正在读取云端…');
+      try{const r=await this.request('/api/cards');if(g!==this.generation)return;this.items=r.items;this.render();this.status('已与云端同步 · '+this.items.filter(c=>!c.deletedAt).length+' 张卡片');}
+      catch(e){if(g!==this.generation)return;this.status('读取云端失败，可点击刷新重试',true);this.error(e,'cards-sync');}
+      finally{if(g===this.generation){this.loading=false;$('cards-refresh').disabled=false;}}
+    }
+    search(q){this.query=q.trim().toLocaleLowerCase();this.render();}
+    render(){
+      const list=this.items.filter(c=>(this.filter==='trash'?!!c.deletedAt:!c.deletedAt)&&(this.filter==='all'||this.filter==='trash'||c.kind===this.filter)&&[c.title,c.description,c.url,c.body,c.asset?.filename].join(' ').toLocaleLowerCase().includes(this.query)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+      $('cards-grid').replaceChildren(...list.map(c=>this.card(c)));$('cards-empty').hidden=!!list.length;
+      $('cards-empty-title').textContent=this.query?'没有找到匹配的卡片':this.filter==='trash'?'回收站是空的':'把常用内容放在这里';
+      $('cards-empty-description').textContent=this.filter==='trash'?'删除的卡片在这里保留 30 天，可随时恢复。':this.query?'换个关键词，或切换卡片分类。':'添加网址、上传文件，或写下一段文案。登录后随时继续使用。';
+      $('cards-empty-add').hidden=this.filter==='trash'||!!this.query;
+      for(const b of $('cards-filters').children){const k=b.dataset.filter;b.setAttribute('aria-pressed',String(k===this.filter));b.textContent=(k==='all'?'全部':k==='trash'?'回收站':labels[k])+' '+this.items.filter(c=>k==='trash'?c.deletedAt:!c.deletedAt&&(k==='all'||c.kind===k)).length;}
+    }
+    card(c){
+      const box=node('article','workspace-card');box.setAttribute('aria-label',c.title);box.dataset.cardId=c.id;
+      const href=c.kind==='link'&&!c.deletedAt?safeUrl(c.url):null,open=node(href?'a':'button','card-open');
+      if(href){open.href=href;open.target='_blank';open.rel='noopener noreferrer';}else{open.type='button';open.onclick=()=>c.deletedAt?this.restore(c):this.preview(c);}
+      const symbol=node('span','card-symbol',marks[c.kind]);symbol.dataset.kind=c.kind;symbol.setAttribute('aria-hidden','true');
+      open.append(symbol,node('span','card-name',c.title),node('span','card-description',c.description||(c.kind==='note'?c.body:'点击'+(c.kind==='link'?'打开网址':c.kind==='video'?'播放视频':c.kind==='image'?'查看图片':'查看内容'))));
+      open.append(node('span','card-location',c.deletedAt?'已删除 · 点击恢复':c.kind==='link'?(href?new URL(href).hostname:'网址无效'):c.asset?c.asset.filename+' · '+size(c.asset.size):'云端文案'));
+      const bottom=node('div','card-bottom'),controls=node('div','card-controls');bottom.append(node('span','card-kind',labels[c.kind]||'卡片'),controls);
+      const edit=node('button','',c.deletedAt?'恢复':'编辑');edit.type='button';edit.setAttribute('aria-label',(c.deletedAt?'恢复':'编辑')+c.title);edit.disabled=this.busy;edit.onclick=()=>c.deletedAt?this.restore(c):this.edit(c);controls.append(edit);
+      if(!c.deletedAt){const del=node('button','card-delete','删除');del.type='button';del.disabled=this.busy;del.setAttribute('aria-label','删除'+c.title);del.onclick=()=>{this.deleteItem=c;$('card-delete-description').textContent='将“'+c.title+'”移入回收站？';$('card-delete-feedback').textContent='';$('card-delete-dialog').showModal();};controls.append(del);}
+      box.append(open,bottom);return box;
+    }
+    setKind(kind){
+      this.kind=kind;for(const b of $('card-types').children)b.setAttribute('aria-pressed',String(b.dataset.kind===kind));
+      $('card-link-fields').hidden=kind!=='link';$('card-note-fields').hidden=kind!=='note';$('card-file-fields').hidden=['link','note'].includes(kind);
+      $('card-url').required=kind==='link';$('card-body').required=kind==='note';
+      $('card-file').accept=kind==='image'?'.png,.jpg,.jpeg,.gif,.webp':kind==='video'?'.mp4,.webm,.mov,.m4v':'';
+      $('card-title').placeholder=kind==='link'?'例如：OTTO 卖家后台':kind==='note'?'例如：新品上架文案':'为附件起一个容易找到的名字';
+      $('card-file-hint').textContent=(kind==='image'?'支持 PNG、JPG、GIF、WebP。':kind==='video'?'支持 MP4、WebM、MOV、M4V，播放能力取决于浏览器。':'支持文档、表格、压缩包等文件。')+'单个文件最大 100 MB。';
+    }
+    draft(){return JSON.stringify([this.kind,$('card-title').value,$('card-description').value,$('card-url').value,$('card-body').value,$('card-file').files[0]?.name||'']);}
+    dirty(){return $('card-editor').open&&this.initialDraft!==this.draft();}
+    closeEditor(){if(this.busy)return;if(this.dirty()&&!confirm('还有未保存的修改，确定关闭吗？'))return;$('card-editor').close();}
+    async edit(item){
+      if(this.busy)return;const g=this.generation;this.editSerial=(this.editSerial||0)+1;const serial=this.editSerial;
+      try{
+        if(item)item=(await this.request('/api/cards/item?id='+item.id)).item;
+        if(g!==this.generation||serial!==this.editSerial)return;if(item?.deletedAt)throw new Error('卡片已删除，请从回收站恢复。');
+        this.editItem=item||{id:crypto.randomUUID(),revision:0};this.upload=null;this.pending=null;$('card-form').reset();
+        $('card-editor-title').textContent=item?'编辑卡片':'添加卡片';$('card-title').value=item?.title||'';$('card-description').value=item?.description||'';$('card-url').value=item?.url||'';$('card-body').value=item?.body||'';
+        $('card-existing-file').textContent=item?.asset?'当前附件：'+item.asset.filename+'；不选新文件将保留原附件。':'';$('card-feedback').textContent='';$('card-progress').hidden=true;
+        this.setBusy(false);this.setKind(item?.kind||'link');this.initialDraft=this.draft();$('card-editor').showModal();$('card-title').focus();
+      }catch(e){if(g===this.generation){this.error(e,'cards-sync');$('cards-sync').classList.add('is-error');}}
+    }
+    setBusy(value){this.busy=value;for(const el of $('card-form').querySelectorAll('input,textarea,button'))el.disabled=value;$('card-editor-close').disabled=value;$('card-save').textContent=value?'正在保存…':'保存到云端';$('cards-add').disabled=value;$('cards-empty-add').disabled=value;$('cards-refresh').disabled=value;$('card-delete-confirm').disabled=value;$('card-delete-cancel').disabled=value;}
+    async uploadFile(file,g){
+      if(!file.size||file.size>100*1048576)throw new Error('请选择非空且不超过 100 MB 的文件。');
+      if(this.kind!=='file'&&fileKind(file.name)!==this.kind)throw new Error('请选择与卡片类型匹配的文件。');
+      if(!this.upload||this.upload.file!==file)this.upload={id:crypto.randomUUID(),file};
+      const state=await this.retry('/api/cards/asset/start',{id:this.upload.id,cardId:this.editItem.id,filename:file.name,size:file.size},g);
+      let offset=state.received;$('card-progress').hidden=false;
+      while(offset<file.size){
+        if(g!==this.generation)throw new Error('登录状态已变化');
+        const bytes=new Uint8Array(await file.slice(offset,offset+state.chunkBytes).arrayBuffer());let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+        const result=await this.retry('/api/cards/asset/chunk',{id:this.upload.id,offset,contentBase64:btoa(binary)},g);offset=result.received;
+        if(g!==this.generation)throw new Error('登录状态已变化');const percent=Math.round(offset/file.size*100);$('card-progress').value=percent;$('card-feedback').textContent='正在上传附件 '+percent+'% · '+size(offset)+' / '+size(file.size);
+      }return state.asset;
+    }
+    async save(){
+      if(this.busy||!this.editItem)return;
+      const g=this.generation,body={id:this.editItem.id,baseRevision:this.editItem.revision,kind:this.kind,title:$('card-title').value.trim(),description:$('card-description').value.trim()};
+      if(this.kind==='link'){body.url=safeUrl($('card-url').value.trim());if(!body.url){$('card-feedback').textContent='请输入有效的 HTTP 或 HTTPS 网址。';return;}}
+      if(this.kind==='note')body.body=$('card-body').value;
+      this.setBusy(true);$('card-feedback').textContent='正在保存到云端…';
+      try{
+        if(!['link','note'].includes(this.kind)){
+          const file=$('card-file').files[0],asset=file?await this.uploadFile(file,g):this.editItem.asset;
+          if(!asset)throw new Error('请先选择附件。');body.assetId=asset.id;
+        }
+        if(g!==this.generation)return;const fingerprint=JSON.stringify(body);if(this.pending?.fingerprint!==fingerprint)this.pending={fingerprint,id:crypto.randomUUID()};body.requestId=this.pending.id;
+        const r=await this.retry('/api/cards/save',body,g);if(g!==this.generation)return;
+        this.items=this.items.filter(c=>c.id!==r.item.id).concat(r.item);this.filter='all';this.initialDraft=this.draft();$('card-editor').close();this.render();this.status('已保存到云端 · 其他设备登录后可查看');this.announce('卡片已保存到云端');
+      }catch(e){if(g===this.generation)this.error(e,'card-feedback');}
+      finally{if(g===this.generation){this.setBusy(false);this.render();}}
+    }
+    async remove(){
+      if(this.busy||!this.deleteItem)return;const c=this.deleteItem,g=this.generation;this.setBusy(true);$('card-delete-feedback').textContent='正在移入回收站…';
+      try{const r=await this.retry('/api/cards/delete',{id:c.id,baseRevision:c.revision,requestId:crypto.randomUUID()},g);if(g!==this.generation)return;this.items=this.items.filter(i=>i.id!==c.id).concat(r.item);$('card-delete-dialog').close();this.render();this.status('已移入回收站 · 30 天内可恢复');}
+      catch(e){if(g===this.generation)this.error(e,'card-delete-feedback');}finally{if(g===this.generation){this.setBusy(false);this.render();}}
+    }
+    async restore(c){
+      if(this.busy)return;const g=this.generation;this.setBusy(true);
+      try{const r=await this.retry('/api/cards/restore',{id:c.id,baseRevision:c.revision,requestId:crypto.randomUUID()},g);if(g!==this.generation)return;this.items=this.items.filter(i=>i.id!==c.id).concat(r.item);this.render();this.status('卡片已恢复');}
+      catch(e){if(g===this.generation)this.error(e,'cards-sync');}finally{if(g===this.generation){this.setBusy(false);this.render();}}
+    }
+    async preview(c){
+      this.clearPreview();const g=this.generation,p=this.previewGeneration;this.previewItem=c;
+      $('card-preview-title').textContent=c.title;$('card-preview-description').textContent=c.description||'';$('card-preview-feedback').textContent='正在从云端读取…';$('card-copy').hidden=true;$('card-download').hidden=true;$('card-preview-edit').disabled=true;$('card-preview').showModal();
+      try{
+        const item=(await this.request('/api/cards/item?id='+c.id)).item;if(g!==this.generation||p!==this.previewGeneration)return;if(item.deletedAt)throw new Error('卡片已移入回收站。');this.previewItem=item;
+        if(item.kind==='note'){$('card-preview-content').append(node('div','cards-note',item.body));$('card-copy').hidden=false;}
+        else if(item.asset){
+          $('card-preview-feedback').textContent='正在下载 '+size(item.asset.size)+'，完成后可预览或另存…';
+          const blob=await this.assetRequest('/api/cards/asset?cardId='+item.id+'&id='+item.asset.id);
+          if(g!==this.generation||p!==this.previewGeneration)return;this.previewBlob=URL.createObjectURL(blob);$('card-download').hidden=false;
+          if(['image','video'].includes(item.asset.kind)){
+            const media=node(item.asset.kind==='image'?'img':'video','cards-preview-media');media.src=this.previewBlob;
+            if(item.asset.kind==='image')media.alt=item.title;else{media.controls=true;media.playsInline=true;media.preload='metadata';}
+            media.onerror=()=>{$('card-preview-feedback').textContent='浏览器无法预览该格式，请下载附件查看。';};$('card-preview-content').append(media);
+          }else $('card-preview-content').append(node('p','',item.asset.filename+' · '+size(item.asset.size)+'。点击下方按钮下载查看。'));
+        }else if(item.kind==='link'){const href=safeUrl(item.url);if(href){const a=node('a','',item.url);a.href=href;a.target='_blank';a.rel='noopener noreferrer';$('card-preview-content').append(a);}}
+        $('card-preview-feedback').textContent='';$('card-preview-edit').disabled=false;
+      }catch(e){if(g===this.generation&&p===this.previewGeneration)this.error(e,'card-preview-feedback');}
+    }
+  };
+})();

@@ -10,6 +10,16 @@
   let favorites = new Set(), layout = read(LAYOUT_KEY) === 'grid' ? 'grid' : 'list', toastTimer, sessionTimer, checkingSession = false, sessionUntil = 0, sessionGeneration = 0;
   try { const saved = JSON.parse(read(FAVORITES_KEY) || '[]'); if (Array.isArray(saved)) favorites = new Set(saved.filter(x => typeof x === 'string')); } catch (_) {}
   if (read('icemen.navigation.favorite.price') === 'true' && read(FAVORITES_KEY) === null) favorites.add('price');
+  const cards = new window.IcemenCards({request:requestApi, assetRequest:requestCardAsset, announce,
+    expire:()=>lock('登录已过期，请重新进入后查看卡片。'), active:()=>unlocked && activeView === 'systems'});
+  async function requestCardAsset(path) {
+    const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),180000);
+    try {
+      const response = await fetch(apiBase + path, {headers:{Authorization:'Bearer '+token},credentials:'omit',cache:'no-store',signal:controller.signal});
+      if (!response.ok) { const result = await response.json(); const error = new Error(result.message || '附件读取失败'); error.status = response.status; throw error; }
+      return await response.blob();
+    } finally { clearTimeout(timeout); }
+  }
   function announce(message) {
     clearTimeout(toastTimer); $('workspace-status').textContent = message; $('workspace-status').hidden = false;
     toastTimer = setTimeout(() => { $('workspace-status').hidden = true; }, 4000);
@@ -19,6 +29,7 @@
     ['current-password', 'new-password', 'confirm-password'].forEach(id => $(id).removeAttribute('aria-invalid'));
   }
   function lock(message = '', success = false) {
+    cards.reset();
     unlocked = false; token = ''; sessionUntil = 0; sessionGeneration++; clearInterval(sessionTimer); clearTimeout(publishTimer); publishGeneration++;
     try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
     $('login-view').hidden = false; $('workspace-view').hidden = true; $('access-form').reset();
@@ -106,6 +117,7 @@
     row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) selectFile(item.id); }); return row;
   }
   function renderFiles() {
+    if (activeView === 'systems') { $('details-panel').hidden = true; $('clear-search').hidden = !$('workspace-search').value; cards.search($('workspace-search').value); return; }
     const query = $('workspace-search').value.trim().toLocaleLowerCase();
     const visible = modules.filter(item => (activeView !== 'favorites' || favorites.has(item.id)) && [item.name,item.description,item.category,item.path,...item.tags].join(' ').toLocaleLowerCase().includes(query));
     if (!visible.some(item => item.id === selectedId)) selectedId = visible[0]?.id || '';
@@ -117,13 +129,13 @@
   }
   function route(view) {
     if (!unlocked) return; activeView = view;
-    const labels = {home:['主页','你的常用工具与资料，从这里开始。','快捷访问'], all:['工具与资料','集中访问工作中需要的工具与文件。','全部文件'], favorites:['收藏','把常用工具放在手边。','我的收藏'], settings:['设置','管理工作台的访问口令。','设置']};
+    const labels = {systems:['系统/跳转','常用网址、文件与文案，保存到云端，随时继续使用。','我的卡片'],home:['主页','你的常用工具与资料，从这里开始。','快捷访问'], all:['工具与资料','集中访问工作中需要的工具与文件。','全部文件'], favorites:['收藏','把常用工具放在手边。','我的收藏'], settings:['设置','管理工作台的访问口令。','设置']};
     const [title,description,listTitle] = labels[view]; $('page-title').textContent = title; $('page-description').textContent = description; $('breadcrumb-current').textContent = title; $('list-title-label').textContent = listTitle;
-    $('files-view').hidden = view === 'settings'; $('settings-view').hidden = view !== 'settings'; $('workspace-search').disabled = view === 'settings'; $('workspace-search').placeholder = view === 'settings' ? '返回工具与资料后搜索' : '搜索工具与资料'; if (view !== 'settings') { clearPasswordForm(); $('github-connect-form').reset(); }
-    ['home','all','favorites','settings'].forEach(name => { $('nav-' + name).classList.toggle('is-active', name === view); if (name === view) $('nav-' + name).setAttribute('aria-current','page'); else $('nav-' + name).removeAttribute('aria-current'); });
-    document.title = title + ' · ICEMEN 工作台'; renderFiles();
+    $('files-view').hidden = view === 'settings' || view === 'systems'; $('cards-view').hidden = view !== 'systems'; $('settings-view').hidden = view !== 'settings'; $('workspace-search').disabled = view === 'settings'; $('workspace-search').placeholder = view === 'settings' ? '返回工具与资料后搜索' : view === 'systems' ? '搜索卡片名称、说明与网址' : '搜索工具与资料'; $('workspace-search').setAttribute('aria-label',view === 'systems' ? '搜索卡片' : '搜索工具与资料'); if (view !== 'settings') { clearPasswordForm(); $('github-connect-form').reset(); }
+    ['home','systems','all','favorites','settings'].forEach(name => { $('nav-' + name).classList.toggle('is-active', name === view); if (name === view) $('nav-' + name).setAttribute('aria-current','page'); else $('nav-' + name).removeAttribute('aria-current'); });
+    document.title = title + ' · ICEMEN 工作台'; renderFiles(); if (view === 'systems') cards.load();
   }
-  ['home','all','favorites','settings'].forEach(view => $('nav-' + view).addEventListener('click', () => { $('workspace-search').value = ''; $('details-panel').classList.remove('is-open'); route(view); }));
+  ['home','systems','all','favorites','settings'].forEach(view => $('nav-' + view).addEventListener('click', () => { $('workspace-search').value = ''; $('details-panel').classList.remove('is-open'); route(view); }));
   $('workspace-search').addEventListener('input', renderFiles); $('clear-search').addEventListener('click', () => { $('workspace-search').value = ''; renderFiles(); $('workspace-search').focus(); });
   document.addEventListener('keydown', event => { if (unlocked && activeView !== 'settings' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); $('workspace-search').focus(); } if (event.key === 'Escape') $('details-panel').classList.remove('is-open'); });
   ['list','grid'].forEach(value => $('view-' + value).addEventListener('click', () => { layout = value; try { localStorage.setItem(LAYOUT_KEY,layout); } catch (_) {} renderFiles(); }));

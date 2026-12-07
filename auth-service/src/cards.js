@@ -1,0 +1,109 @@
+// Private content stays in the existing Durable Object, never in Pages/Git.
+const CARD='workspace-card:', ASSET='workspace-asset:', DATA='workspace-asset-data:';
+export const FILE_LIMIT=100*1024*1024, UPLOAD_CHUNK=1024*1024;
+const STORAGE_CHUNK=64*1024, QUOTA=2*1024*1024*1024, DAY=86400000, TRASH_DAYS=30;
+const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const media={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime',m4v:'video/mp4'};
+const publicCard=c=>{const {requestId,requestHash,baseRevision,...item}=c;return item;};
+const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+function validId(value,fail){if(typeof value!=='string'||!UUID.test(value))fail(400,'invalid_id','卡片或附件标识无效。');return value;}
+function field(value,max,label,fail,required=false){
+  if(typeof value!=='string'||value.length>max||(required&&!value.trim()))fail(400,'invalid_field',label+'内容无效或过长。');return value;
+}
+function assetInfo(a){return {id:a.id,filename:a.filename,size:a.size,mime:a.mime,kind:a.kind};}
+async function schedule(storage){const alarm=await storage.getAlarm();if(!alarm||alarm>Date.now()+DAY)await storage.setAlarm(Date.now()+DAY);}
+export async function cleanupCards(storage){
+  const now=Date.now(),cards=await storage.list({prefix:CARD}),assets=await storage.list({prefix:ASSET});
+  for(const [key,c]of cards)if(c.deletedAt&&now-Date.parse(c.deletedAt)>=TRASH_DAYS*DAY){await storage.delete(key);cards.delete(key);}
+  const referenced=new Set([...cards.values()].map(c=>c.asset?.id).filter(Boolean));
+  for(const [key,a]of assets){
+    if(referenced.has(a.id)||now-a.touchedAt<DAY)continue;
+    // Metadata remains until all chunks are removed; interrupted cleanup can resume.
+    const count=Math.ceil(a.received/STORAGE_CHUNK);
+    for(let i=0;i<count;i+=64)await storage.delete(Array.from({length:Math.min(64,count-i)},(_,j)=>DATA+a.id+':'+(i+j)));
+    await storage.delete(key);
+  }
+  if(assets.size||[...cards.values()].some(c=>c.deletedAt))await schedule(storage);
+}
+export async function handleCards(request,ctx,{readJson,fail,json}){
+  const storage=ctx.storage,url=new URL(request.url),path=url.pathname;
+  if(path==='/api/cards'&&request.method==='GET'){
+    const items=[...(await storage.list({prefix:CARD})).values()].map(c=>({...publicCard(c),body:c.body?.slice(0,180)||''}));
+    return json({items,limits:{fileBytes:FILE_LIMIT,storageBytes:QUOTA,trashDays:TRASH_DAYS}});
+  }
+  if(path==='/api/cards/item'){
+    const c=await storage.get(CARD+validId(url.searchParams.get('id'),fail));if(!c)fail(404,'card_not_found','卡片不存在。');return json({item:publicCard(c)});
+  }
+  if(path==='/api/cards/asset'){
+    const c=await storage.get(CARD+validId(url.searchParams.get('cardId'),fail)),id=validId(url.searchParams.get('id'),fail),a=await storage.get(ASSET+id);
+    if(!c||c.deletedAt||c.asset?.id!==id||!a?.ready)fail(404,'asset_not_found','附件不存在或卡片已删除。');
+    let index=0;
+    const stream=new ReadableStream({async pull(controller){
+      if(index>=Math.ceil(a.size/STORAGE_CHUNK)){controller.close();return;}
+      const bytes=await storage.get(DATA+id+':'+index++,{noCache:true});
+      if(!(bytes instanceof Uint8Array)){controller.error(new Error('Attachment incomplete'));return;}controller.enqueue(bytes);
+    }});
+    const headers=new Headers(json({}).headers);headers.set('Content-Type',a.mime);headers.set('Content-Length',String(a.size));
+    headers.set('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(a.filename).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16)));
+    headers.set('Content-Security-Policy',"default-src 'none'; sandbox");return new Response(stream,{headers});
+  }
+  const b=await readJson(request);
+  if(path==='/api/cards/asset/start'){
+    const id=validId(b.id,fail),cardId=validId(b.cardId,fail),filename=field(b.filename,200,'文件名',fail,true);
+    if(/[\\/\u0000-\u001f\u007f]/.test(filename)||!Number.isSafeInteger(b.size)||b.size<1||b.size>FILE_LIMIT)fail(400,'invalid_file','请选择非空且不超过 100 MB 的文件。');
+    const existing=await storage.get(ASSET+id);
+    if(existing){
+      if(existing.filename!==filename||existing.cardId!==cardId||existing.size!==b.size)fail(409,'upload_changed','上传内容已变化，请重新选择文件。');
+      return json({asset:assetInfo(existing),received:existing.received,ready:existing.ready,chunkBytes:UPLOAD_CHUNK});
+    }
+    const assets=await storage.list({prefix:ASSET});
+    if([...assets.values()].reduce((s,a)=>s+a.size,0)+b.size>QUOTA)fail(413,'storage_full','云端附件空间已满（2 GB），请清理不再需要的附件后重试。');
+    const mime=media[filename.split('.').pop().toLowerCase()]||'application/octet-stream';
+    const a={id,cardId,filename,size:b.size,mime,kind:mime.startsWith('image/')?'image':mime.startsWith('video/')?'video':'file',received:0,ready:false,touchedAt:Date.now()};
+    await schedule(storage);await storage.put(ASSET+id,a);return json({asset:assetInfo(a),received:0,ready:false,chunkBytes:UPLOAD_CHUNK});
+  }
+  if(path==='/api/cards/asset/chunk'){
+    const id=validId(b.id,fail),a=await storage.get(ASSET+id);if(!a)fail(404,'upload_expired','上传已过期，请重新选择文件。');
+    if(!Number.isSafeInteger(b.offset)||b.offset<0||b.offset%UPLOAD_CHUNK||typeof b.contentBase64!=='string'||b.contentBase64.length>Math.ceil(UPLOAD_CHUNK/3)*4||!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(b.contentBase64))fail(400,'invalid_chunk','附件分块无效。');
+    const bytes=Uint8Array.from(atob(b.contentBase64),c=>c.charCodeAt(0)),hash=await digest(bytes);
+    if(a.lastOffset===b.offset&&a.lastHash===hash)return json({received:a.received,ready:a.ready});
+    if(a.ready||b.offset!==a.received||bytes.length!==Math.min(UPLOAD_CHUNK,a.size-a.received))fail(409,'upload_conflict','上传进度已变化，请重试上传。');
+    const next={...a,received:a.received+bytes.length,lastOffset:b.offset,lastHash:hash,touchedAt:Date.now(),ready:a.received+bytes.length===a.size};
+    await storage.transaction(async tx=>{
+      const batch={};for(let i=0;i<bytes.length;i+=STORAGE_CHUNK)batch[DATA+id+':'+((b.offset+i)/STORAGE_CHUNK)]=bytes.slice(i,i+STORAGE_CHUNK);
+      await tx.put(batch);await tx.put(ASSET+id,next);
+    });return json({received:next.received,ready:next.ready});
+  }
+  const id=validId(b.id,fail),requestId=validId(b.requestId,fail);
+  if(!Number.isSafeInteger(b.baseRevision)||b.baseRevision<0)fail(400,'invalid_revision','卡片版本无效。');
+  const previous=await storage.get(CARD+id),requestHash=await digest(new TextEncoder().encode(JSON.stringify({path,...b})));
+  if(previous?.requestId===requestId){
+    if(previous.requestHash!==requestHash)fail(409,'request_changed','请求内容已变化，请重新保存。');return json({item:publicCard(previous)});
+  }
+  if((previous?.revision||0)!==b.baseRevision)fail(409,'revision_conflict','此卡片已在其他设备修改。当前草稿仍保留，请复制文案并重新打开最新卡片后保存。');
+  let next;const updatedAt=new Date().toISOString();
+  if(path==='/api/cards/save'){
+    if(previous?.deletedAt)fail(409,'card_deleted','卡片已被删除，请先从回收站恢复。');
+    if(!previous&&(await storage.list({prefix:CARD})).size>=500)fail(400,'too_many_cards','最多保存 500 张卡片（含回收站）。');
+    if(!['link','note','file','image','video'].includes(b.kind))fail(400,'invalid_kind','卡片类型无效。');
+    next={id,title:field(b.title,80,'名称',fail,true).trim(),description:field(b.description||'',240,'说明',fail),kind:b.kind,createdAt:previous?.createdAt||updatedAt};
+    if(b.kind==='link'){
+      field(b.url,2048,'网址',fail,true);let target;try{target=new URL(b.url);}catch{fail(400,'invalid_url','请输入完整的网址，例如 https://example.com。');}
+      if(!['https:','http:'].includes(target.protocol)||target.username||target.password)fail(400,'invalid_url','仅支持不包含账号密码的 HTTP 或 HTTPS 网址。');next.url=target.href;
+    }else if(b.kind==='note')next.body=field(b.body,20000,'文案',fail,true);
+    else{
+      const a=await storage.get(ASSET+validId(b.assetId,fail));
+      if(!a?.ready||a.cardId!==id||(b.kind!=='file'&&a.kind!==b.kind))fail(400,'invalid_asset','附件尚未完整上传，或类型不匹配。');next.asset=assetInfo(a);
+    }
+  }else{
+    if(!previous)fail(404,'card_not_found','卡片不存在。');next={...previous};
+    if(path==='/api/cards/delete')next.deletedAt=previous.deletedAt||updatedAt;
+    else if(path==='/api/cards/restore'){if(!previous.deletedAt)fail(409,'not_deleted','卡片已恢复。');delete next.deletedAt;}
+    else fail(404,'not_found','接口不存在。');
+  }
+  Object.assign(next,{updatedAt,revision:b.baseRevision+1,baseRevision:b.baseRevision,requestId,requestHash});
+  await schedule(storage);await storage.transaction(async tx=>{
+    if(previous?.asset&&previous.asset.id!==next.asset?.id){const old=await tx.get(ASSET+previous.asset.id);if(old)await tx.put(ASSET+old.id,{...old,touchedAt:Date.now()});}
+    await tx.put(CARD+id,next);
+  });return json({item:publicCard(next)});
+}
