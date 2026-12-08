@@ -2,10 +2,12 @@
 import argparse
 import concurrent.futures
 import datetime as dt
+import http.client
 import json
 import logging
 import logging.handlers
 import os
+import socket
 from pathlib import Path
 import threading
 import time
@@ -26,6 +28,40 @@ REFUND_FIELDS = ['id', 'sku', 'apply_time', 'refund_time', 'order_refund_price_r
 
 class SyncError(Exception):
     """Only fixed, non-sensitive messages are allowed outside the MCP client."""
+
+
+def ipv4_first_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    # This workstation advertises IPv6 DNS answers without working IPv6 routing.
+    # Preserve TLS hostname verification and retain IPv6 as a fallback.
+    candidates = socket.getaddrinfo(*address, 0, socket.SOCK_STREAM)
+    candidates.sort(key=lambda candidate: candidate[0] != socket.AF_INET)
+    last_error = None
+    for family, kind, protocol, _, target in candidates:
+        stream = None
+        try:
+            stream = socket.socket(family, kind, protocol)
+            if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                stream.settimeout(timeout)
+            if source_address:
+                stream.bind(source_address)
+            stream.connect(target)
+            return stream
+        except OSError as error:
+            last_error = error
+            if stream is not None:
+                stream.close()
+    raise last_error or OSError('No usable synchronization address')
+
+
+class CloudHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = ipv4_first_connection
+
+
+class CloudHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, request):
+        return self.do_open(CloudHTTPSConnection, request, context=self._context)
 
 
 def decode_rpc(raw):
@@ -256,6 +292,7 @@ class Cloud:
     def __init__(self, config):
         self.base = config['api_base'].rstrip('/')
         self.key = config['bridge_key']
+        self.opener = urllib.request.build_opener(CloudHTTPSHandler())
 
     def post(self, action, body):
         if action not in ('poll', 'heartbeat', 'result'):
@@ -265,7 +302,7 @@ class Cloud:
                                         headers={'Content-Type': 'application/json', 'Origin': 'https://icemen.bond', 'User-Agent': 'ICEMEN-Readonly-Sync/1.0',
                                                  'Authorization': 'Bearer ' + self.key}, method='POST')
         try:
-            with urllib.request.urlopen(request, timeout=180) as response:
+            with self.opener.open(request, timeout=180) as response:
                 return json.load(response)
         except (urllib.error.URLError, TimeoutError, OSError, ValueError):
             raise SyncError('无法连接工作台私有同步服务') from None
@@ -338,12 +375,17 @@ def main():
             print('ERP MCP connection verified; credentials were not printed or copied.')
             return
         cloud = Cloud(config)
+        connected = False
         while True:
             try:
                 result = cloud.post('poll', {'refreshDefault': True})
+                if not connected:
+                    logging.info('Cloud connector online')
+                    connected = True
                 if result.get('job'):
                     process_job(cloud, config['codex_config'], result['job'])
             except (SyncError, KeyError, ValueError):
+                connected = False
                 logging.warning('Connection unavailable; will retry automatically')
             if args.once:
                 break

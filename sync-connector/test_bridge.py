@@ -1,6 +1,7 @@
 import datetime as dt
 import json
 import unittest
+from unittest.mock import patch, MagicMock
 import bridge
 
 
@@ -9,6 +10,21 @@ def packet(meta, rows):
 
 
 class BridgeTests(unittest.TestCase):
+    def test_cloud_prefers_ipv4_and_keeps_ipv6_fallback(self):
+        candidates = [(bridge.socket.AF_INET6, 1, 6, '', ('::1', 443, 0, 0)),
+                      (bridge.socket.AF_INET, 1, 6, '', ('127.0.0.1', 443))]
+        for ipv4_fails in (False, True):
+            streams = [MagicMock(), MagicMock()]
+            if ipv4_fails:
+                streams[0].connect.side_effect = OSError('IPv4 unavailable')
+            with patch.object(bridge.socket, 'getaddrinfo', return_value=list(candidates)), patch.object(bridge.socket, 'socket', side_effect=streams) as factory:
+                stream = bridge.ipv4_first_connection(('example.com', 443), 15)
+                self.assertEqual(factory.call_args_list[0].args[0], bridge.socket.AF_INET)
+                self.assertIs(stream, streams[1] if ipv4_fails else streams[0])
+                if ipv4_fails:
+                    streams[0].close.assert_called_once()
+                    self.assertEqual(factory.call_args_list[1].args[0], bridge.socket.AF_INET6)
+
     def test_withheld_results_cannot_be_aggregated(self):
         with self.assertRaises(bridge.SyncError):
             bridge.parse_result({'isError': True, 'content': [{'type': 'text', 'text': '{"completeness":{"status":"blocked"}}\n[]'}]})
