@@ -93,6 +93,7 @@ function route(request) {
     '/api/cards/restore': 'POST',
     '/api/cards/organize': 'POST',
     '/api/cards/modules': 'POST',
+    '/api/cards/icons': 'POST',
     '/api/cards/asset/start': 'POST',
     '/api/cards/asset/chunk': 'POST',
   };

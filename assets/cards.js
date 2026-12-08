@@ -2,6 +2,8 @@
   'use strict';
   const $=id=>document.getElementById(id), labels={link:'网址',file:'文件',image:'图片',video:'视频',note:'文案'};
   const marks={link:'↗',file:'▤',image:'▧',video:'▷',note:'文'};
+  const recommendedIcons=[['dashboard','晴空看板','sky'],['rocket','活力火箭','peach'],['research','薄荷对话','mint'],['folder','奶油文件夹','peach'],['note','紫藤笔记','lilac'],['camera','桃粉相机','rose']].map(([id,name,tone])=>({id:'sys-'+id,name,tone,icon:{type:'preset',value:id}}));
+  const cardThemes=[['auto','推荐配色'],['plain','纯净白'],['sky','晴空蓝'],['mint','薄荷绿'],['peach','奶油杏'],['lilac','薰衣草'],['rose','蜜桃粉'],['cloud','云朵伙伴'],['leaf','绿芽伙伴'],['planet','星球伙伴']];
   const node=(tag,cls,text)=>{const el=document.createElement(tag);if(cls)el.className=cls;if(text!==undefined)el.textContent=text;return el;};
   const size=n=>n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
   const fileKind=name=>/\.(png|jpe?g|gif|webp)$/i.test(name)?'image':/\.(mp4|webm|mov|m4v)$/i.test(name)?'video':'file';
@@ -10,6 +12,12 @@
     constructor({request,assetRequest,announce,expire,active}) {
       Object.assign(this,{request,assetRequest,announce,expire,active});this.items=[];this.filter='all';this.group='all';this.query='';this.generation=0;this.previewGeneration=0;this.busy=false;this.loading=false;this.hasLoaded=false;this.loadedAt=0;
       this.modules={names:[''],revision:0};
+      this.iconLibrary={revision:0,items:[]};
+      $('icons-manage').onclick=()=>this.openIconLibrary(false);$('card-icon-library').onclick=()=>this.openIconLibrary(true);
+      $('icon-library-close').onclick=()=>{if(!this.busy)$('icon-library').close();};$('icon-library').addEventListener('cancel',e=>{if(this.busy)e.preventDefault();});
+      $('icon-library-form').onsubmit=e=>{e.preventDefault();this.saveLibraryUpload();};$('icon-library-cancel-replace').onclick=()=>this.resetLibraryForm();
+      $('icon-library-reset').onclick=()=>this.changeLibrary({action:'reset'});
+      for(const [theme,label]of cardThemes){const b=node('button','card-theme-choice',label);b.type='button';b.dataset.theme=theme;b.title=label;b.onclick=()=>{this.themeDraft=theme;this.renderThemeOptions();};$('card-theme-options').append(b);}
       this.editing=false;
       $('cards-edit-toggle').onclick=()=>{if(this.busy||this.iconLoading)return;this.editing=!this.editing;this.render();};
       $('card-icon-text').oninput=()=>{this.iconDraft=$('card-icon-text').value.trim()?{type:'text',value:$('card-icon-text').value.trim()}:null;this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;$('card-save').disabled=false;$('card-icon-file').value='';this.renderIconPreview();};
@@ -49,7 +57,7 @@
       document.addEventListener('visibilitychange',()=>{if(!document.hidden&&this.active()&&!this.busy&&!$('card-editor').open)this.load(true);});
       setInterval(()=>{if(this.active()&&!document.hidden&&!this.busy&&!$('card-editor').open)this.load(true);},60000);
     }
-    reset(){this.clearReorder();this.clearLayoutGesture();this.editing=false;this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;this.iconDraft=null;this.generation++;this.previewGeneration++;this.items=[];this.modules={names:[''],revision:0};this.moduleOldName=undefined;this.busy=false;this.loading=false;this.hasLoaded=false;this.loadedAt=0;this.editItem=null;this.upload=null;this.pending=null;this.filter='all';this.group='all';this.query='';for(const id of ['card-editor','card-preview','card-delete-dialog','module-editor'])if($(id)?.open)$(id).close();$('module-form')?.reset();$('module-save').disabled=false;$('module-cancel').disabled=false;this.clearPreview();$('card-form')?.reset();$('cards-grid')?.replaceChildren();}
+    reset(){this.clearReorder();this.clearLayoutGesture();this.editing=false;this.iconLibrary={revision:0,items:[]};this.libraryRevision=0;this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;this.iconDraft=null;this.generation++;this.previewGeneration++;this.items=[];this.modules={names:[''],revision:0};this.moduleOldName=undefined;this.busy=false;this.loading=false;this.hasLoaded=false;this.loadedAt=0;this.editItem=null;this.upload=null;this.pending=null;this.filter='all';this.group='all';this.query='';for(const id of ['card-editor','card-preview','card-delete-dialog','module-editor','icon-library'])if($(id)?.open)$(id).close();$('module-form')?.reset();$('module-save').disabled=false;$('module-cancel').disabled=false;this.clearPreview();$('card-form')?.reset();$('cards-grid')?.replaceChildren();}
     clearPreview(){this.previewGeneration++;if(this.previewBlob)URL.revokeObjectURL(this.previewBlob);this.previewBlob=null;this.previewItem=null;$('card-preview-content').querySelectorAll('video').forEach(v=>{v.pause();v.removeAttribute('src');v.load();});$('card-preview-content').replaceChildren();}
     status(text,error=false){$('cards-sync').textContent=text;$('cards-sync').classList.toggle('is-error',error);}
     error(e,target){if(e.status===401){this.expire();return;}$(target).textContent=e.message||'操作失败，请重试。';}
@@ -58,7 +66,7 @@
       if(this.loading||this.busy||this.reorder||this.layoutGesture)return;
       if(!force&&this.hasLoaded&&Date.now()-this.loadedAt<30000){this.render();return;}
       this.loading=true;const g=this.generation;$('cards-refresh').disabled=true;if(!quiet)this.status('正在读取云端…');
-      try{const r=await this.request('/api/cards');if(g!==this.generation)return;if(!Array.isArray(r.items))throw new Error('云端卡片数据格式异常，请刷新重试。');this.items=r.items;this.modules=r.modules||{names:[...new Set(r.items.map(c=>c.group||''))],revision:0};this.hasLoaded=true;this.loadedAt=Date.now();this.render();this.status('已与云端同步 · '+this.items.filter(c=>!c.deletedAt).length+' 张卡片');}
+      try{const r=await this.request('/api/cards');if(g!==this.generation)return;if(!Array.isArray(r.items))throw new Error('云端卡片数据格式异常，请刷新重试。');this.items=r.items;this.modules=r.modules||{names:[...new Set(r.items.map(c=>c.group||''))],revision:0};this.iconLibrary=r.iconLibrary||{revision:0,items:[]};this.hasLoaded=true;this.loadedAt=Date.now();this.render();this.status('已与云端同步 · '+this.items.filter(c=>!c.deletedAt).length+' 张卡片');}
       catch(e){if(g!==this.generation)return;this.status('读取云端失败，可点击刷新重试',true);this.error(e,'cards-sync');}
       finally{if(g===this.generation){this.loading=false;$('cards-refresh').disabled=false;$('modules-add').disabled=false;}}
     }
@@ -70,9 +78,11 @@
       $('cards-grid').classList.toggle('is-editing',this.editing);
       $('cards-edit-toggle').textContent=this.editing?'完成编辑':'开启编辑';$('cards-edit-toggle').setAttribute('aria-pressed',String(this.editing));$('cards-edit-toggle').disabled=this.busy;
       $('cards-add').hidden=$('modules-add').hidden=!this.editing;$('card-preview-edit').hidden=!this.editing;
+      $('icons-manage').hidden=!this.editing;$('icons-manage').disabled=this.busy;
       const list=this.items.filter(c=>(this.filter==='trash'?!!c.deletedAt:!c.deletedAt)&&(this.filter==='all'||this.filter==='trash'||this.filter==='favorite'&&c.favorite||c.kind===this.filter)&&[c.title,c.description,c.group,c.url,c.body,c.asset?.filename].join(' ').toLocaleLowerCase().includes(this.query)).sort((a,b)=>(a.position??Date.parse(a.createdAt))-(b.position??Date.parse(b.createdAt)));
-      const sections=groups.map(group=>{
+      const sections=groups.map((group,index)=>{
         const section=node('section','card-module');section.dataset.group=group;
+        section.dataset.tone=['sky','mint','lilac','peach'][index%4];
         const icons=this.moduleSize(group).view==='icons';section.classList.toggle('module-icon-view',icons);
         const header=node('div','card-module-heading'),title=node('h2','',this.moduleLabel(group));
         const mover=node('button','module-move-handle','⠿');mover.type='button';mover.title='拖动移动模块，也可按方向键';mover.setAttribute('aria-label','移动模块'+this.moduleLabel(group));mover.disabled=this.busy;
@@ -212,29 +222,95 @@
       catch(e){if(g===this.generation){this.error(e,'module-feedback');this.loadedAt=0;}}
       finally{if(g===this.generation){this.busy=false;$('module-save').disabled=false;$('module-cancel').disabled=false;this.render();}}
     }
+    libraryEntries(){
+      const overrides=this.iconLibrary.items||[],system=recommendedIcons.map(item=>({...item,...overrides.find(saved=>saved.id===item.id)}));
+      return [...system,...overrides.filter(item=>!item.id.startsWith('sys-'))].filter(item=>!item.deleted);
+    }
+    recommendedIcon(c){
+      const text=[c.title,c.url,c.description].join(' ').toLowerCase();let id;
+      if(c.kind==='note')id='note';else if(c.kind==='file')id='folder';else if(['image','video'].includes(c.kind))id='camera';
+      else id=/voc|反馈|决策|评论|调研/.test(text)?'research':/ads|广告|推广|投放/.test(text)?'rocket':'dashboard';
+      const entries=this.libraryEntries().filter(item=>item.id.startsWith('sys-'));return entries.find(item=>item.id==='sys-'+id)||entries[0];
+    }
+    resolvedIcon(icon){
+      if(icon?.type!=='library')return icon;
+      const saved=this.iconLibrary.items.find(item=>item.id===icon.value),builtin=recommendedIcons.find(item=>item.id===icon.value);
+      return saved&&!saved.deleted?saved.icon:saved?.deleted?icon.fallback:builtin?.icon||icon.fallback;
+    }
     iconNode(c){
-      const icon=c.icon,symbol=node('span','card-symbol');symbol.dataset.kind=c.kind;symbol.setAttribute('aria-hidden','true');
-      if(icon?.type==='image'&&/^data:image\/(png|jpeg|webp);base64,/.test(icon.value)){
-        const img=node('img');img.src=icon.value;img.alt='';img.draggable=false;img.onerror=()=>{img.remove();symbol.textContent=marks[c.kind];};symbol.append(img);
+      const icon=this.resolvedIcon(c.icon||this.recommendedIcon(c)?.icon),symbol=node('span','card-symbol');symbol.dataset.kind=c.kind;symbol.setAttribute('aria-hidden','true');
+      const preset=icon?.type==='preset'&&recommendedIcons.some(item=>item.icon.value===icon.value);
+      if(preset||icon?.type==='image'&&/^data:image\/(png|jpeg|webp);base64,/.test(icon.value)){
+        const img=node('img');img.src=preset?'./assets/design/'+icon.value+'.webp':icon.value;img.alt='';img.draggable=false;img.loading='lazy';img.decoding='async';img.onerror=()=>{img.remove();symbol.textContent=marks[c.kind];};symbol.classList.add('has-image');symbol.append(img);
       }else symbol.textContent=icon?.type==='text'?icon.value:marks[c.kind];return symbol;
+    }
+    renderThemeOptions(){for(const b of $('card-theme-options').children)b.setAttribute('aria-pressed',String(b.dataset.theme===this.themeDraft));}
+    cardTheme(c){return c.theme&&c.theme!=='auto'?c.theme:c.kind==='note'?'planet':c.kind==='file'?'cloud':c.kind==='image'?'leaf':this.recommendedIcon(c)?.tone||'sky';}
+    openIconLibrary(selecting){
+      if(this.busy||!this.editing)return;this.librarySelecting=selecting;this.libraryRevision=this.iconLibrary.revision;this.resetLibraryForm();$('icon-library-feedback').textContent='';$('icon-library').querySelector('.icon-library-subtitle').textContent=selecting?'点击图标，应用到当前卡片':'管理系统推荐与我的图标，编辑卡片时即可选用';for(const el of $('icon-library').querySelectorAll('input,button'))el.disabled=false;this.renderLibrary();$('icon-library').showModal();
+    }
+    renderLibrary(){
+      const entries=this.libraryEntries(),root=$('icon-library-grid');root.replaceChildren();
+      for(const [type,title]of [['system','系统推荐'],['custom','我的图标']]){
+        const section=node('section','icon-library-section'),heading=node('h3','',title),grid=node('div','icon-library-tiles');section.append(heading,grid);
+        for(const entry of entries.filter(item=>item.id.startsWith('sys-')===(type==='system'))){
+          const tile=node('div','icon-library-item');tile.dataset.iconId=entry.id;
+          const pick=node('button','icon-library-pick');pick.type='button';pick.disabled=this.busy||!this.librarySelecting;pick.setAttribute('aria-label','选择'+entry.name);pick.append(this.iconNode({kind:'link',icon:entry.icon}),node('span','',entry.name));
+          pick.onclick=()=>{if(this.busy||!this.librarySelecting)return;this.iconDraft={type:'library',value:entry.id,fallback:structuredClone(entry.icon)};this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;$('card-icon-text').value='';$('card-icon-file').value='';$('card-save').disabled=false;this.renderIconPreview();$('icon-library').close();};
+          const actions=node('div','icon-library-item-actions'),replace=node('button','','替换'),remove=node('button','icon-library-delete','删除');replace.type=remove.type='button';replace.disabled=remove.disabled=this.busy;
+          replace.setAttribute('aria-label','替换'+entry.name);remove.setAttribute('aria-label','删除'+entry.name);
+          replace.onclick=()=>{this.libraryReplacing=entry;$('icon-library-form-title').textContent='替换图标';$('icon-library-name').value=entry.name;$('icon-library-file').value='';$('icon-library-save').textContent='保存替换';$('icon-library-cancel-replace').hidden=false;$('icon-library-form').scrollIntoView({block:'nearest'});$('icon-library-file').focus();};
+          remove.onclick=()=>this.changeLibrary({action:'delete',id:entry.id});actions.append(replace,remove);tile.append(pick,actions);grid.append(tile);
+        }
+        if(!grid.children.length)grid.append(node('p','icon-library-empty',type==='system'?'点击“恢复系统推荐”重新显示推荐图标。':'上传喜欢的图片，建立自己的图标库。'));root.append(section);
+      }
+    }
+    resetLibraryForm(){this.libraryReplacing=null;$('icon-library-form').reset();$('icon-library-form-title').textContent='新增我的图标';$('icon-library-save').textContent='加入图标库';$('icon-library-cancel-replace').hidden=true;}
+    async thumbnail(file){
+      if(file.size>10*1024*1024||!/^image\/(png|jpeg|webp|gif)$/.test(file.type))throw new Error('请选择不超过 10 MB 的 PNG、JPG、WebP 或 GIF 图片。');
+      let bitmap;try{bitmap=await createImageBitmap(file);}catch{throw new Error('图片无法读取，请换一张图片。');}const canvas=document.createElement('canvas');canvas.width=canvas.height=96;
+      const scale=Math.min(96/bitmap.width,96/bitmap.height),w=bitmap.width*scale,h=bitmap.height*scale;
+      canvas.getContext('2d').drawImage(bitmap,(96-w)/2,(96-h)/2,w,h);bitmap.close();
+      const value=canvas.toDataURL('image/webp',.82);if(value.length>20000)throw new Error('图标过于复杂，请换一张较简单的图片。');return {type:'image',value};
+    }
+    async saveLibraryUpload(){
+      if(this.busy)return;const file=$('icon-library-file').files[0],existing=this.libraryReplacing,g=this.generation;
+      if(!file&&!existing){$('icon-library-feedback').textContent='请选择一张图标图片。';return;}
+      this.setBusy(true);for(const el of $('icon-library').querySelectorAll('input,button'))el.disabled=true;
+      try{const icon=file?await this.thumbnail(file):existing.icon;if(g!==this.generation)return;this.setBusy(false);await this.changeLibrary({action:'upsert',id:existing?.id||crypto.randomUUID(),name:$('icon-library-name').value.trim(),icon});}
+      catch(e){if(g===this.generation){this.error(e,'icon-library-feedback');this.setBusy(false);}}
+      finally{if(g===this.generation&&!this.busy){for(const el of $('icon-library').querySelectorAll('input,button'))el.disabled=false;this.renderLibrary();}}
+    }
+    async changeLibrary(change){
+      if(this.busy)return;const g=this.generation,snapshot=this.resolvedIcon(this.iconDraft),storedIcon=this.resolvedIcon(this.editItem?.icon);this.setBusy(true);$('icon-library').setAttribute('aria-busy','true');$('icon-library-feedback').textContent='正在保存图标库…';
+      for(const el of $('icon-library').querySelectorAll('input,button'))el.disabled=true;
+      try{
+        const r=await this.retry('/api/cards/icons',{...change,baseRevision:this.libraryRevision,requestId:crypto.randomUUID()},g);if(g!==this.generation)return;
+        this.iconLibrary=r.iconLibrary;this.libraryRevision=r.iconLibrary.revision;this.items=r.items;this.loadedAt=Date.now();
+        if(change.action==='delete'&&this.iconDraft?.type==='library'&&this.iconDraft.value===change.id)this.iconDraft=snapshot;
+        // Rebase only the icon freeze performed by this deletion; keep ordinary stale-edit protection.
+        if(change.action==='delete'&&this.editItem?.icon?.type==='library'&&this.editItem.icon.value===change.id){
+          const latest=r.items.find(item=>item.id===this.editItem.id),unchanged=latest&&Object.entries(this.editItem).filter(([key])=>!['revision','updatedAt','icon'].includes(key)).every(([key,value])=>JSON.stringify(latest[key])===JSON.stringify(key==='body'?value.slice(0,180):value));
+          if(unchanged&&latest.revision===this.editItem.revision+1&&JSON.stringify(latest.icon)===JSON.stringify(storedIcon))this.editItem={...this.editItem,revision:latest.revision,icon:latest.icon};
+        }
+        this.resetLibraryForm();this.renderIconPreview();$('icon-library-feedback').textContent=change.action==='delete'?'已从图标库移除，已使用的图标已保留。':'图标库已保存到云端';this.status('图标库已与云端同步');
+      }catch(e){if(g===this.generation)this.error(e,'icon-library-feedback');}
+      finally{if(g===this.generation){this.setBusy(false);$('icon-library').removeAttribute('aria-busy');for(const el of $('icon-library').querySelectorAll('input,button'))el.disabled=false;this.renderLibrary();this.render();}}
     }
     renderIconPreview(){$('card-icon-preview').replaceChildren(this.iconNode({kind:this.kind||'link',icon:this.iconDraft}));}
     async readIconFile(){
       const file=$('card-icon-file').files[0];if(!file)return;const g=this.generation,serial=this.iconSerial=(this.iconSerial||0)+1;
       this.iconLoading=true;$('card-save').disabled=true;$('card-feedback').textContent='正在处理图标…';
       try{
-        if(file.size>10*1024*1024||!/^image\/(png|jpeg|webp|gif)$/.test(file.type))throw new Error('请选择不超过 10 MB 的 PNG、JPG、WebP 或 GIF 图片。');
-        const bitmap=await createImageBitmap(file),canvas=document.createElement('canvas');canvas.width=canvas.height=96;
-        const scale=Math.min(96/bitmap.width,96/bitmap.height),w=bitmap.width*scale,h=bitmap.height*scale;
-        canvas.getContext('2d').drawImage(bitmap,(96-w)/2,(96-h)/2,w,h);bitmap.close();
-        const value=canvas.toDataURL('image/webp',.82);if(value.length>20000)throw new Error('图标过于复杂，请换一张较简单的图片。');
+        const icon=await this.thumbnail(file);
         if(g!==this.generation||serial!==this.iconSerial||!$('card-editor').open)return;
-        this.iconDraft={type:'image',value};$('card-icon-text').value='';this.renderIconPreview();$('card-feedback').textContent='';
+        this.iconDraft=icon;$('card-icon-text').value='';this.renderIconPreview();$('card-feedback').textContent='';
       }catch(e){if(g===this.generation&&serial===this.iconSerial)$('card-feedback').textContent=e.name==='InvalidStateError'?'图片无法读取，请换一张图片。':e.message||'图片无法读取，请换一张图片。';}
       finally{if(g===this.generation&&serial===this.iconSerial){this.iconLoading=false;$('card-save').disabled=false;}}
     }
     card(c){
       const box=node('article','workspace-card');box.setAttribute('aria-label',c.title);box.dataset.cardId=c.id;box.tabIndex=0;
+      box.dataset.theme=this.cardTheme(c);
       if(!c.deletedAt){
         box.onpointerdown=e=>{if(e.pointerType!=='touch'&&!e.target.closest('select,input,textarea,.card-controls button,.layout-resize-handle'))this.beginReorder(e,box,box,c);};
         box.addEventListener('touchstart',e=>{if(e.touches.length!==1||e.target.closest('select,input,textarea,.card-controls button,.layout-resize-handle'))return;const t=e.touches[0];this.beginReorder({button:0,pointerType:'touch',pointerId:t.identifier,clientX:t.clientX,clientY:t.clientY},box,box,c);},{passive:true});
@@ -317,7 +393,7 @@
       $('card-title').placeholder=kind==='link'?'例如：OTTO 卖家后台':kind==='note'?'例如：新品上架文案':'为附件起一个容易找到的名字';
       $('card-file-hint').textContent=(kind==='image'?'支持 PNG、JPG、GIF、WebP。':kind==='video'?'支持 MP4、WebM、MOV、M4V，播放能力取决于浏览器。':'支持文档、表格、压缩包等文件。')+'单个文件最大 100 MB。';this.renderIconPreview();
     }
-    draft(){return JSON.stringify([this.kind,$('card-title').value,$('card-description').value,$('card-group').value,$('card-url').value,$('card-body').value,$('card-file').files[0]?.name||'',this.iconDraft,$('card-icon-file').files[0]?.name||'']);}
+    draft(){return JSON.stringify([this.kind,$('card-title').value,$('card-description').value,$('card-group').value,$('card-url').value,$('card-body').value,$('card-file').files[0]?.name||'',this.iconDraft,this.themeDraft,$('card-icon-file').files[0]?.name||'']);}
     dirty(){return $('card-editor').open&&this.initialDraft!==this.draft();}
     closeEditor(){if(this.busy)return;if(this.dirty()&&!confirm('还有未保存的修改，确定关闭吗？'))return;this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;$('card-editor').close();}
     async edit(item,moduleName=''){
@@ -326,7 +402,7 @@
         if(item)item=(await this.request('/api/cards/item?id='+item.id)).item;
         if(g!==this.generation||serial!==this.editSerial)return;if(item?.deletedAt)throw new Error('卡片已删除，请从回收站恢复。');
         this.editItem=item||{id:crypto.randomUUID(),revision:0};this.upload=null;this.pending=null;$('card-form').reset();
-        this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;this.iconDraft=item?.icon||null;$('card-icon-text').value=this.iconDraft?.type==='text'?this.iconDraft.value:'';
+        this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;this.iconDraft=item?.icon||null;this.themeDraft=item?.theme||'auto';this.renderThemeOptions();$('card-icon-text').value=this.iconDraft?.type==='text'?this.iconDraft.value:'';
         $('card-editor-title').textContent=item?'编辑卡片':'添加卡片';$('card-title').value=item?.title||'';$('card-description').value=item?.description||'';$('card-group').value=item?item.group||'':moduleName;$('card-url').value=item?.url||'';$('card-body').value=item?.body||'';
         $('card-existing-file').textContent=item?.asset?'当前附件：'+item.asset.filename+'；不选新文件将保留原附件。':'';$('card-feedback').textContent='';$('card-progress').hidden=true;
         this.setBusy(false);this.setKind(item?.kind||'link');this.renderIconPreview();this.initialDraft=this.draft();$('card-editor').showModal();$('card-title').focus();
@@ -348,7 +424,7 @@
     }
     async save(){
       if(this.busy||this.iconLoading||!this.editing||!this.editItem)return;
-      const g=this.generation,body={id:this.editItem.id,baseRevision:this.editItem.revision,kind:this.kind,title:$('card-title').value.trim(),description:$('card-description').value.trim(),group:$('card-group').value.trim(),icon:this.iconDraft};
+      const g=this.generation,body={id:this.editItem.id,baseRevision:this.editItem.revision,kind:this.kind,title:$('card-title').value.trim(),description:$('card-description').value.trim(),group:$('card-group').value.trim(),icon:this.iconDraft,theme:this.themeDraft};
       if(this.kind==='link'){body.url=safeUrl($('card-url').value.trim());if(!body.url){$('card-feedback').textContent='请输入有效的 HTTP 或 HTTPS 网址。';return;}}
       if(this.kind==='note')body.body=$('card-body').value;
       this.setBusy(true);$('card-feedback').textContent='正在保存到云端…';

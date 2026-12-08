@@ -4,6 +4,8 @@ export const FILE_LIMIT=100*1024*1024, UPLOAD_CHUNK=1024*1024;
 const STORAGE_CHUNK=64*1024, QUOTA=2*1024*1024*1024, DAY=86400000, TRASH_DAYS=30;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
 const media={png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',webp:'image/webp',mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime',m4v:'video/mp4'};
+const PRESETS=['dashboard','rocket','research','folder','note','camera'];
+const THEMES=['auto','plain','sky','mint','peach','lilac','rose','cloud','leaf','planet'];
 const publicCard=c=>{const {requestId,requestHash,baseRevision,...item}=c;return item;};
 const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 function validId(value,fail){if(typeof value!=='string'||!UUID.test(value))fail(400,'invalid_id','卡片或附件标识无效。');return value;}
@@ -11,9 +13,14 @@ function field(value,max,label,fail,required=false){
   if(typeof value!=='string'||value.length>max||(required&&!value.trim()))fail(400,'invalid_field',label+'内容无效或过长。');return value;
 }
 function assetInfo(a){return {id:a.id,filename:a.filename,size:a.size,mime:a.mime,kind:a.kind};}
-function cardIcon(value,fail){
+function cardIcon(value,fail,allowLibrary=true){
   if(value===null)return null;
-  if(!value||!['text','image'].includes(value.type)||typeof value.value!=='string')fail(400,'invalid_icon','图标格式无效。');
+  if(!value||!['text','image','preset','library'].includes(value.type)||typeof value.value!=='string')fail(400,'invalid_icon','图标格式无效。');
+  if(value.type==='preset'){if(!PRESETS.includes(value.value))fail(400,'invalid_icon','推荐图标不存在。');return {type:'preset',value:value.value};}
+  if(value.type==='library'){
+    if(!allowLibrary||!validLibraryId(value.value))fail(400,'invalid_icon','图标库标识无效。');
+    const fallback=cardIcon(value.fallback,fail,false);if(!fallback)fail(400,'invalid_icon','请选择一个图标。');return {type:'library',value:value.value,fallback};
+  }
   if(value.type==='text'){
     if(!value.value.trim()||value.value.length>16||/[\u0000-\u001f\u007f]/.test(value.value))fail(400,'invalid_icon','请输入不超过 16 个字符的图标或表情。');
     return {type:'text',value:value.value.trim()};
@@ -24,6 +31,8 @@ function cardIcon(value,fail){
   if(!(png||jpeg||webp))fail(400,'invalid_icon','图标图片内容无效。');
   return {type:'image',value:value.value};
 }
+function validLibraryId(id){return typeof id==='string'&&(UUID.test(id)||PRESETS.some(name=>id==='sys-'+name));}
+async function iconLibrary(storage){const saved=await storage.get('workspace-icon-library');return {revision:saved?.revision||0,items:saved?.items||[]};}
 async function moduleState(storage,cards){
   const saved=await storage.get('workspace-modules')||{names:[],revision:0};
   const names=[...new Set([...saved.names,...cards.map(c=>c.group||'')])];
@@ -48,7 +57,7 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
   const storage=ctx.storage,url=new URL(request.url),path=url.pathname;
   if(path==='/api/cards'&&request.method==='GET'){
     const items=[...(await storage.list({prefix:CARD})).values()].map(c=>({...publicCard(c),body:c.body?.slice(0,180)||''}));
-    return json({items,modules:await moduleState(storage,items),limits:{fileBytes:FILE_LIMIT,storageBytes:QUOTA,trashDays:TRASH_DAYS}});
+    return json({items,modules:await moduleState(storage,items),iconLibrary:await iconLibrary(storage),limits:{fileBytes:FILE_LIMIT,storageBytes:QUOTA,trashDays:TRASH_DAYS}});
   }
   if(path==='/api/cards/item'){
     const c=await storage.get(CARD+validId(url.searchParams.get('id'),fail));if(!c)fail(404,'card_not_found','卡片不存在。');return json({item:publicCard(c)});
@@ -67,6 +76,33 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
     headers.set('Content-Security-Policy',"default-src 'none'; sandbox");return new Response(stream,{headers});
   }
   const b=await readJson(request);
+  if(path==='/api/cards/icons'){
+    const requestId=validId(b.requestId,fail),hash=await digest(new TextEncoder().encode(JSON.stringify(b)));
+    if(!['upsert','delete','reset'].includes(b.action))fail(400,'invalid_action','图标库操作无效。');
+    if(b.action!=='reset'&&!validLibraryId(b.id))fail(400,'invalid_icon','图标标识无效。');
+    const name=b.action==='upsert'?field(b.name,40,'图标名称',fail,true).trim():null;
+    const icon=b.action==='upsert'?cardIcon(b.icon,fail,false):null;
+    if(b.action==='upsert'&&!icon)fail(400,'invalid_icon','请选择图标图片。');
+    await storage.transaction(async tx=>{
+      const saved=await tx.get('workspace-icon-library')||{revision:0,items:[]};
+      if(saved.requestId===requestId){if(saved.requestHash!==hash)fail(409,'request_changed','请求内容已变化。');return;}
+      if(b.baseRevision!==saved.revision)fail(409,'revision_conflict','图标库已在其他设备修改，请关闭后刷新重试。');
+      let items=[...saved.items];const existing=items.find(item=>item.id===b.id),builtin=b.id?.startsWith('sys-');
+      if(b.action==='upsert'){
+        if(!builtin&&!existing&&items.filter(item=>!item.id.startsWith('sys-')).length>=100)fail(400,'too_many_icons','最多保存 100 个自定义图标。');
+        items=items.filter(item=>item.id!==b.id);items.push({id:b.id,name,icon});
+      }else if(b.action==='delete'){
+        if(!builtin&&!existing)fail(404,'icon_missing','图标已被移除。');
+        const snapshot=existing?.icon||(builtin?{type:'preset',value:b.id.slice(4)}:null);
+        for(const [key,c]of await tx.list({prefix:CARD}))if(c.icon?.type==='library'&&c.icon.value===b.id){
+          const next={...c,icon:snapshot||c.icon.fallback,revision:c.revision+1,updatedAt:new Date().toISOString()};delete next.requestId;delete next.requestHash;delete next.baseRevision;await tx.put(key,next);
+        }
+        items=items.filter(item=>item.id!==b.id);if(builtin)items.push({id:b.id,deleted:true});
+      }else items=items.filter(item=>!item.id.startsWith('sys-'));
+      await tx.put('workspace-icon-library',{revision:saved.revision+1,items,requestId,requestHash:hash});
+    });
+    return json({iconLibrary:await iconLibrary(storage),items:[...(await storage.list({prefix:CARD})).values()].map(c=>({...publicCard(c),body:c.body?.slice(0,180)||''}))});
+  }
   if(path==='/api/cards/modules'){
     const requestId=validId(b.requestId,fail),name=field(b.name,60,'模块名称',fail,['create','rename'].includes(b.action)).trim();
     if(!['create','rename','move','resize','view'].includes(b.action))fail(400,'invalid_action','模块操作无效。');
@@ -149,6 +185,7 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
     if(!['link','note','file','image','video'].includes(b.kind))fail(400,'invalid_kind','卡片类型无效。');
     next={id,title:field(b.title,80,'名称',fail,true).trim(),description:field(b.description||'',240,'说明',fail),group:field(b.group||'',60,'分组',fail).trim(),favorite:previous?.favorite||false,position:previous?.position??Date.now(),...(previous?.size?{size:previous.size}:{}),kind:b.kind,createdAt:previous?.createdAt||updatedAt};
     const icon=b.icon===undefined?previous?.icon:cardIcon(b.icon,fail);if(icon)next.icon=icon;
+    const theme=b.theme===undefined?previous?.theme:b.theme;if(theme!==undefined){if(!THEMES.includes(theme))fail(400,'invalid_theme','卡片风格无效。');next.theme=theme;}
     if(b.kind==='link'){
       field(b.url,2048,'网址',fail,true);let target;try{target=new URL(b.url);}catch{fail(400,'invalid_url','请输入完整的网址，例如 https://example.com。');}
       if(!['https:','http:'].includes(target.protocol)||target.username||target.password)fail(400,'invalid_url','仅支持不包含账号密码的 HTTP 或 HTTPS 网址。');next.url=target.href;
