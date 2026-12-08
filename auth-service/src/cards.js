@@ -11,6 +11,19 @@ function field(value,max,label,fail,required=false){
   if(typeof value!=='string'||value.length>max||(required&&!value.trim()))fail(400,'invalid_field',label+'内容无效或过长。');return value;
 }
 function assetInfo(a){return {id:a.id,filename:a.filename,size:a.size,mime:a.mime,kind:a.kind};}
+function cardIcon(value,fail){
+  if(value===null)return null;
+  if(!value||!['text','image'].includes(value.type)||typeof value.value!=='string')fail(400,'invalid_icon','图标格式无效。');
+  if(value.type==='text'){
+    if(!value.value.trim()||value.value.length>16||/[\u0000-\u001f\u007f]/.test(value.value))fail(400,'invalid_icon','请输入不超过 16 个字符的图标或表情。');
+    return {type:'text',value:value.value.trim()};
+  }
+  if(value.value.length>20000||!/^data:image\/(?:png|jpeg|webp);base64,(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value.value))fail(400,'invalid_icon','请重新选择图标图片。');
+  const bytes=Uint8Array.from(atob(value.value.split(',')[1]),c=>c.charCodeAt(0));
+  const png=bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71,jpeg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255,webp=String.fromCharCode(...bytes.slice(0,4))==='RIFF'&&String.fromCharCode(...bytes.slice(8,12))==='WEBP';
+  if(!(png||jpeg||webp))fail(400,'invalid_icon','图标图片内容无效。');
+  return {type:'image',value:value.value};
+}
 async function moduleState(storage,cards){
   const saved=await storage.get('workspace-modules')||{names:[],revision:0};
   const names=[...new Set([...saved.names,...cards.map(c=>c.group||'')])];
@@ -56,7 +69,7 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
   const b=await readJson(request);
   if(path==='/api/cards/modules'){
     const requestId=validId(b.requestId,fail),name=field(b.name,60,'模块名称',fail,['create','rename'].includes(b.action)).trim();
-    if(!['create','rename','move','resize'].includes(b.action))fail(400,'invalid_action','模块操作无效。');
+    if(!['create','rename','move','resize','view'].includes(b.action))fail(400,'invalid_action','模块操作无效。');
     const hash=await digest(new TextEncoder().encode(JSON.stringify(b)));
     await storage.transaction(async tx=>{
       const saved=await tx.get('workspace-modules');
@@ -82,10 +95,13 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
           const target=field(b.target,60,'目标模块',fail);
           if(name===target||!names.includes(target)||typeof b.after!=='boolean')fail(400,'invalid_target','请选择其他模块作为移动目标。');
           names=names.filter(n=>n!==name);names.splice(names.indexOf(target)+(b.after?1:0),0,name);
-        }else{
+        }else if(b.action==='resize'){
           const {span,height}=b.size||{};
           if(!Number.isInteger(span)||span<3||span>12||!Number.isInteger(height)||(height!==0&&(height<240||height>1600)))fail(400,'invalid_size','模块大小无效。');
-          layout=layout.filter(item=>item.name!==name);layout.push({name,span,height});
+          const old=layout.find(item=>item.name===name);layout=layout.filter(item=>item.name!==name);layout.push({...old,name,span,height});
+        }else{
+          if(!['cards','icons'].includes(b.view))fail(400,'invalid_view','展示方式无效。');
+          const old=layout.find(item=>item.name===name)||{span:12,height:0};layout=layout.filter(item=>item.name!==name);layout.push({...old,name,view:b.view});
         }
       }
       await tx.put('workspace-modules',{names,layout,revision:current.revision+1,requestId,requestHash:hash});
@@ -132,6 +148,7 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
     if(!previous&&(await storage.list({prefix:CARD})).size>=500)fail(400,'too_many_cards','最多保存 500 张卡片（含回收站）。');
     if(!['link','note','file','image','video'].includes(b.kind))fail(400,'invalid_kind','卡片类型无效。');
     next={id,title:field(b.title,80,'名称',fail,true).trim(),description:field(b.description||'',240,'说明',fail),group:field(b.group||'',60,'分组',fail).trim(),favorite:previous?.favorite||false,position:previous?.position??Date.now(),...(previous?.size?{size:previous.size}:{}),kind:b.kind,createdAt:previous?.createdAt||updatedAt};
+    const icon=b.icon===undefined?previous?.icon:cardIcon(b.icon,fail);if(icon)next.icon=icon;
     if(b.kind==='link'){
       field(b.url,2048,'网址',fail,true);let target;try{target=new URL(b.url);}catch{fail(400,'invalid_url','请输入完整的网址，例如 https://example.com。');}
       if(!['https:','http:'].includes(target.protocol)||target.username||target.password)fail(400,'invalid_url','仅支持不包含账号密码的 HTTP 或 HTTPS 网址。');next.url=target.href;

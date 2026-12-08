@@ -1,5 +1,5 @@
 <section class="cards-view" id="cards-view" hidden aria-label="主页卡片模块">
-  <div class="cards-toolbar"><div class="cards-actions"><label for="cards-columns">每行 <select class="secondary-button" id="cards-columns" aria-label="每行显示的卡片数量"><option value="auto">自动</option><option value="1">1 张</option><option value="2">2 张</option><option value="3">3 张</option><option value="4">4 张</option><option value="5">5 张</option><option value="6">6 张</option></select></label><button class="secondary-button" id="cards-refresh" type="button">刷新云端</button><button class="secondary-button" id="modules-add" type="button">＋ 新增模块</button><button class="primary-button" id="cards-add" type="button">＋ 添加卡片</button></div></div>
+  <div class="cards-toolbar"><div class="cards-actions"><label for="cards-columns">每行 <select class="secondary-button" id="cards-columns" aria-label="每行显示的卡片数量"><option value="auto">自动</option><option value="1">1 张</option><option value="2">2 张</option><option value="3">3 张</option><option value="4">4 张</option><option value="5">5 张</option><option value="6">6 张</option></select></label><button class="secondary-button" id="cards-edit-toggle" type="button" aria-pressed="false">开启编辑</button><button class="secondary-button" id="cards-refresh" type="button">刷新云端</button><button class="secondary-button" id="modules-add" type="button">＋ 新增模块</button><button class="primary-button" id="cards-add" type="button">＋ 添加卡片</button></div></div>
   <div class="cards-filters" id="cards-filters" aria-label="卡片分类"></div>
   <div class="cards-search-slot" id="cards-search-slot"></div>
   <div class="cards-groups" id="cards-groups" aria-label="卡片分组"></div>
@@ -11,6 +11,7 @@
 <dialog class="cards-dialog" id="card-editor" aria-labelledby="card-editor-title">
   <div class="cards-dialog-header"><h2 id="card-editor-title">添加卡片</h2><button class="cards-close" id="card-editor-close" type="button" aria-label="关闭卡片编辑">×</button></div>
   <form id="card-form"><div class="cards-edit-types" id="card-types" aria-label="卡片类型"></div>
+    <div class="card-icon-editor"><div id="card-icon-preview" class="card-icon-preview" aria-label="图标预览"></div><div class="card-icon-fields"><label for="card-icon-text">图标或表情</label><input id="card-icon-text" maxlength="16" placeholder="例如：🚀"><label for="card-icon-file">上传图标</label><input id="card-icon-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif"><button id="card-icon-reset" class="secondary-button" type="button">恢复默认图标</button></div></div>
     <label for="card-title">卡片名称</label><input id="card-title" maxlength="80" placeholder="例如：OTTO 卖家后台" required>
     <label for="card-description">说明（选填）</label><input id="card-description" maxlength="240" placeholder="简单说明用途，方便以后查找">
     <label for="card-group">所属模块（选填）</label><input id="card-group" maxlength="60" list="card-group-list" placeholder="例如：XFuture"><datalist id="card-group-list"></datalist>
