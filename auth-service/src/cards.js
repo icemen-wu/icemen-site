@@ -15,7 +15,7 @@ async function moduleState(storage,cards){
   const saved=await storage.get('workspace-modules')||{names:[],revision:0};
   const names=[...new Set([...saved.names,...cards.map(c=>c.group||'')])];
   if(!names.length)names.push('');
-  return {names,revision:saved.revision};
+  return {names,revision:saved.revision,layout:(saved.layout||[]).filter(item=>names.includes(item.name))};
 }
 async function schedule(storage){const alarm=await storage.getAlarm();if(!alarm||alarm>Date.now()+DAY)await storage.setAlarm(Date.now()+DAY);}
 export async function cleanupCards(storage){
@@ -55,27 +55,40 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
   }
   const b=await readJson(request);
   if(path==='/api/cards/modules'){
-    const requestId=validId(b.requestId,fail),name=field(b.name,60,'模块名称',fail,true).trim();
-    if(!['create','rename'].includes(b.action))fail(400,'invalid_action','模块操作无效。');
+    const requestId=validId(b.requestId,fail),name=field(b.name,60,'模块名称',fail,['create','rename'].includes(b.action)).trim();
+    if(!['create','rename','move','resize'].includes(b.action))fail(400,'invalid_action','模块操作无效。');
     const hash=await digest(new TextEncoder().encode(JSON.stringify(b)));
     await storage.transaction(async tx=>{
       const saved=await tx.get('workspace-modules');
       if(saved?.requestId===requestId){if(saved.requestHash!==hash)fail(409,'request_changed','请求内容已变化。');return;}
       const entries=await tx.list({prefix:CARD}),current=await moduleState(tx,[...entries.values()]);
       if(b.baseRevision!==current.revision)fail(409,'revision_conflict','模块已在其他设备修改，请刷新后重试。');
-      if(current.names.includes(name))fail(409,'module_exists','已有同名模块，请换一个名称。');
-      let names=[...current.names];
+      if(['create','rename'].includes(b.action)&&current.names.includes(name))fail(409,'module_exists','已有同名模块，请换一个名称。');
+      let names=[...current.names],layout=[...current.layout];
       if(b.action==='create'){if(names.length>=100)fail(400,'too_many_modules','最多创建 100 个模块。');names.push(name);}
-      else{
+      else if(b.action==='rename'){
         const old=field(b.oldName,60,'原模块名称',fail);
         if(!names.includes(old))fail(409,'module_missing','原模块已变化，请刷新后重试。');
         names=names.map(n=>n===old?name:n);
+        layout=layout.map(item=>item.name===old?{...item,name}:item);
         for(const [key,c]of entries)if((c.group||'')===old){
           const next={...c,group:name,revision:c.revision+1,updatedAt:new Date().toISOString()};
           delete next.requestId;delete next.requestHash;delete next.baseRevision;await tx.put(key,next);
         }
       }
-      await tx.put('workspace-modules',{names,revision:current.revision+1,requestId,requestHash:hash});
+      else{
+        if(!names.includes(name))fail(409,'module_missing','模块已变化，请刷新后重试。');
+        if(b.action==='move'){
+          const target=field(b.target,60,'目标模块',fail);
+          if(name===target||!names.includes(target)||typeof b.after!=='boolean')fail(400,'invalid_target','请选择其他模块作为移动目标。');
+          names=names.filter(n=>n!==name);names.splice(names.indexOf(target)+(b.after?1:0),0,name);
+        }else{
+          const {span,height}=b.size||{};
+          if(!Number.isInteger(span)||span<3||span>12||!Number.isInteger(height)||(height!==0&&(height<240||height>1600)))fail(400,'invalid_size','模块大小无效。');
+          layout=layout.filter(item=>item.name!==name);layout.push({name,span,height});
+        }
+      }
+      await tx.put('workspace-modules',{names,layout,revision:current.revision+1,requestId,requestHash:hash});
     });
     const items=[...(await storage.list({prefix:CARD})).values()].map(c=>({...publicCard(c),body:c.body?.slice(0,180)||''}));
     return json({items,modules:await moduleState(storage,items)});
@@ -118,7 +131,7 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
     if(previous?.deletedAt)fail(409,'card_deleted','卡片已被删除，请先从回收站恢复。');
     if(!previous&&(await storage.list({prefix:CARD})).size>=500)fail(400,'too_many_cards','最多保存 500 张卡片（含回收站）。');
     if(!['link','note','file','image','video'].includes(b.kind))fail(400,'invalid_kind','卡片类型无效。');
-    next={id,title:field(b.title,80,'名称',fail,true).trim(),description:field(b.description||'',240,'说明',fail),group:field(b.group||'',60,'分组',fail).trim(),favorite:previous?.favorite||false,position:previous?.position??Date.now(),kind:b.kind,createdAt:previous?.createdAt||updatedAt};
+    next={id,title:field(b.title,80,'名称',fail,true).trim(),description:field(b.description||'',240,'说明',fail),group:field(b.group||'',60,'分组',fail).trim(),favorite:previous?.favorite||false,position:previous?.position??Date.now(),...(previous?.size?{size:previous.size}:{}),kind:b.kind,createdAt:previous?.createdAt||updatedAt};
     if(b.kind==='link'){
       field(b.url,2048,'网址',fail,true);let target;try{target=new URL(b.url);}catch{fail(400,'invalid_url','请输入完整的网址，例如 https://example.com。');}
       if(!['https:','http:'].includes(target.protocol)||target.username||target.password)fail(400,'invalid_url','仅支持不包含账号密码的 HTTP 或 HTTPS 网址。');next.url=target.href;
@@ -136,11 +149,15 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
       if(b.group!==undefined)next.group=field(b.group,60,'分组',fail).trim();
       if(b.favorite!==undefined){if(typeof b.favorite!=='boolean')fail(400,'invalid_favorite','收藏状态无效。');next.favorite=b.favorite;}
       if(b.position!==undefined){if(typeof b.position!=='number'||!Number.isFinite(b.position)||Math.abs(b.position)>1e15)fail(400,'invalid_position','排序位置无效。');next.position=b.position;}
+      if(b.size!==undefined){const {width,height}=b.size||{};if(!Number.isInteger(width)||width<1||width>6||!Number.isInteger(height)||height<220||height>1200)fail(400,'invalid_size','卡片大小无效。');next.size={width,height};}
     }
     else fail(404,'not_found','接口不存在。');
   }
   Object.assign(next,{updatedAt,revision:b.baseRevision+1,baseRevision:b.baseRevision,requestId,requestHash});
   await schedule(storage);await storage.transaction(async tx=>{
+    const latest=await tx.get(CARD+id);
+    if(latest?.requestId===requestId&&latest.requestHash===requestHash)return;
+    if((latest?.revision||0)!==b.baseRevision)fail(409,'revision_conflict','此卡片已在其他设备修改，请刷新后重试。');
     // Keep discovered legacy modules even when their last card moves away.
     const entries=await tx.list({prefix:CARD}),saved=await tx.get('workspace-modules');
     const modules=await moduleState(tx,[...entries.values(),next]);

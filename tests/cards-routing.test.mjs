@@ -84,4 +84,33 @@ test('public card routes persist favorites and ordering through the authenticate
   assert.equal((await call('/api/cards/item?id='+id(3))).data.item.body,'保留正文');
   assert.ok(!defaultRename.data.modules.names.includes(''));
   assert.equal((await call('/api/cards/modules',{action:'create',name:'  ',baseRevision:1,requestId:id(44)})).status,400);
+  const resize={action:'resize',name:'常用入口',size:{span:6,height:360},baseRevision:1,requestId:id(50)};
+  assert.equal((await call('/api/cards/modules',resize)).status,200);
+  assert.equal((await call('/api/cards/modules',resize)).data.modules.revision,2,'module resize retries are idempotent');
+  const moduleMove=await call('/api/cards/modules',{action:'move',name:'常用入口',target:'项目资料',after:false,baseRevision:2,requestId:id(51)});
+  assert.deepEqual(moduleMove.data.modules.names,['常用入口','项目资料']);
+  const renameSized=await call('/api/cards/modules',{action:'rename',oldName:'常用入口',name:'常用模块',baseRevision:3,requestId:id(52)});
+  assert.deepEqual(renameSized.data.modules.layout,[{name:'常用模块',span:6,height:360}]);
+  assert.equal((await call('/api/cards/modules',{...resize,baseRevision:4,name:'常用模块',size:{span:0,height:999999},requestId:id(53)})).status,400);
+  const currentCard=(await call('/api/cards/item?id='+id(2))).data.item;
+  const sized=await call('/api/cards/organize',{id:id(2),baseRevision:currentCard.revision,requestId:id(54),size:{width:2,height:340}});
+  assert.equal(sized.status,200);assert.deepEqual(sized.data.item.size,{width:2,height:340});
+  assert.equal((await call('/api/cards/save',{id:id(2),baseRevision:sized.data.item.revision,requestId:id(55),title:'修改标题',kind:'link',url:'https://example.com',group:'常用模块'})).status,200);
+  object=new AuthState(ctx,secrets);
+  const layoutReload=(await call('/api/cards')).data;
+  assert.deepEqual(layoutReload.modules.names,['常用模块','项目资料']);
+  assert.deepEqual(layoutReload.modules.layout,[{name:'常用模块',span:6,height:360}]);
+  assert.deepEqual(layoutReload.items.find(c=>c.id===id(2)).size,{width:2,height:340},'editing and restarting preserves card dimensions');
+  const cardRevision=layoutReload.items.find(c=>c.id===id(2)).revision;
+  assert.equal((await call('/api/cards/organize',{id:id(2),baseRevision:cardRevision,requestId:id(56),size:{width:7,height:340}})).status,400);
+  assert.deepEqual((await call('/api/cards')).data.items.find(c=>c.id===id(2)).size,{width:2,height:340},'invalid dimensions cannot change a saved card');
+  assert.equal((await call('/api/cards/modules',{...resize,name:'常用模块',requestId:id(57)})).status,409,'stale layout cannot overwrite another device');
+  const transaction=storage.transaction.bind(storage);let concurrentWrite=true;
+  storage.transaction=async callback=>{
+    if(concurrentWrite){concurrentWrite=false;const key='workspace-card:'+id(2),latest=storage.values.get(key);storage.values.set(key,{...latest,title:'另一设备已修改',revision:latest.revision+1});}
+    return transaction(callback);
+  };
+  assert.equal((await call('/api/cards/organize',{id:id(2),baseRevision:cardRevision,requestId:id(58),size:{width:3,height:500}})).status,409,'a change during validation is rechecked inside the write transaction');
+  assert.equal((await call('/api/cards/item?id='+id(2))).data.item.title,'另一设备已修改');
+  storage.transaction=transaction;
 });

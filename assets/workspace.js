@@ -85,7 +85,7 @@
     });
   }
   function buildModules() {
-    $('module-nav').replaceChildren(); const allTools=make('button','module-item'); allTools.type='button'; allTools.title='查看全部工具'; allTools.append(icon('folder'),make('span','nav-label','查看全部工具')); allTools.onclick=()=>route('all'); $('module-nav').append(allTools); modules.forEach(item => {
+    $('module-nav').replaceChildren(); modules.forEach(item => {
       const link = make('a', 'module-item'); link.href = item.path; link.title = item.name; link.append(icon('file'), make('span', 'nav-label', item.name)); $('module-nav').append(link);
     });
   }
@@ -413,14 +413,7 @@
     const savedColumns = read('icemen.cards.columns.v1');
     cardColumnsControl.value = /^[1-6]$/.test(savedColumns || '') ? savedColumns : 'auto';
     function applyCardColumns() {
-      for(const grid of cardGrid.querySelectorAll('.module-cards')){
-        const choice = cardColumnsControl.value;
-        if (choice === 'auto') { grid.style.removeProperty('grid-template-columns'); continue; }
-        const available = Math.max(1, Math.floor((grid.clientWidth + 14) / 219));
-        const columns = Math.min(Number(choice), available);
-        const value='repeat(' + columns + ', minmax(0, 1fr))';
-        if(grid.style.gridTemplateColumns!==value)grid.style.gridTemplateColumns=value;
-      }
+      cards.applyLayout();
     }
     cardColumnsControl.addEventListener('change', () => {
       try { localStorage.setItem('icemen.cards.columns.v1', cardColumnsControl.value); } catch (_) {}
