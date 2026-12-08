@@ -73,6 +73,15 @@
     const use = document.createElementNS(svg.namespaceURI, 'use'); use.setAttribute('href', '#i-' + name); svg.append(use); return svg;
   }
   function make(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
+  function fileArtwork(item) {
+    if (/驾驶舱|看板|dashboard/i.test(item.name)) return 'dashboard';
+    if (/测算|表格|预算|\.xlsx?$/i.test(item.name + ' ' + item.path)) return 'note';
+    if (/\.(png|jpe?g|webp|gif)$/i.test(item.path)) return 'camera';
+    return 'folder';
+  }
+  function fileIllustration(item) {
+    const img = make('img'); img.src = './assets/design/' + fileArtwork(item) + '.webp'; img.alt = ''; img.width = 64; img.height = 64; return img;
+  }
   function normalizeModules(data) {
     if (!Array.isArray(data.modules)) throw new Error('navigation.json 需要包含 modules 数组。');
     const ids = new Set();
@@ -91,8 +100,12 @@
   }
   function updateDetails(item) {
     $('detail-name').textContent = item.name; $('detail-description').textContent = item.description; $('detail-open').href = item.path;
+    $('details-panel').querySelector('.detail-symbol').replaceChildren(fileIllustration(item));
+    $('detail-description').hidden = !item.description;
     $('detail-location').textContent = item.category; $('detail-filename').textContent = item.path.replace(/^\.\//, '');
+    try { $('detail-filename').textContent = decodeURI($('detail-filename').textContent); } catch (_) {}
     $('detail-tags').replaceChildren(...item.tags.map(tag => make('span', '', tag)));
+    $('detail-tags').hidden = !item.tags.length;
     const favorite = favorites.has(item.id); $('detail-favorite').classList.toggle('is-favorite', favorite);
     $('detail-favorite').setAttribute('aria-pressed', String(favorite)); $('detail-favorite').setAttribute('aria-label', (favorite ? '取消收藏' : '收藏') + item.name); $('detail-favorite').title = favorite ? '取消收藏' : '收藏';
     $('detail-type').textContent = fileType(item.path);
@@ -107,8 +120,9 @@
   }
   function createRow(item) {
     const row = make('article', 'file-row' + (selectedId === item.id ? ' is-selected' : '')); row.dataset.fileId = item.id; row.setAttribute('aria-label', item.name);
-    const nameBox = make('div', 'file-name'), select = make('button', 'file-icon'); select.type = 'button'; select.setAttribute('aria-label', '查看' + item.name + '详情'); select.setAttribute('aria-pressed', String(selectedId === item.id)); select.append(icon('file')); select.addEventListener('click', () => selectFile(item.id));
-    const nameText = make('div', 'file-name-text'), link = make('a', 'file-title', item.name); link.href = item.path; nameText.append(link, make('p', 'file-description', item.description)); nameBox.append(select, nameText);
+    row.dataset.artwork = fileArtwork(item);
+    const nameBox = make('div', 'file-name'), select = make('button', 'file-icon'); select.type = 'button'; select.setAttribute('aria-label', '查看' + item.name + '详情'); select.setAttribute('aria-pressed', String(selectedId === item.id)); select.append(fileIllustration(item)); select.addEventListener('click', () => selectFile(item.id));
+    const nameText = make('div', 'file-name-text'), link = make('a', 'file-title', item.name); link.href = item.path; nameText.append(link, make('p', 'file-description', item.description || fileType(item.path) + ' · ' + item.category)); nameBox.append(select, nameText);
     const star = make('button', 'icon-button favorite-button' + (favorites.has(item.id) ? ' is-favorite' : '')); star.type = 'button'; star.title = favorites.has(item.id) ? '取消收藏' : '收藏'; star.setAttribute('aria-label', (favorites.has(item.id) ? '取消收藏' : '收藏') + item.name); star.setAttribute('aria-pressed', String(favorites.has(item.id))); star.append(icon('star')); star.addEventListener('click', () => toggleFavorite(item.id));
     const actions = make('div', 'file-actions'), update = make('button', 'file-update', '更新'), remove = make('button', 'file-update file-delete', '删除');
     update.type = 'button'; update.setAttribute('aria-label', '更新' + item.name); update.disabled = fileActionBusy();
@@ -130,6 +144,7 @@
   }
   function route(view) {
     if (!unlocked) return; const previousView=activeView; activeView = view;
+    $('workspace-view').querySelector('.workspace-main').dataset.view = view;
     const labels = {home:['主页','','我的卡片'], all:['工具与资料','集中访问工作中需要的工具与文件。','全部文件'], favorites:['收藏','把常用工具放在手边。','我的收藏'], settings:['设置','管理工作台的访问口令。','设置']};
     const [title,description,listTitle] = labels[view]; $('page-title').closest('.page-heading').hidden = view === 'home'; $('workspace-search-home').hidden = view === 'home'; $('page-title').textContent = title; $('page-description').textContent = description; $('breadcrumb-current').textContent = title; $('list-title-label').textContent = listTitle;
     $('files-view').hidden = view === 'settings' || view === 'home'; $('cards-view').hidden = view !== 'home' && view !== 'favorites'; $('settings-view').hidden = view !== 'settings'; $('workspace-search').disabled = view === 'settings'; $('workspace-search').placeholder = view === 'settings' ? '返回工具与资料后搜索' : view === 'home' ? '搜索卡片名称、说明与网址' : '搜索工具与资料'; $('workspace-search').setAttribute('aria-label',view === 'home' ? '搜索卡片' : '搜索工具与资料'); if (view !== 'settings') { clearPasswordForm(); $('github-connect-form').reset(); }
@@ -141,7 +156,12 @@
   ['home','favorites','settings'].forEach(view => $('nav-' + view).addEventListener('click', () => { $('workspace-search').value = ''; $('details-panel').classList.remove('is-open'); route(view); }));
   let toolsExpanded = read('icemen.tools.expanded') === 'true';
   function applyToolsExpanded(){ $('module-nav').hidden=!toolsExpanded; $('nav-all').setAttribute('aria-expanded',String(toolsExpanded)); }
-  $('nav-all').addEventListener('click',()=>{toolsExpanded=!toolsExpanded;try{localStorage.setItem('icemen.tools.expanded',String(toolsExpanded));}catch(_){}applyToolsExpanded();});
+  $('nav-all').addEventListener('click',()=>{
+    if(activeView !== 'all') {
+      toolsExpanded=true; $('workspace-search').value=''; $('details-panel').classList.remove('is-open'); route('all');
+    } else toolsExpanded=!toolsExpanded;
+    try{localStorage.setItem('icemen.tools.expanded',String(toolsExpanded));}catch(_){}applyToolsExpanded();
+  });
   applyToolsExpanded();
   $('workspace-search').addEventListener('input', renderFiles); $('clear-search').addEventListener('click', () => { $('workspace-search').value = ''; renderFiles(); $('workspace-search').focus(); });
   document.addEventListener('keydown', event => { if (unlocked && activeView !== 'settings' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); $('workspace-search').focus(); } if (event.key === 'Escape') $('details-panel').classList.remove('is-open'); });
