@@ -1,0 +1,360 @@
+"""Read-only ERP MCP -> private ICEMEN snapshots. No business data is written to Git."""
+import argparse
+import concurrent.futures
+import datetime as dt
+import json
+import logging
+import logging.handlers
+import os
+from pathlib import Path
+import threading
+import time
+import tomllib
+import urllib.error
+import urllib.request
+
+REPORT = '数据/利润分析/数据经营周报(新)'
+REFUNDS = '品质/基础表/退款订单'
+METRICS = ['income_gross', 'income_sales_gross', 'refund_income_gross', 'profit_gross',
+           'sales_profit_gross', 'product_profit_gross', 'advertising_fee_gross',
+           'purchase_gross', 'commission_gross', 'head_way_ship_fee',
+           'overseas_warehouse_ship', 'order_qty', 'order_count']
+REFUND_FIELDS = ['id', 'sku', 'apply_time', 'refund_time', 'order_refund_price_rmb',
+                 'audit_state_text', 'first_refund_cause', 'second_refund_cause',
+                 'sale_account', 'ship_country']
+
+
+class SyncError(Exception):
+    """Only fixed, non-sensitive messages are allowed outside the MCP client."""
+
+
+def decode_rpc(raw):
+    value = raw.decode('utf-8')
+    if value.lstrip().startswith('{'):
+        return json.loads(value)
+    for line in value.splitlines():
+        if line.startswith('data:'):
+            try:
+                packet = json.loads(line[5:].strip())
+                if 'result' in packet or 'error' in packet:
+                    return packet
+            except ValueError:
+                continue
+    raise SyncError('MCP 响应格式不可用')
+
+
+def parse_result(result):
+    content = '\n'.join(block.get('text', '') for block in result.get('content', []) if block.get('type') == 'text')
+    decoder = json.JSONDecoder()
+    try:
+        meta, end = decoder.raw_decode(content.lstrip())
+        remaining = content.lstrip()[end:].lstrip()
+        rows = json.loads(remaining) if remaining else None
+    except (ValueError, TypeError):
+        raise SyncError('MCP 未返回可校验的结构化数据') from None
+    if result.get('isError') or meta.get('completeness', {}).get('status') == 'blocked':
+        raise SyncError('ERP 返回不完整或被扣留的数据')
+    if not isinstance(rows, list):
+        raise SyncError('MCP 明细格式不可用')
+    return meta, rows
+
+
+class MCP:
+    def __init__(self, config_path):
+        with open(config_path, 'rb') as stream:
+            config = tomllib.load(stream)
+        server = config.get('mcp_servers', {}).get('erp-mcp')
+        if not server or not server.get('url'):
+            raise SyncError('未找到 ERP MCP 配置')
+        self.url = server['url']
+        self.headers = dict(server.get('http_headers', {}))
+        self.headers.update({'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'User-Agent': 'ICEMEN-Readonly-Sync/1.0'})
+        self.request_id = 0
+        self.lock = threading.Lock()
+        self.session = None
+        self.rpc('initialize', {'protocolVersion': '2024-11-05', 'capabilities': {},
+                               'clientInfo': {'name': 'icemen-readonly-sync', 'version': '1.0'}})
+        self.rpc('notifications/initialized', notification=True)
+
+    def rpc(self, method, params=None, notification=False):
+        with self.lock:
+            self.request_id += 1
+            request_id = self.request_id
+        payload = {'jsonrpc': '2.0', 'method': method}
+        if not notification:
+            payload['id'] = request_id
+        if params is not None:
+            payload['params'] = params
+        headers = dict(self.headers)
+        if self.session:
+            headers['Mcp-Session-Id'] = self.session
+        request = urllib.request.Request(self.url, data=json.dumps(payload).encode(), headers=headers, method='POST')
+        try:
+            with urllib.request.urlopen(request, timeout=150) as response:
+                if response.headers.get('Mcp-Session-Id'):
+                    self.session = response.headers['Mcp-Session-Id']
+                raw = response.read(4 * 1024 * 1024 + 1)
+                if notification:
+                    return {}
+                if len(raw) > 4 * 1024 * 1024:
+                    raise SyncError('MCP 响应超过读取上限')
+                packet = decode_rpc(raw)
+                if packet.get('error') or packet.get('id') != request_id:
+                    raise SyncError('MCP 调用未完成')
+                return packet.get('result', {})
+        except (urllib.error.URLError, TimeoutError, OSError):
+            raise SyncError('无法连接 ERP MCP') from None
+
+    def call(self, name, args):
+        if name not in {'query_report', 'query_module', 'diagnose'}:
+            raise SyncError('只读连接器拒绝未登记的操作')
+        for attempt in range(2):
+            try:
+                result = self.rpc('tools/call', {'name': name, 'arguments': args})
+                if result.get('isError'):
+                    raise SyncError('ERP MCP 返回查询错误')
+                return result
+            except SyncError:
+                if attempt:
+                    raise
+                try:
+                    self.rpc('tools/call', {'name': 'diagnose', 'arguments': {'test_login': False}})
+                except SyncError:
+                    pass
+                time.sleep(2)
+
+
+def collect(mcp, name, range_value):
+    if name == 'refunds':
+        return collect_refunds(mcp, range_value)
+    refund = name == 'refunds'
+    groups = {'daily': ('time', 'time_day'), 'platforms': ('platform', 'platform'), 'products': ('sku', 'sku')}
+    filters = {'date_range': [range_value['from'], range_value['to']]} if refund else {
+        'delivery_date': [range_value['from'], range_value['to']],
+        'group_type': groups[name][0], 'group_value': groups[name][1]}
+    fields = REFUND_FIELDS if refund else ['group_name'] + METRICS
+    args = {'module' if refund else 'report': REFUNDS if refund else REPORT,
+            'filters': filters, 'fields': fields, 'page_size': 200, 'apply_defaults': True}
+    rows, seen, expected, summaries = [], set(), None, 0
+    limit = 50000 if refund else 15000 if name == 'products' else 2000
+    for page in range(1, 252):
+        result = mcp.call('query_module' if refund else 'query_report', {**args, 'page': page})
+        meta, raw_rows = parse_result(result)
+        completeness = meta.get('completeness', {})
+        if completeness.get('status') not in ('complete', 'partial') or meta.get('missing_fields'):
+            raise SyncError('ERP 数据缺字段或完整性未知')
+        total = meta.get('total')
+        if type(total) is not int or total < 0 or total > limit or (expected is not None and expected != total):
+            raise SyncError('ERP 总条数变动或超出同步范围')
+        expected = total
+        actual_filters = meta.get('query_context', {}).get('filters', {})
+        for key, value in filters.items():
+            if actual_filters.get(key) != value:
+                raise SyncError('ERP 返回的统计范围与请求不符')
+        indexes = meta.get('summary_row_indexes', [])
+        if any(type(i) is not int or i < 0 or i >= len(raw_rows) for i in indexes):
+            raise SyncError('ERP 汇总行标记无效')
+        details = [row for i, row in enumerate(raw_rows) if i not in indexes]
+        summaries += len(indexes)
+        expected_page = min(200, max(0, total - (page - 1) * 200))
+        if len(details) != expected_page or meta.get('detail_returned') != len(details):
+            raise SyncError('ERP 存在缺页或异常分页')
+        for row in details:
+            if any(key not in row for key in fields):
+                raise SyncError('ERP 明细缺少必需字段')
+            key = str(row.get('id' if refund else 'group_name', ''))
+            if not key or key in seen or (not refund and '汇总' in key):
+                raise SyncError('ERP 出现重复页或未标记的汇总行')
+            seen.add(key)
+            rows.append({field: row[field] for field in fields})
+        if len(rows) == expected:
+            if completeness.get('has_more') is True:
+                raise SyncError('ERP 分页结束标记与总量不符')
+            return {'status': 'complete', 'rows': rows,
+                    'receipt': {'complete': True, 'total': expected, 'summaryRowsRemoved': summaries}}
+        if not details or completeness.get('has_more') is False:
+            raise SyncError('ERP 未返回全部分页')
+    raise SyncError('ERP 分页数量超限')
+
+
+def collect_refunds(mcp, range_value):
+    # The refund source can reorder equal-timestamp rows between offset pages.
+    # Read disjoint application-time windows that each fit on ONE complete page.
+    start = dt.datetime.fromisoformat(range_value['from'] + ' 00:00:00')
+    end = dt.datetime.fromisoformat(range_value['to'] + ' 23:59:59')
+    stamp = lambda value: value.strftime('%Y-%m-%d %H:%M:%S')
+
+    def query(left, right, fields):
+        filters = {'date_range': [stamp(left), stamp(right)]}
+        result = mcp.call('query_module', {'module': REFUNDS, 'page': 1, 'page_size': 500,
+                                         'fields': fields, 'filters': filters, 'apply_defaults': True})
+        meta, rows = parse_result(result)
+        completeness = meta.get('completeness', {})
+        if completeness.get('status') not in ('complete', 'partial') or meta.get('missing_fields'):
+            raise SyncError('退款数据缺字段或完整性未知')
+        if meta.get('query_context', {}).get('filters', {}).get('date_range') != filters['date_range']:
+            raise SyncError('退款时间窗口未被正确应用')
+        total = meta.get('total')
+        if type(total) is not int or total < 0 or total > 50000:
+            raise SyncError('退款记录超出同步范围')
+        return meta, rows
+
+    before, _ = query(start, end, ['id', 'apply_time'])
+    expected = before['total']
+    def window(left, right):
+        meta, rows = query(left, right, REFUND_FIELDS)
+        if meta['total'] > 500:
+            seconds = int((right-left).total_seconds())
+            if seconds < 1:
+                raise SyncError('同一秒退款记录超过完整读取上限')
+            midpoint = left + dt.timedelta(seconds=seconds//2)
+            first, a = window(left, midpoint)
+            second, b = window(midpoint+dt.timedelta(seconds=1), right)
+            return first+second, a+b
+        state = meta['completeness']
+        if state.get('status') != 'complete' or not state.get('safe_for_aggregate') or len(rows) != meta['total'] or meta.get('summary_row_indexes'):
+            raise SyncError('退款窗口未返回完整明细')
+        result = []
+        for row in rows:
+            if any(field not in row for field in REFUND_FIELDS):
+                raise SyncError('退款窗口缺少必需字段')
+            try:
+                applied = dt.datetime.fromisoformat(row['apply_time'])
+            except (ValueError, TypeError):
+                raise SyncError('退款申请时间无效') from None
+            key = str(row['id'])
+            if not key or not left <= applied <= right:
+                raise SyncError('退款窗口存在重叠或错误范围')
+            result.append({field: row[field] for field in REFUND_FIELDS})
+        return result, 1
+    intervals, cursor = [], start
+    while cursor <= end:
+        right = min(end, cursor+dt.timedelta(days=1)-dt.timedelta(seconds=1))
+        intervals.append((cursor,right))
+        cursor = right+dt.timedelta(seconds=1)
+    collected, seen, windows = [], set(), 0
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+        for index, (rows, count) in enumerate(pool.map(lambda pair: window(*pair), intervals)):
+            for row in rows:
+                key = str(row['id'])
+                if key in seen:
+                    raise SyncError('退款时间窗口存在重复记录')
+                seen.add(key)
+                collected.append(row)
+            windows += count
+            if (index+1) % 5 == 0:
+                logging.info('Refund application days validated: %s / %s', index+1, len(intervals))
+    after, _ = query(start, end, ['id', 'apply_time'])
+    if expected != after['total'] or len(collected) != expected:
+        raise SyncError('退款记录在同步期间发生变动，请重试')
+    collected.sort(key=lambda row: (row['apply_time'], row['id']), reverse=True)
+    return {'status': 'complete', 'rows': collected,
+            'receipt': {'complete': True, 'total': expected, 'summaryRowsRemoved': 0, 'validatedWindows': windows}}
+
+
+class Cloud:
+    def __init__(self, config):
+        self.base = config['api_base'].rstrip('/')
+        self.key = config['bridge_key']
+
+    def post(self, action, body):
+        if action not in ('poll', 'heartbeat', 'result'):
+            raise SyncError('未登记的同步请求')
+        request = urllib.request.Request(self.base + '/api/analytics/bridge/' + action,
+                                        data=json.dumps(body, ensure_ascii=False).encode(),
+                                        headers={'Content-Type': 'application/json', 'Origin': 'https://icemen.bond', 'User-Agent': 'ICEMEN-Readonly-Sync/1.0',
+                                                 'Authorization': 'Bearer ' + self.key}, method='POST')
+        try:
+            with urllib.request.urlopen(request, timeout=180) as response:
+                return json.load(response)
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            raise SyncError('无法连接工作台私有同步服务') from None
+
+
+def process_job(cloud, mcp_config, job):
+    stop = threading.Event()
+
+    def heartbeat():
+        while not stop.wait(30):
+            try:
+                cloud.post('heartbeat', job)
+            except SyncError:
+                pass
+
+    thread = threading.Thread(target=heartbeat, daemon=True)
+    thread.start()
+    try:
+        mcp = MCP(mcp_config)
+        datasets = {}
+        def one(name):
+            try:
+                return name, collect(mcp, name, job['range'])
+            except SyncError:
+                logging.warning('Dataset unavailable: %s', name)
+                return name, {'status': 'unavailable', 'message': 'ERP 未返回通过完整性校验的数据，请稍后重新同步。'}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            for name, dataset in pool.map(one, ['daily', 'platforms', 'products', 'refunds']):
+                datasets[name] = dataset
+        cloud.post('result', {**job, 'datasets': datasets})
+        logging.info('Sync completed: %s to %s; complete datasets: %s', job['range']['from'], job['range']['to'],
+                     ','.join(name for name, value in datasets.items() if value['status'] == 'complete'))
+    except (SyncError, ValueError, KeyError):
+        logging.warning('Sync failed; retaining previous cloud snapshot')
+        try:
+            cloud.post('result', {**job, 'error': True})
+        except SyncError:
+            pass
+    finally:
+        stop.set()
+        thread.join(timeout=2)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--config', default=str(Path.home() / '.icemen-erp-bridge' / 'config.json'))
+    parser.add_argument('--once', action='store_true', help='Process at most one queued job')
+    parser.add_argument('--check', action='store_true', help='Validate local MCP connection without reading business rows')
+    args = parser.parse_args()
+    private = Path(args.config).resolve().parent
+    private.mkdir(parents=True, exist_ok=True)
+    handler = logging.handlers.RotatingFileHandler(private / 'connector.log', maxBytes=256000, backupCount=2, encoding='utf-8')
+    logging.basicConfig(level=logging.INFO, handlers=[handler], format='%(asctime)s %(levelname)s %(message)s')
+    lock_stream = open(private / 'connector.lock', 'a+b')
+    if os.name == 'nt':
+        import msvcrt
+        try:
+            lock_stream.seek(0)
+            if not lock_stream.read(1):
+                lock_stream.write(b'1')
+                lock_stream.flush()
+            lock_stream.seek(0)
+            msvcrt.locking(lock_stream.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            return
+    try:
+        config = json.loads(Path(args.config).read_text(encoding='utf-8'))
+        if args.check:
+            MCP(config['codex_config']).call('diagnose', {'test_login': True})
+            print('ERP MCP connection verified; credentials were not printed or copied.')
+            return
+        cloud = Cloud(config)
+        while True:
+            try:
+                result = cloud.post('poll', {'refreshDefault': True})
+                if result.get('job'):
+                    process_job(cloud, config['codex_config'], result['job'])
+            except (SyncError, KeyError, ValueError):
+                logging.warning('Connection unavailable; will retry automatically')
+            if args.once:
+                break
+            time.sleep(20)
+    except Exception:
+        # Tracebacks may include URLs or credential-bearing headers; never log them.
+        logging.error('Connector stopped because its local configuration could not be used')
+        raise SystemExit(1) from None
+    finally:
+        lock_stream.close()
+
+
+if __name__ == '__main__':
+    main()

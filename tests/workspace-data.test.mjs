@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import {pbkdf2Sync} from 'node:crypto';
+import worker,{AuthState} from '../auth-service/src/index.js';
+import {METRICS,defaultRange,numeric,rangeOf,csvCell} from '../auth-service/src/workspace-data.js';
+class Storage{
+  values=new Map();alarm=null;
+  async get(k){return structuredClone(this.values.get(k));}
+  async put(k,v){this.values.set(k,structuredClone(v));}
+  async delete(k){for(const key of Array.isArray(k)?k:[k])this.values.delete(key);}
+  async list({prefix}){return new Map([...this.values].filter(([k])=>k.startsWith(prefix)).map(([k,v])=>[k,structuredClone(v)]));}
+  async transaction(fn){const old=structuredClone(this.values);try{return await fn(this);}catch(e){this.values=old;throw e;}}
+  async getAlarm(){return this.alarm;}async setAlarm(t){this.alarm=t;}
+}
+const salt='ab'.repeat(16),password='Fixture-only-password',storage=new Storage(),secrets={INITIAL_PASSWORD_SALT:salt,INITIAL_PASSWORD_HASH:pbkdf2Sync(password,Buffer.from(salt,'hex'),100000,32,'sha256').toString('hex'),ERP_BRIDGE_KEY:'test-only-connector-key'};
+let state=new AuthState({storage,blockConcurrencyWhile:fn=>fn()},secrets);
+const env={AUTH_STATE:{idFromName:n=>n,get:()=>state}};
+async function api(path,body,token){return worker.fetch(new Request('https://api.icemen.bond'+path,{method:body?'POST':'GET',headers:{Origin:'https://icemen.bond','Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},...(body?{body:JSON.stringify(body)}:{})}),env);}
+async function ok(path,body,token){const r=await api(path,body,token);assert.equal(r.status,200,await r.clone().text());return r.json();}
+const token=(await ok('/api/login',{password})).token,key=secrets.ERP_BRIDGE_KEY;
+for(const path of ['/api/analytics?from=2026-12-01&to=2026-12-07','/api/analytics/data?from=2026-12-01&to=2026-12-07&set=daily','/api/analytics/export?from=2026-12-01&to=2026-12-07&set=refunds','/api/workspace/profile']){
+  assert.equal((await api(path)).status,401);assert.equal((await api(path,undefined,key)).status,401);
+}
+assert.equal((await api('/api/analytics/bridge/poll',{},token)).status,401);
+assert.equal((await ok('/api/workspace/profile',undefined,token)).profile.revision,0);
+assert.equal((await ok('/api/workspace/profile',{baseRevision:0,name:'我的运营工作台',avatar:null},token)).profile.revision,1);
+assert.equal((await api('/api/workspace/profile',{baseRevision:0,name:'旧值',avatar:null},token)).status,409);
+assert.equal((await api('/api/workspace/profile',{baseRevision:1,name:'',avatar:null},token)).status,400);
+assert.equal((await api('/api/workspace/profile',{baseRevision:1,name:'测试',avatar:'data:image/png;base64,AAAA'},token)).status,400);
+state=new AuthState({storage,blockConcurrencyWhile:fn=>fn()},secrets);
+assert.equal((await ok('/api/workspace/profile',undefined,token)).profile.name,'我的运营工作台');
+const from='2026-12-01',to='2026-12-07',range={from,to},suffix='?from='+from+'&to='+to;
+assert.equal((await api('/api/analytics/sync',{from:'2026-02-30',to},token)).status,400);
+assert.equal((await api('/api/analytics/sync',{from:'2026-01-01',to},token)).status,400);
+const job=(await ok('/api/analytics/sync',range,token)).job;
+assert.equal((await ok('/api/analytics/sync',range,token)).job.id,job.id);
+const lease=(await ok('/api/analytics/bridge/poll',{},key)).job;
+assert.equal(lease.id,job.id);assert.equal((await ok('/api/analytics/bridge/poll',{},key)).job,null);
+const row=(name,n=10)=>({group_name:name,...Object.fromEntries(METRICS.map(k=>[k,n])),refund_income_gross:-2,profit_gross:-1,advertising_fee_gross:-3});
+const set=rows=>({status:'complete',rows,receipt:{complete:true,total:rows.length,summaryRowsRemoved:1}});
+const refund={id:'r1',sku:'sku1',apply_time:'2026-12-02 12:00:00',refund_time:'2026-12-08 12:00:00',audit_state_text:'已退款',first_refund_cause:'物流原因',second_refund_cause:'超时',sale_account:'=UNTRUSTED()',ship_country:'DE',order_refund_price_rmb:'123.45'};
+const datasets={daily:set([row(from),{...row(to,20),order_count:'***'}]),platforms:set([row('平台 A')]),products:set(Array.from({length:620},(_,i)=>row('SKU '+i,i))),refunds:set([refund,{...refund,id:'r2',audit_state_text:'取消该申请',order_refund_price_rmb:''}])};
+assert.equal((await api('/api/analytics/bridge/result',{...lease,datasets:{...datasets,daily:set([row(from),row(from)])}},key)).status,400);
+assert.equal((await api('/api/analytics/bridge/result',{...lease,datasets:{...datasets,daily:set([row('2026-11-01')])}},key)).status,400);
+assert.equal((await api('/api/analytics/bridge/result',{...lease,datasets:{...datasets,daily:{...datasets.daily,receipt:{complete:true,total:3}}}},key)).status,400);
+await ok('/api/analytics/bridge/result',{...lease,datasets},key);
+await ok('/api/analytics/bridge/result',{...lease,datasets},key); // Idempotent completion.
+const data=await ok('/api/analytics'+suffix,undefined,token);
+assert.equal(data.snapshot.totals.income_gross,30);assert.equal(data.snapshot.totals.order_count,null);assert.equal(data.snapshot.totals.refund_income_gross,-4);
+assert.equal(data.snapshot.refundGroups.status.length,2);assert.equal(data.snapshot.refundGroups.cause[0].amount,null);assert.equal(data.snapshot.sets.products.receipt.total,620);assert.equal(data.snapshot.sets.products.chunks,undefined);
+assert.equal((await ok('/api/analytics/data'+suffix+'&set=products&page=2&sort=profit_gross&order=asc',undefined,token)).rows.length,50);
+assert.equal((await ok('/api/analytics/data'+suffix+'&set=products&q=SKU%20619',undefined,token)).total,1);
+const csv=await (await api('/api/analytics/export'+suffix+'&set=refunds',undefined,token)).text();assert.match(csv,/'=UNTRUSTED/);assert.match(csv,/退款申请时间/);assert.doesNotMatch(csv,/email|client_user_account/);
+const exportAll=await (await api('/api/analytics/export'+suffix+'&set=products',undefined,token)).text();assert.equal(exportAll.split('\r\n').length,621);
+// An incomplete refresh must never replace a valid snapshot with zeros.
+const second=(await ok('/api/analytics/sync',range,token)).job,next=(await ok('/api/analytics/bridge/poll',{},key)).job;assert.equal(next.id,second.id);
+await ok('/api/analytics/bridge/result',{...next,datasets:{daily:{status:'unavailable'}}},key);
+const after=await ok('/api/analytics'+suffix,undefined,token);assert.equal(after.snapshot.id,data.snapshot.id);assert.equal(after.job.status,'failed');
+// After a date rollover, offline devices can still open the last synchronized range.
+const fallback=await ok('/api/analytics?from=2026-12-02&to=2026-12-08',undefined,token);
+assert.equal(fallback.snapshot,null);assert.deepEqual(fallback.latestRange,range);
+// Long-running ERP reads keep their job while a live heartbeat owns the lease.
+const longJob=(await ok('/api/analytics/sync',range,token)).job;
+const longLease=(await ok('/api/analytics/bridge/poll',{},key)).job;
+const longKey='erp-analytics:job:'+from+'_'+to;
+const savedJob=await storage.get(longKey);savedJob.createdAt=Date.now()-40*60000;await storage.put(longKey,savedJob);
+await ok('/api/analytics/bridge/heartbeat',longLease,key);
+assert.equal((await ok('/api/analytics/sync',range,token)).job.id,longJob.id);
+assert.equal((await ok('/api/analytics/bridge/poll',{},key)).job,null);
+assert.equal(numeric('1,230.40'),1230.4);assert.equal(numeric('***'),null);assert.equal(numeric(''),null);assert.equal(csvCell(' +FORMULA'),"\"' +FORMULA\"");assert.equal(csvCell(-3),'"-3"');
+assert.deepEqual(defaultRange(Date.parse('2026-12-08T04:00:00Z')),{from:'2026-11-08',to:'2026-12-07'});
+console.log('Workspace data: session isolation, bridge scope, profile conflicts, full-data validation, chunk storage, exports and stale-snapshot preservation passed.');

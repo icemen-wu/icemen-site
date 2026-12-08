@@ -2,6 +2,7 @@ import { GitHubFiles, GitHubError, MAX_UPLOAD_JSON_BYTES } from './github.js';
 import { handlePriceData } from './cloud-documents.js';
 import { handleDashboardData } from './dashboard-documents.js';
 import { handleCards, cleanupCards } from './cards.js';
+import { handleWorkspaceData } from './workspace-data.js';
 
 const ALLOWED_ORIGINS = new Set([
   'https://icemen.bond',
@@ -96,6 +97,14 @@ function route(request) {
     '/api/cards/icons': 'POST',
     '/api/cards/asset/start': 'POST',
     '/api/cards/asset/chunk': 'POST',
+    '/api/workspace/profile': ['GET', 'POST'],
+    '/api/analytics': 'GET',
+    '/api/analytics/sync': 'POST',
+    '/api/analytics/data': 'GET',
+    '/api/analytics/export': 'GET',
+    '/api/analytics/bridge/poll': 'POST',
+    '/api/analytics/bridge/heartbeat': 'POST',
+    '/api/analytics/bridge/result': 'POST',
   };
   const method = methods[pathname];
   if (!method) throw new ApiError(404, 'not_found', '接口不存在。');
@@ -318,6 +327,14 @@ export class AuthState {
 
   async handle(request) {
     const pathname = route(request);
+    if (pathname === '/api/workspace/profile' || pathname === '/api/analytics' || pathname.startsWith('/api/analytics/')) {
+      if (!pathname.startsWith('/api/analytics/bridge/')) await this.session(request);
+      return handleWorkspaceData(request,this.ctx,{
+        readJson:value=>readJson(value,24*1024*1024),env:this.env,
+        fail:(status,code,message)=>{throw new ApiError(status,code,message);},
+        json:(data,status=200)=>jsonResponse(request,data,status),
+      });
+    }
     if (pathname === '/api/cards' || pathname.startsWith('/api/cards/')) {
       await this.session(request);
       return handleCards(request, this.ctx, {

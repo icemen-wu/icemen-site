@@ -12,6 +12,8 @@
   if (read('icemen.navigation.favorite.price') === 'true' && read(FAVORITES_KEY) === null) favorites.add('price');
   const cards = new window.IcemenCards({request:requestApi, assetRequest:requestCardAsset, announce,
     expire:()=>lock('登录已过期，请重新进入后查看卡片。'), active:()=>unlocked && (activeView === 'home'||activeView === 'favorites')});
+  const analytics = new window.IcemenAnalytics({request:requestApi,download:requestCardAsset,announce,expire:()=>lock('登录已过期，请重新进入。'),active:()=>unlocked&&activeView==='analytics'});
+  const profile = new window.IcemenProfile({request:requestApi,announce,expire:()=>lock('登录已过期，请重新进入。')});
   async function requestCardAsset(path) {
     const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),180000);
     try {
@@ -29,7 +31,7 @@
     ['current-password', 'new-password', 'confirm-password'].forEach(id => $(id).removeAttribute('aria-invalid'));
   }
   function lock(message = '', success = false) {
-    cards.reset();
+    cards.reset(); analytics.reset(); profile.reset();
     unlocked = false; token = ''; sessionUntil = 0; sessionGeneration++; clearInterval(sessionTimer); clearTimeout(publishTimer); publishGeneration++;
     try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
     $('login-view').hidden = false; $('workspace-view').hidden = true; $('access-form').reset();
@@ -67,6 +69,7 @@
     $('login-view').hidden = true; $('workspace-view').hidden = false; $('access-form').reset(); $('access-error').textContent = ''; route('home');
     clearInterval(sessionTimer); sessionTimer = setInterval(checkSession, 30000);
     refreshGitHubState();
+    profile.load();
   }
   function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'icon'); svg.setAttribute('aria-hidden', 'true');
@@ -131,6 +134,7 @@
     row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) selectFile(item.id); }); return row;
   }
   function renderFiles() {
+    if (activeView === 'analytics') { $('details-panel').hidden=true; return; }
     if (activeView === 'home') { $('details-panel').hidden = true; $('clear-search').hidden = !$('workspace-search').value; cards.search($('workspace-search').value); return; }
     if (activeView === 'favorites') cards.search($('workspace-search').value);
     const query = $('workspace-search').value.trim().toLocaleLowerCase();
@@ -145,15 +149,17 @@
   function route(view) {
     if (!unlocked) return; const previousView=activeView; activeView = view;
     $('workspace-view').querySelector('.workspace-main').dataset.view = view;
-    const labels = {home:['主页','','我的卡片'], all:['工具与资料','集中访问工作中需要的工具与文件。','全部文件'], favorites:['收藏','把常用工具放在手边。','我的收藏'], settings:['设置','管理工作台的访问口令。','设置']};
+    const labels = {home:['主页','','我的卡片'], all:['工具与资料','集中访问工作中需要的工具与文件。','全部文件'], analytics:['数据面板','','运营数据'], favorites:['收藏','把常用工具放在手边。','我的收藏'], settings:['设置','管理工作台的访问口令。','设置']};
     const [title,description,listTitle] = labels[view]; $('page-title').closest('.page-heading').hidden = view === 'home'; $('workspace-search-home').hidden = view === 'home'; $('page-title').textContent = title; $('page-description').textContent = description; $('breadcrumb-current').textContent = title; $('list-title-label').textContent = listTitle;
     $('files-view').hidden = view === 'settings' || view === 'home'; $('cards-view').hidden = view !== 'home' && view !== 'favorites'; $('settings-view').hidden = view !== 'settings'; $('workspace-search').disabled = view === 'settings'; $('workspace-search').placeholder = view === 'settings' ? '返回工具与资料后搜索' : view === 'home' ? '搜索卡片名称、说明与网址' : '搜索工具与资料'; $('workspace-search').setAttribute('aria-label',view === 'home' ? '搜索卡片' : '搜索工具与资料'); if (view !== 'settings') { clearPasswordForm(); $('github-connect-form').reset(); }
     const searchBox=$('workspace-search').closest('.search-box');(view==='home' ? $('cards-search-slot') : $('workspace-search-home')).append(searchBox);
+    $('analytics-view').hidden=view!=='analytics';
+    if(view==='analytics'){$('page-title').closest('.page-heading').hidden=true;$('workspace-search-home').hidden=true;$('files-view').hidden=true;$('workspace-search').disabled=true;analytics.load();}
     if(view==='favorites'){cards.filter='favorite';cards.group='all';}else if(view==='home'&&previousView!==view){cards.filter='all';}cards.render();
-    ['home','all','favorites','settings'].forEach(name => { $('nav-' + name).classList.toggle('is-active', name === view); if (name === view) $('nav-' + name).setAttribute('aria-current','page'); else $('nav-' + name).removeAttribute('aria-current'); });
+    ['home','all','analytics','favorites','settings'].forEach(name => { $('nav-' + name).classList.toggle('is-active', name === view); if (name === view) $('nav-' + name).setAttribute('aria-current','page'); else $('nav-' + name).removeAttribute('aria-current'); });
     document.title = title + ' · ICEMEN 工作台'; renderFiles(); if (view === 'home'||view==='favorites') cards.load();
   }
-  ['home','favorites','settings'].forEach(view => $('nav-' + view).addEventListener('click', () => { $('workspace-search').value = ''; $('details-panel').classList.remove('is-open'); route(view); }));
+  ['home','analytics','favorites','settings'].forEach(view => $('nav-' + view).addEventListener('click', () => { $('workspace-search').value = ''; $('details-panel').classList.remove('is-open'); route(view); }));
   let toolsExpanded = read('icemen.tools.expanded') === 'true';
   function applyToolsExpanded(){ $('module-nav').hidden=!toolsExpanded; $('nav-all').setAttribute('aria-expanded',String(toolsExpanded)); }
   $('nav-all').addEventListener('click',()=>{
@@ -164,7 +170,7 @@
   });
   applyToolsExpanded();
   $('workspace-search').addEventListener('input', renderFiles); $('clear-search').addEventListener('click', () => { $('workspace-search').value = ''; renderFiles(); $('workspace-search').focus(); });
-  document.addEventListener('keydown', event => { if (unlocked && activeView !== 'settings' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); $('workspace-search').focus(); } if (event.key === 'Escape') $('details-panel').classList.remove('is-open'); });
+  document.addEventListener('keydown', event => { if (unlocked && !['settings','analytics'].includes(activeView) && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); $('workspace-search').focus(); } if (event.key === 'Escape') $('details-panel').classList.remove('is-open'); });
   ['list','grid'].forEach(value => $('view-' + value).addEventListener('click', () => { layout = value; try { localStorage.setItem(LAYOUT_KEY,layout); } catch (_) {} renderFiles(); }));
   $('detail-close')?.addEventListener('click', () => $('details-panel').classList.remove('is-open')); $('detail-favorite').addEventListener('click', () => { if (selectedId) toggleFavorite(selectedId); });
   $('access-password').addEventListener('input', () => { $('access-password').removeAttribute('aria-invalid'); $('access-error').textContent = ''; $('access-error').classList.remove('success'); });
