@@ -11,6 +11,12 @@ function field(value,max,label,fail,required=false){
   if(typeof value!=='string'||value.length>max||(required&&!value.trim()))fail(400,'invalid_field',label+'内容无效或过长。');return value;
 }
 function assetInfo(a){return {id:a.id,filename:a.filename,size:a.size,mime:a.mime,kind:a.kind};}
+async function moduleState(storage,cards){
+  const saved=await storage.get('workspace-modules')||{names:[],revision:0};
+  const names=[...new Set([...saved.names,...cards.map(c=>c.group||'')])];
+  if(!names.length)names.push('');
+  return {names,revision:saved.revision};
+}
 async function schedule(storage){const alarm=await storage.getAlarm();if(!alarm||alarm>Date.now()+DAY)await storage.setAlarm(Date.now()+DAY);}
 export async function cleanupCards(storage){
   const now=Date.now(),cards=await storage.list({prefix:CARD}),assets=await storage.list({prefix:ASSET});
@@ -29,7 +35,7 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
   const storage=ctx.storage,url=new URL(request.url),path=url.pathname;
   if(path==='/api/cards'&&request.method==='GET'){
     const items=[...(await storage.list({prefix:CARD})).values()].map(c=>({...publicCard(c),body:c.body?.slice(0,180)||''}));
-    return json({items,limits:{fileBytes:FILE_LIMIT,storageBytes:QUOTA,trashDays:TRASH_DAYS}});
+    return json({items,modules:await moduleState(storage,items),limits:{fileBytes:FILE_LIMIT,storageBytes:QUOTA,trashDays:TRASH_DAYS}});
   }
   if(path==='/api/cards/item'){
     const c=await storage.get(CARD+validId(url.searchParams.get('id'),fail));if(!c)fail(404,'card_not_found','卡片不存在。');return json({item:publicCard(c)});
@@ -48,6 +54,32 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
     headers.set('Content-Security-Policy',"default-src 'none'; sandbox");return new Response(stream,{headers});
   }
   const b=await readJson(request);
+  if(path==='/api/cards/modules'){
+    const requestId=validId(b.requestId,fail),name=field(b.name,60,'模块名称',fail,true).trim();
+    if(!['create','rename'].includes(b.action))fail(400,'invalid_action','模块操作无效。');
+    const hash=await digest(new TextEncoder().encode(JSON.stringify(b)));
+    await storage.transaction(async tx=>{
+      const saved=await tx.get('workspace-modules');
+      if(saved?.requestId===requestId){if(saved.requestHash!==hash)fail(409,'request_changed','请求内容已变化。');return;}
+      const entries=await tx.list({prefix:CARD}),current=await moduleState(tx,[...entries.values()]);
+      if(b.baseRevision!==current.revision)fail(409,'revision_conflict','模块已在其他设备修改，请刷新后重试。');
+      if(current.names.includes(name))fail(409,'module_exists','已有同名模块，请换一个名称。');
+      let names=[...current.names];
+      if(b.action==='create'){if(names.length>=100)fail(400,'too_many_modules','最多创建 100 个模块。');names.push(name);}
+      else{
+        const old=field(b.oldName,60,'原模块名称',fail);
+        if(!names.includes(old))fail(409,'module_missing','原模块已变化，请刷新后重试。');
+        names=names.map(n=>n===old?name:n);
+        for(const [key,c]of entries)if((c.group||'')===old){
+          const next={...c,group:name,revision:c.revision+1,updatedAt:new Date().toISOString()};
+          delete next.requestId;delete next.requestHash;delete next.baseRevision;await tx.put(key,next);
+        }
+      }
+      await tx.put('workspace-modules',{names,revision:current.revision+1,requestId,requestHash:hash});
+    });
+    const items=[...(await storage.list({prefix:CARD})).values()].map(c=>({...publicCard(c),body:c.body?.slice(0,180)||''}));
+    return json({items,modules:await moduleState(storage,items)});
+  }
   if(path==='/api/cards/asset/start'){
     const id=validId(b.id,fail),cardId=validId(b.cardId,fail),filename=field(b.filename,200,'文件名',fail,true);
     if(/[\\/\u0000-\u001f\u007f]/.test(filename)||!Number.isSafeInteger(b.size)||b.size<1||b.size>FILE_LIMIT)fail(400,'invalid_file','请选择非空且不超过 100 MB 的文件。');
@@ -109,6 +141,10 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
   }
   Object.assign(next,{updatedAt,revision:b.baseRevision+1,baseRevision:b.baseRevision,requestId,requestHash});
   await schedule(storage);await storage.transaction(async tx=>{
+    // Keep discovered legacy modules even when their last card moves away.
+    const entries=await tx.list({prefix:CARD}),saved=await tx.get('workspace-modules');
+    const modules=await moduleState(tx,[...entries.values(),next]);
+    await tx.put('workspace-modules',{...saved,...modules});
     if(previous?.asset&&previous.asset.id!==next.asset?.id){const old=await tx.get(ASSET+previous.asset.id);if(old)await tx.put(ASSET+old.id,{...old,touchedAt:Date.now()});}
     await tx.put(CARD+id,next);
   });return json({item:publicCard(next)});

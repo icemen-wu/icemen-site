@@ -9,6 +9,11 @@
   window.IcemenCards=class {
     constructor({request,assetRequest,announce,expire,active}) {
       Object.assign(this,{request,assetRequest,announce,expire,active});this.items=[];this.filter='all';this.group='all';this.query='';this.generation=0;this.previewGeneration=0;this.busy=false;this.loading=false;this.hasLoaded=false;this.loadedAt=0;
+      this.modules={names:[''],revision:0};
+      $('modules-add').onclick=()=>this.editModule();
+      $('module-cancel').onclick=()=>$('module-editor').close();
+      $('module-editor').addEventListener('cancel',e=>{if(this.busy)e.preventDefault();});
+      $('module-form').onsubmit=e=>{e.preventDefault();this.saveModule();};
       for(const [value,label]of Object.entries({all:'全部',favorite:'收藏',...labels,trash:'回收站'})){
         const b=node('button','cards-filter',label);b.type='button';b.dataset.filter=value;b.setAttribute('aria-pressed',String(value==='all'));
         b.onclick=()=>{this.filter=value;this.render();};$('cards-filters').append(b);
@@ -32,7 +37,7 @@
       document.addEventListener('visibilitychange',()=>{if(!document.hidden&&this.active()&&!this.busy&&!$('card-editor').open)this.load(true);});
       setInterval(()=>{if(this.active()&&!document.hidden&&!this.busy&&!$('card-editor').open)this.load(true);},60000);
     }
-    reset(){this.clearReorder();this.generation++;this.previewGeneration++;this.items=[];this.busy=false;this.loading=false;this.hasLoaded=false;this.loadedAt=0;this.editItem=null;this.upload=null;this.pending=null;this.filter='all';this.group='all';this.query='';for(const id of ['card-editor','card-preview','card-delete-dialog'])if($(id)?.open)$(id).close();this.clearPreview();$('card-form')?.reset();$('cards-grid')?.replaceChildren();}
+    reset(){this.clearReorder();this.generation++;this.previewGeneration++;this.items=[];this.modules={names:[''],revision:0};this.moduleOldName=undefined;this.busy=false;this.loading=false;this.hasLoaded=false;this.loadedAt=0;this.editItem=null;this.upload=null;this.pending=null;this.filter='all';this.group='all';this.query='';for(const id of ['card-editor','card-preview','card-delete-dialog','module-editor'])if($(id)?.open)$(id).close();$('module-form')?.reset();$('module-save').disabled=false;$('module-cancel').disabled=false;this.clearPreview();$('card-form')?.reset();$('cards-grid')?.replaceChildren();}
     clearPreview(){this.previewGeneration++;if(this.previewBlob)URL.revokeObjectURL(this.previewBlob);this.previewBlob=null;this.previewItem=null;$('card-preview-content').querySelectorAll('video').forEach(v=>{v.pause();v.removeAttribute('src');v.load();});$('card-preview-content').replaceChildren();}
     status(text,error=false){$('cards-sync').textContent=text;$('cards-sync').classList.toggle('is-error',error);}
     error(e,target){if(e.status===401){this.expire();return;}$(target).textContent=e.message||'操作失败，请重试。';}
@@ -41,26 +46,45 @@
       if(this.loading||this.busy||this.reorder)return;
       if(!force&&this.hasLoaded&&Date.now()-this.loadedAt<30000){this.render();return;}
       this.loading=true;const g=this.generation;$('cards-refresh').disabled=true;if(!quiet)this.status('正在读取云端…');
-      try{const r=await this.request('/api/cards');if(g!==this.generation)return;if(!Array.isArray(r.items))throw new Error('云端卡片数据格式异常，请刷新重试。');this.items=r.items;this.hasLoaded=true;this.loadedAt=Date.now();this.render();this.status('已与云端同步 · '+this.items.filter(c=>!c.deletedAt).length+' 张卡片');}
+      try{const r=await this.request('/api/cards');if(g!==this.generation)return;if(!Array.isArray(r.items))throw new Error('云端卡片数据格式异常，请刷新重试。');this.items=r.items;this.modules=r.modules||{names:[...new Set(r.items.map(c=>c.group||''))],revision:0};this.hasLoaded=true;this.loadedAt=Date.now();this.render();this.status('已与云端同步 · '+this.items.filter(c=>!c.deletedAt).length+' 张卡片');}
       catch(e){if(g!==this.generation)return;this.status('读取云端失败，可点击刷新重试',true);this.error(e,'cards-sync');}
-      finally{if(g===this.generation){this.loading=false;$('cards-refresh').disabled=false;}}
+      finally{if(g===this.generation){this.loading=false;$('cards-refresh').disabled=false;$('modules-add').disabled=false;}}
     }
     search(q){this.query=q.trim().toLocaleLowerCase();this.render();}
     render(){
       this.clearReorder();
-      const groups=[...new Set(this.items.filter(c=>!c.deletedAt&&c.group).map(c=>c.group))].sort((a,b)=>a.localeCompare(b,'zh-CN'));
-      if(this.group!=='all'&&!groups.includes(this.group))this.group='all';
-      const list=this.items.filter(c=>(this.filter==='trash'?!!c.deletedAt:!c.deletedAt)&&(this.filter==='all'||this.filter==='trash'||this.filter==='favorite'&&c.favorite||c.kind===this.filter)&&(this.group==='all'||(c.group||'')===this.group)&&[c.title,c.description,c.group,c.url,c.body,c.asset?.filename].join(' ').toLocaleLowerCase().includes(this.query)).sort((a,b)=>(a.position??Date.parse(a.createdAt))-(b.position??Date.parse(b.createdAt)));
-      $('cards-grid').replaceChildren(...list.map(c=>this.card(c)));$('cards-empty').hidden=!!list.length;
+      const groups=this.moduleNames();
+      const list=this.items.filter(c=>(this.filter==='trash'?!!c.deletedAt:!c.deletedAt)&&(this.filter==='all'||this.filter==='trash'||this.filter==='favorite'&&c.favorite||c.kind===this.filter)&&[c.title,c.description,c.group,c.url,c.body,c.asset?.filename].join(' ').toLocaleLowerCase().includes(this.query)).sort((a,b)=>(a.position??Date.parse(a.createdAt))-(b.position??Date.parse(b.createdAt)));
+      const sections=groups.map(group=>{
+        const section=node('section','card-module');section.dataset.group=group;
+        const header=node('div','card-module-heading'),title=node('h2','',this.moduleLabel(group));
+        const members=list.filter(c=>(c.group||'')===group);header.append(title,node('span','module-count',String(members.length)));
+        const actions=node('div','module-actions'),rename=node('button','module-rename','重命名'),add=node('button','module-add','＋ 添加卡片');
+        rename.type=add.type='button';rename.disabled=add.disabled=this.busy;rename.onclick=()=>this.editModule(group);add.onclick=()=>this.edit(undefined,group);actions.append(rename,add);header.append(actions);
+        const grid=node('div','module-cards');grid.dataset.group=group;grid.append(...members.map(c=>this.card(c)));
+        if(!members.length){const empty=node('p','module-empty',this.query||this.filter!=='all'?'没有匹配的卡片':'拖动卡片到这里，或添加一张卡片');grid.append(empty);}
+        section.append(header,grid);return section;
+      });
+      $('cards-grid').replaceChildren(...sections);$('cards-empty').hidden=true;
       $('cards-empty-title').textContent=this.query?'没有找到匹配的卡片':this.filter==='trash'?'回收站是空的':'把常用内容放在这里';
       $('cards-empty-description').textContent=this.filter==='trash'?'删除的卡片在这里保留 30 天，可随时恢复。':this.query?'换个关键词，或切换卡片分类。':'添加网址、上传文件，或写下一段文案。登录后随时继续使用。';
       $('cards-empty-add').hidden=this.filter==='trash'||!!this.query;
       for(const b of $('cards-filters').children){const k=b.dataset.filter;b.setAttribute('aria-pressed',String(k===this.filter));b.textContent=(k==='all'?'全部':k==='trash'?'回收站':k==='favorite'?'收藏':labels[k])+' '+this.items.filter(c=>k==='trash'?c.deletedAt:!c.deletedAt&&(k==='all'||k==='favorite'&&c.favorite||c.kind===k)).length;}
       const groupList=$('card-group-list');if(groupList)groupList.replaceChildren(...groups.map(g=>{const o=node('option');o.value=g;return o;}));
-      const groupBar=$('cards-groups');if(groupBar){groupBar.replaceChildren();
-        for(const g of ['all',...groups]){const b=node('button','cards-group',g==='all'?'所有分组':g);b.type='button';b.setAttribute('aria-pressed',String(this.group===g));b.onclick=()=>{this.group=g;this.render();};groupBar.append(b);}
-        if(this.group!=='all'){const rename=node('button','cards-group-action','重命名分组');rename.type='button';rename.onclick=()=>this.renameGroup();groupBar.append(rename);}
-      }
+      $('cards-groups')?.replaceChildren();
+      $('modules-add').disabled=this.busy||this.loading;
+    }
+    moduleNames(){const names=[...new Set([...(this.modules?.names||[]),...this.items.map(c=>c.group||'')])];return names.length?names:[''];}
+    moduleLabel(name){return name||'常用卡片';}
+    editModule(oldName){if(this.busy)return;this.moduleOldName=oldName;$('module-editor-title').textContent=oldName===undefined?'新增模块':'重命名模块';$('module-name').value=oldName===undefined?'':this.moduleLabel(oldName);$('module-feedback').textContent='';$('module-editor').showModal();$('module-name').focus();}
+    async saveModule(){
+      if(this.busy)return;const name=$('module-name').value.trim();if(!name)return;
+      const g=this.generation;this.busy=true;$('module-save').disabled=true;$('module-cancel').disabled=true;
+      $('module-feedback').textContent='正在保存…';
+      const body={action:this.moduleOldName===undefined?'create':'rename',name,baseRevision:this.modules.revision,requestId:crypto.randomUUID()};if(this.moduleOldName!==undefined)body.oldName=this.moduleOldName;
+      try{const r=await this.retry('/api/cards/modules',body,g);if(g!==this.generation)return;this.items=r.items;this.modules=r.modules;this.loadedAt=Date.now();$('module-editor').close();this.status('模块已保存到云端');}
+      catch(e){if(g===this.generation){this.error(e,'module-feedback');this.loadedAt=0;}}
+      finally{if(g===this.generation){this.busy=false;$('module-save').disabled=false;$('module-cancel').disabled=false;this.render();}}
     }
     card(c){
       const box=node('article','workspace-card');box.setAttribute('aria-label',c.title);box.dataset.cardId=c.id;
@@ -78,6 +102,7 @@
       open.append(symbol,node('span','card-name',c.title),node('span','card-description',c.description||(c.kind==='note'?c.body:'点击'+(c.kind==='link'?'打开网址':c.kind==='video'?'播放视频':c.kind==='image'?'查看图片':'查看内容'))));
       open.append(node('span','card-location',c.deletedAt?'已删除 · 点击恢复':c.kind==='link'?(href?new URL(href).hostname:'网址无效'):c.asset?c.asset.filename+' · '+size(c.asset.size):'云端文案'));
       const bottom=node('div','card-bottom'),controls=node('div','card-controls');bottom.append(node('span','card-kind',(c.group?c.group+' · ':'')+(labels[c.kind]||'卡片')),controls);
+      if(!c.deletedAt){const move=node('select','card-module-select');move.setAttribute('aria-label','移动'+c.title+'到模块');for(const name of this.moduleNames()){const option=node('option','',this.moduleLabel(name));option.value=name;move.append(option);}move.value=c.group||'';move.disabled=this.busy;move.onchange=()=>this.moveToModule(c.id,move.value);bottom.firstChild.replaceWith(move);}
       if(!c.deletedAt){const star=node('button','card-star'+(c.favorite?' is-favorite':''),c.favorite?'★':'☆');star.type='button';star.title=c.favorite?'取消收藏':'加入收藏';star.setAttribute('aria-label',star.title+c.title);star.setAttribute('aria-pressed',String(!!c.favorite));star.disabled=this.busy;star.onclick=()=>this.organize(c,{favorite:!c.favorite});controls.append(star);}
       const edit=node('button','',c.deletedAt?'恢复':'编辑');edit.type='button';edit.setAttribute('aria-label',(c.deletedAt?'恢复':'编辑')+c.title);edit.disabled=this.busy;edit.onclick=()=>c.deletedAt?this.restore(c):this.edit(c);controls.append(edit);
       if(!c.deletedAt){const del=node('button','card-delete','删除');del.type='button';del.disabled=this.busy;del.setAttribute('aria-label','删除'+c.title);del.onclick=()=>{this.deleteItem=c;$('card-delete-description').textContent='将“'+c.title+'”移入回收站？';$('card-delete-feedback').textContent='';$('card-delete-dialog').showModal();};controls.append(del);}
@@ -93,16 +118,18 @@
       if(!drag.started&&Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6)return;
       e.preventDefault();drag.lastX=e.clientX;drag.lastY=e.clientY;
       if(!drag.started){drag.started=true;drag.box.classList.add('is-dragging');document.body.classList.add('cards-reordering');this.status('拖动到目标位置后松开，自动保存布局');this.scrollReorder(drag);}
-      const grid=$('cards-grid'),bounds=grid.getBoundingClientRect();
-      for(const card of grid.children)card.classList.remove('is-drop-before','is-drop-after');
-      drag.target=null;
+      const root=$('cards-grid');root.querySelectorAll('.is-drop-before,.is-drop-after,.is-module-drop').forEach(el=>el.classList.remove('is-drop-before','is-drop-after','is-module-drop'));
+      drag.target=null;drag.targetGroup=undefined;
+      const section=[...root.querySelectorAll('.card-module')].find(el=>{const r=el.getBoundingClientRect();return e.clientX>=r.left-15&&e.clientX<=r.right+15&&e.clientY>=r.top&&e.clientY<=r.bottom;});
+      if(!section)return;section.classList.add('is-module-drop');drag.targetGroup=section.dataset.group;
+      const grid=section.querySelector('.module-cards'),bounds=grid.getBoundingClientRect();
       if(e.clientX<bounds.left-30||e.clientX>bounds.right+30||e.clientY<bounds.top-40||e.clientY>bounds.bottom+40)return;
-      const candidates=[...grid.children].filter(card=>card!==drag.box).map(card=>{
+      const candidates=[...grid.querySelectorAll('.workspace-card')].filter(card=>card!==drag.box).map(card=>{
         const rect=card.getBoundingClientRect(),dx=Math.max(rect.left-e.clientX,0,e.clientX-rect.right),dy=Math.max(rect.top-e.clientY,0,e.clientY-rect.bottom);
         return {card,rect,distance:dx*dx+dy*dy};
       }).sort((a,b)=>a.distance-b.distance);
       const target=candidates[0];if(!target)return;
-      const first=grid.firstElementChild?.getBoundingClientRect(),second=grid.children[1]?.getBoundingClientRect(),singleColumn=!second||Math.abs(second.top-first.top)>5;
+      const cards=grid.querySelectorAll('.workspace-card'),first=cards[0]?.getBoundingClientRect(),second=cards[1]?.getBoundingClientRect(),singleColumn=!second||Math.abs(second.top-first.top)>5;
       drag.after=singleColumn?e.clientY>target.rect.top+target.rect.height/2:e.clientX>target.rect.left+target.rect.width/2;
       drag.target=target.card.dataset.cardId;target.card.classList.add(drag.after?'is-drop-after':'is-drop-before');
     }
@@ -114,18 +141,18 @@
       });
     }
     finishReorder(e){
-      const drag=this.reorder;if(!drag||drag.pointerId!==e.pointerId)return;const {id,target,after,started}=drag;this.clearReorder();
-      if(started&&target)this.move(id,target,after);else if(started)this.status('已取消移动');
+      const drag=this.reorder;if(!drag||drag.pointerId!==e.pointerId)return;const {id,target,targetGroup,after,started}=drag;this.clearReorder();
+      if(started&&targetGroup!==undefined)this.moveToModule(id,targetGroup,target,after);else if(started)this.status('已取消移动');
     }
     clearReorder(){
       const drag=this.reorder;this.reorder=null;
       if(drag){cancelAnimationFrame(drag.scrollFrame);drag.box.classList.remove('is-dragging');if(drag.handle.hasPointerCapture?.(drag.pointerId))drag.handle.releasePointerCapture(drag.pointerId);}
-      $('cards-grid')?.querySelectorAll('.is-drop-before,.is-drop-after').forEach(card=>card.classList.remove('is-drop-before','is-drop-after'));
+      $('cards-grid')?.querySelectorAll('.is-drop-before,.is-drop-after,.is-module-drop').forEach(card=>card.classList.remove('is-drop-before','is-drop-after','is-module-drop'));
       document.body.classList.remove('cards-reordering');
     }
     keyboardReorder(e,c){
       if(e.key==='Escape'){this.clearReorder();return;}if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();if(this.busy||this.loading)return;
-      const cards=[...$('cards-grid').children],index=cards.findIndex(card=>card.dataset.cardId===c.id);if(index<0||cards.length<2)return;
+      const cards=[...$('cards-grid').querySelectorAll('.workspace-card')].filter(card=>(this.items.find(i=>i.id===card.dataset.cardId)?.group||'')===(c.group||'')),index=cards.findIndex(card=>card.dataset.cardId===c.id);if(index<0||cards.length<2)return;
       const top=cards[0].getBoundingClientRect().top,columns=cards.filter(card=>Math.abs(card.getBoundingClientRect().top-top)<5).length;
       const next=e.key==='Home'?0:e.key==='End'?cards.length-1:index+({ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns,ArrowDown:columns}[e.key]);
       if(next<0||next>=cards.length||next===index)return;this.move(c.id,cards[next].dataset.cardId,next>index);
@@ -141,18 +168,18 @@
     draft(){return JSON.stringify([this.kind,$('card-title').value,$('card-description').value,$('card-group').value,$('card-url').value,$('card-body').value,$('card-file').files[0]?.name||'']);}
     dirty(){return $('card-editor').open&&this.initialDraft!==this.draft();}
     closeEditor(){if(this.busy)return;if(this.dirty()&&!confirm('还有未保存的修改，确定关闭吗？'))return;$('card-editor').close();}
-    async edit(item){
+    async edit(item,moduleName=''){
       if(this.busy)return;const g=this.generation;this.editSerial=(this.editSerial||0)+1;const serial=this.editSerial;
       try{
         if(item)item=(await this.request('/api/cards/item?id='+item.id)).item;
         if(g!==this.generation||serial!==this.editSerial)return;if(item?.deletedAt)throw new Error('卡片已删除，请从回收站恢复。');
         this.editItem=item||{id:crypto.randomUUID(),revision:0};this.upload=null;this.pending=null;$('card-form').reset();
-        $('card-editor-title').textContent=item?'编辑卡片':'添加卡片';$('card-title').value=item?.title||'';$('card-description').value=item?.description||'';$('card-group').value=item?.group||(this.group==='all'?'':this.group);$('card-url').value=item?.url||'';$('card-body').value=item?.body||'';
+        $('card-editor-title').textContent=item?'编辑卡片':'添加卡片';$('card-title').value=item?.title||'';$('card-description').value=item?.description||'';$('card-group').value=item?item.group||'':moduleName;$('card-url').value=item?.url||'';$('card-body').value=item?.body||'';
         $('card-existing-file').textContent=item?.asset?'当前附件：'+item.asset.filename+'；不选新文件将保留原附件。':'';$('card-feedback').textContent='';$('card-progress').hidden=true;
         this.setBusy(false);this.setKind(item?.kind||'link');this.initialDraft=this.draft();$('card-editor').showModal();$('card-title').focus();
       }catch(e){if(g===this.generation){this.error(e,'cards-sync');$('cards-sync').classList.add('is-error');}}
     }
-    setBusy(value){this.busy=value;for(const el of $('card-form').querySelectorAll('input,textarea,button'))el.disabled=value;$('card-editor-close').disabled=value;$('card-save').textContent=value?'正在保存…':'保存到云端';$('cards-add').disabled=value;$('cards-empty-add').disabled=value;$('cards-refresh').disabled=value;$('card-delete-confirm').disabled=value;$('card-delete-cancel').disabled=value;}
+    setBusy(value){this.busy=value;for(const el of $('card-form').querySelectorAll('input,textarea,button'))el.disabled=value;$('card-editor-close').disabled=value;$('card-save').textContent=value?'正在保存…':'保存到云端';$('cards-add').disabled=value;$('cards-empty-add').disabled=value;$('cards-refresh').disabled=value;$('modules-add').disabled=value;$('card-delete-confirm').disabled=value;$('card-delete-cancel').disabled=value;}
     async uploadFile(file,g){
       if(!file.size||file.size>100*1048576)throw new Error('请选择非空且不超过 100 MB 的文件。');
       if(this.kind!=='file'&&fileKind(file.name)!==this.kind)throw new Error('请选择与卡片类型匹配的文件。');
@@ -211,11 +238,14 @@
       this.group=next;this.render();
     }
     async move(sourceId,targetId,after=false){
-      if(this.busy)return;const ordered=this.items.filter(i=>!i.deletedAt).sort((a,b)=>(a.position??Date.parse(a.createdAt))-(b.position??Date.parse(b.createdAt)));
-      const source=ordered.find(i=>i.id===sourceId);if(!source)return;
-      const without=ordered.filter(i=>i.id!==sourceId),targetIndex=without.findIndex(i=>i.id===targetId);if(targetIndex<0)return;const at=targetIndex+(after?1:0);
-      const before=without[at-1],target=without[at],left=before?(before.position??Date.parse(before.createdAt)):(target.position??Date.parse(target.createdAt))-1000,right=target?(target.position??Date.parse(target.createdAt)):left+1000;
-      await this.organize(source,{position:(left+right)/2});
+      const target=this.items.find(c=>c.id===targetId);if(target)return this.moveToModule(sourceId,target.group||'',targetId,after);
+    }
+    async moveToModule(sourceId,group,targetId=null,after=false){
+      if(this.busy)return;const source=this.items.find(i=>i.id===sourceId);if(!source)return;
+      const ordered=this.items.filter(i=>!i.deletedAt&&(i.group||'')===group).sort((a,b)=>(a.position??Date.parse(a.createdAt))-(b.position??Date.parse(b.createdAt)));
+      const without=ordered.filter(i=>i.id!==sourceId),targetIndex=without.findIndex(i=>i.id===targetId);const at=targetIndex<0?without.length:targetIndex+(after?1:0);
+      const before=without[at-1],target=without[at],left=before?(before.position??Date.parse(before.createdAt)):target?(target.position??Date.parse(target.createdAt))-1000:Date.now(),right=target?(target.position??Date.parse(target.createdAt)):left+1000;
+      await this.organize(source,{group,position:(left+right)/2});
       $('cards-grid')?.querySelector('[data-card-id="'+sourceId+'"] .card-move-handle')?.focus();
     }
     async preview(c){

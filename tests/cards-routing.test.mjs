@@ -50,4 +50,38 @@ test('public card routes persist favorites and ordering through the authenticate
   const stale = await call('/api/cards/organize', { id: id(1), baseRevision: 1, requestId: id(22), favorite: false });
   assert.equal(stale.status, 409); assert.equal(stale.data.error, 'revision_conflict');
   assert.equal((await call('/api/cards')).data.items.find(c => c.id === id(1)).favorite, true);
+  const initialModules=(await call('/api/cards')).data.modules;
+  assert.deepEqual(initialModules.names,['']);
+  const create={action:'create',name:'资料模块',baseRevision:initialModules.revision,requestId:id(30)};
+  let moduleResult=await call('/api/cards/modules',create);assert.equal(moduleResult.status,200);
+  assert.ok(moduleResult.data.modules.names.includes('资料模块'));
+  assert.equal((await call('/api/cards/modules',create)).data.modules.revision,1,'module retry is idempotent');
+  object=new AuthState(ctx,secrets);
+  assert.ok((await call('/api/cards')).data.modules.names.includes('资料模块'),'empty module survives restart');
+  const moved=await call('/api/cards/organize',{id:id(1),baseRevision:2,requestId:id(31),group:'资料模块',position:-1000});
+  assert.equal(moved.status,200);assert.equal(moved.data.item.favorite,true);
+  const renamed=await call('/api/cards/modules',{action:'rename',oldName:'资料模块',name:'项目资料',baseRevision:1,requestId:id(32)});
+  assert.equal(renamed.status,200);assert.equal(renamed.data.items.find(c=>c.id===id(1)).group,'项目资料');
+  assert.equal(renamed.data.items.find(c=>c.id===id(1)).favorite,true);
+  assert.equal((await call('/api/cards/modules',{action:'rename',oldName:'',name:'项目资料',baseRevision:2,requestId:id(33)})).status,409,'duplicate names cannot merge modules accidentally');
+  assert.equal((await call('/api/cards/modules',{action:'create',name:'旧版请求',baseRevision:0,requestId:id(34)})).status,409);
+  object=new AuthState(ctx,secrets);
+  const final=(await call('/api/cards')).data;
+  assert.ok(final.modules.names.includes('项目资料'));assert.ok(!final.modules.names.includes('资料模块'));
+  assert.equal(final.items.find(c=>c.id===id(1)).group,'项目资料');
+  assert.equal((await call('/api/cards/modules',create,{authenticated:false})).status,401);
+
+  storage.values.delete('workspace-modules'); // Simulate cards saved before module metadata existed.
+  assert.equal((await call('/api/cards/organize',{id:id(2),baseRevision:2,requestId:id(40),group:'项目资料'})).status,200);
+  object=new AuthState(ctx,secrets);
+  assert.ok((await call('/api/cards')).data.modules.names.includes(''),'moving the last legacy card preserves its empty source module');
+  assert.equal((await call('/api/cards/organize',{id:id(2),baseRevision:3,requestId:id(41),group:''})).status,200);
+  assert.equal((await call('/api/cards/save',{id:id(3),baseRevision:0,requestId:id(42),kind:'note',title:'文案',body:'保留正文'})).status,200);
+  const defaultRename=await call('/api/cards/modules',{action:'rename',oldName:'',name:'常用入口',baseRevision:0,requestId:id(43)});
+  assert.equal(defaultRename.status,200);
+  assert.equal(defaultRename.data.items.find(c=>c.id===id(2)).group,'常用入口');
+  assert.equal(defaultRename.data.items.find(c=>c.id===id(3)).group,'常用入口');
+  assert.equal((await call('/api/cards/item?id='+id(3))).data.item.body,'保留正文');
+  assert.ok(!defaultRename.data.modules.names.includes(''));
+  assert.equal((await call('/api/cards/modules',{action:'create',name:'  ',baseRevision:1,requestId:id(44)})).status,400);
 });

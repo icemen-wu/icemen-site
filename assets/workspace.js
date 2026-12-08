@@ -11,7 +11,7 @@
   try { const saved = JSON.parse(read(FAVORITES_KEY) || '[]'); if (Array.isArray(saved)) favorites = new Set(saved.filter(x => typeof x === 'string')); } catch (_) {}
   if (read('icemen.navigation.favorite.price') === 'true' && read(FAVORITES_KEY) === null) favorites.add('price');
   const cards = new window.IcemenCards({request:requestApi, assetRequest:requestCardAsset, announce,
-    expire:()=>lock('登录已过期，请重新进入后查看卡片。'), active:()=>unlocked && (activeView === 'systems'||activeView === 'favorites')});
+    expire:()=>lock('登录已过期，请重新进入后查看卡片。'), active:()=>unlocked && (activeView === 'home'||activeView === 'favorites')});
   async function requestCardAsset(path) {
     const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),180000);
     try {
@@ -85,7 +85,7 @@
     });
   }
   function buildModules() {
-    $('module-nav').replaceChildren(); modules.forEach(item => {
+    $('module-nav').replaceChildren(); const allTools=make('button','module-item'); allTools.type='button'; allTools.title='查看全部工具'; allTools.append(icon('folder'),make('span','nav-label','查看全部工具')); allTools.onclick=()=>route('all'); $('module-nav').append(allTools); modules.forEach(item => {
       const link = make('a', 'module-item'); link.href = item.path; link.title = item.name; link.append(icon('file'), make('span', 'nav-label', item.name)); $('module-nav').append(link);
     });
   }
@@ -117,7 +117,7 @@
     row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) selectFile(item.id); }); return row;
   }
   function renderFiles() {
-    if (activeView === 'systems') { $('details-panel').hidden = true; $('clear-search').hidden = !$('workspace-search').value; cards.search($('workspace-search').value); return; }
+    if (activeView === 'home') { $('details-panel').hidden = true; $('clear-search').hidden = !$('workspace-search').value; cards.search($('workspace-search').value); return; }
     if (activeView === 'favorites') cards.search($('workspace-search').value);
     const query = $('workspace-search').value.trim().toLocaleLowerCase();
     const visible = modules.filter(item => (activeView !== 'favorites' || favorites.has(item.id)) && [item.name,item.description,item.category,item.path,...item.tags].join(' ').toLocaleLowerCase().includes(query));
@@ -130,15 +130,19 @@
   }
   function route(view) {
     if (!unlocked) return; const previousView=activeView; activeView = view;
-    const labels = {systems:['系统/跳转','常用网址、文件与文案，保存到云端，随时继续使用。','我的卡片'],home:['主页','你的常用工具与资料，从这里开始。','快捷访问'], all:['工具与资料','集中访问工作中需要的工具与文件。','全部文件'], favorites:['收藏','把常用工具放在手边。','我的收藏'], settings:['设置','管理工作台的访问口令。','设置']};
-    const [title,description,listTitle] = labels[view]; $('page-title').textContent = title; $('page-description').textContent = description; $('breadcrumb-current').textContent = title; $('list-title-label').textContent = listTitle;
-    $('files-view').hidden = view === 'settings' || view === 'systems'; $('cards-view').hidden = view !== 'systems' && view !== 'favorites'; $('settings-view').hidden = view !== 'settings'; $('workspace-search').disabled = view === 'settings'; $('workspace-search').placeholder = view === 'settings' ? '返回工具与资料后搜索' : view === 'systems' ? '搜索卡片名称、说明与网址' : '搜索工具与资料'; $('workspace-search').setAttribute('aria-label',view === 'systems' ? '搜索卡片' : '搜索工具与资料'); if (view !== 'settings') { clearPasswordForm(); $('github-connect-form').reset(); }
-    const searchBox=$('workspace-search').closest('.search-box');(view==='systems' ? $('cards-search-slot') : $('workspace-search-home')).append(searchBox);
-    if(view==='favorites'){cards.filter='favorite';cards.group='all';}else if(view==='systems'&&previousView!==view){cards.filter='all';}cards.render();
-    ['home','systems','all','favorites','settings'].forEach(name => { $('nav-' + name).classList.toggle('is-active', name === view); if (name === view) $('nav-' + name).setAttribute('aria-current','page'); else $('nav-' + name).removeAttribute('aria-current'); });
-    document.title = title + ' · ICEMEN 工作台'; renderFiles(); if (view === 'systems'||view==='favorites') cards.load();
+    const labels = {home:['主页','','我的卡片'], all:['工具与资料','集中访问工作中需要的工具与文件。','全部文件'], favorites:['收藏','把常用工具放在手边。','我的收藏'], settings:['设置','管理工作台的访问口令。','设置']};
+    const [title,description,listTitle] = labels[view]; $('page-title').closest('.page-heading').hidden = view === 'home'; $('workspace-search-home').hidden = view === 'home'; $('page-title').textContent = title; $('page-description').textContent = description; $('breadcrumb-current').textContent = title; $('list-title-label').textContent = listTitle;
+    $('files-view').hidden = view === 'settings' || view === 'home'; $('cards-view').hidden = view !== 'home' && view !== 'favorites'; $('settings-view').hidden = view !== 'settings'; $('workspace-search').disabled = view === 'settings'; $('workspace-search').placeholder = view === 'settings' ? '返回工具与资料后搜索' : view === 'home' ? '搜索卡片名称、说明与网址' : '搜索工具与资料'; $('workspace-search').setAttribute('aria-label',view === 'home' ? '搜索卡片' : '搜索工具与资料'); if (view !== 'settings') { clearPasswordForm(); $('github-connect-form').reset(); }
+    const searchBox=$('workspace-search').closest('.search-box');(view==='home' ? $('cards-search-slot') : $('workspace-search-home')).append(searchBox);
+    if(view==='favorites'){cards.filter='favorite';cards.group='all';}else if(view==='home'&&previousView!==view){cards.filter='all';}cards.render();
+    ['home','all','favorites','settings'].forEach(name => { $('nav-' + name).classList.toggle('is-active', name === view); if (name === view) $('nav-' + name).setAttribute('aria-current','page'); else $('nav-' + name).removeAttribute('aria-current'); });
+    document.title = title + ' · ICEMEN 工作台'; renderFiles(); if (view === 'home'||view==='favorites') cards.load();
   }
-  ['home','systems','all','favorites','settings'].forEach(view => $('nav-' + view).addEventListener('click', () => { $('workspace-search').value = ''; $('details-panel').classList.remove('is-open'); route(view); }));
+  ['home','favorites','settings'].forEach(view => $('nav-' + view).addEventListener('click', () => { $('workspace-search').value = ''; $('details-panel').classList.remove('is-open'); route(view); }));
+  let toolsExpanded = read('icemen.tools.expanded') === 'true';
+  function applyToolsExpanded(){ $('module-nav').hidden=!toolsExpanded; $('nav-all').setAttribute('aria-expanded',String(toolsExpanded)); }
+  $('nav-all').addEventListener('click',()=>{toolsExpanded=!toolsExpanded;try{localStorage.setItem('icemen.tools.expanded',String(toolsExpanded));}catch(_){}applyToolsExpanded();});
+  applyToolsExpanded();
   $('workspace-search').addEventListener('input', renderFiles); $('clear-search').addEventListener('click', () => { $('workspace-search').value = ''; renderFiles(); $('workspace-search').focus(); });
   document.addEventListener('keydown', event => { if (unlocked && activeView !== 'settings' && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); $('workspace-search').focus(); } if (event.key === 'Escape') $('details-panel').classList.remove('is-open'); });
   ['list','grid'].forEach(value => $('view-' + value).addEventListener('click', () => { layout = value; try { localStorage.setItem(LAYOUT_KEY,layout); } catch (_) {} renderFiles(); }));
@@ -409,10 +413,14 @@
     const savedColumns = read('icemen.cards.columns.v1');
     cardColumnsControl.value = /^[1-6]$/.test(savedColumns || '') ? savedColumns : 'auto';
     function applyCardColumns() {
-      const choice = cardColumnsControl.value;
-      if (choice === 'auto') { cardGrid.style.removeProperty('grid-template-columns'); return; }
-      const available = Math.max(1, Math.floor((cardGrid.clientWidth + 14) / 219));
-      cardGrid.style.gridTemplateColumns = 'repeat(' + Math.min(Number(choice), available) + ', minmax(0, 1fr))';
+      for(const grid of cardGrid.querySelectorAll('.module-cards')){
+        const choice = cardColumnsControl.value;
+        if (choice === 'auto') { grid.style.removeProperty('grid-template-columns'); continue; }
+        const available = Math.max(1, Math.floor((grid.clientWidth + 14) / 219));
+        const columns = Math.min(Number(choice), available);
+        const value='repeat(' + columns + ', minmax(0, 1fr))';
+        if(grid.style.gridTemplateColumns!==value)grid.style.gridTemplateColumns=value;
+      }
     }
     cardColumnsControl.addEventListener('change', () => {
       try { localStorage.setItem('icemen.cards.columns.v1', cardColumnsControl.value); } catch (_) {}
@@ -420,6 +428,7 @@
     });
     if (typeof ResizeObserver === 'function') new ResizeObserver(applyCardColumns).observe(cardGrid);
     else window.addEventListener('resize', applyCardColumns);
+    new MutationObserver(applyCardColumns).observe(cardGrid,{childList:true,subtree:true});
     applyCardColumns();
   }
   async function initialize() {
