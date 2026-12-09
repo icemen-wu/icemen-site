@@ -32,7 +32,7 @@
     }
     reset(){this.cache?.clear();clearTimeout(this.dateTimer);this.epoch++;this.detailEpoch++;this.snapshot=null;this.job=null;this.loading=false;this.syncing=false;this.downloading=false;this.range=null;this.latestRange=null;$('analytics-latest').hidden=true;$('analytics-content').hidden=true;$('analytics-empty').hidden=false;$('analytics-empty').textContent='选择日期区间，查看已同步的经营数据。';for(const id of ['analytics-table','analytics-kpis','analytics-chart','analytics-platforms','analytics-refunds','analytics-insights','analytics-ratios','analytics-costs','analytics-operating-metrics'])$(id).replaceChildren();$('analytics-status').textContent='';$('analytics-sync').disabled=false;}
     params(){return new URLSearchParams({from:this.range.from,to:this.range.to}).toString();}
-    renderClock(){$('analytics-clock').textContent=time.format(Date.now(),this.zone)+' · '+time.zones[this.zone];$('analytics-timezone').textContent=this.zone==='Asia/Shanghai'?'切换德国时间':'切换中国时间';$('analytics-timezone').setAttribute('aria-pressed',String(this.zone==='Europe/Berlin'));}
+    renderClock(){$('analytics-clock').textContent=time.format(Date.now(),this.zone)+' · '+time.zones[this.zone];$('analytics-timezone').textContent=this.zone==='Asia/Shanghai'?'切换德国时间（仅时钟）':'切换中国时间（仅时钟）';$('analytics-timezone').setAttribute('aria-pressed',String(this.zone==='Europe/Berlin'));}
     async load(reset=false,autoSync=false){
       if(this.loading&&!reset)return;
       const initial=!this.range;

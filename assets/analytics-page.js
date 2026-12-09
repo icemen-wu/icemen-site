@@ -1,10 +1,10 @@
 (() => {
   'use strict';
   const $=id=>document.getElementById(id),key='icemen.analytics.page.access.v1';
-  let token='',apiBase='',panel,toastTimer;
+  let token='',apiBase='',panel,orders,toastTimer,activeReport='orders';
   const read=()=>{try{return localStorage.getItem(key)||'';}catch(_){return '';}};
   function announce(message){clearTimeout(toastTimer);$('panel-toast').textContent=message;$('panel-toast').hidden=false;toastTimer=setTimeout(()=>$('panel-toast').hidden=true,4000);}
-  function unavailable(message){panel?.reset();$('analytics-view').hidden=true;$('panel-access-message').hidden=false;$('panel-access-message').textContent=message;$('panel-copy-link').disabled=true;}
+  function unavailable(message){panel?.reset();orders?.reset();$('analytics-view').hidden=true;$('panel-access-message').hidden=false;$('panel-access-message').textContent=message;$('panel-copy-link').disabled=true;}
   function remember(){try{localStorage.setItem(key,token);}catch(_){}history.replaceState(null,'','#access='+token);$('panel-copy-link').disabled=false;}
   async function request(path,body,asBlob=false){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),asBlob?180000:30000);
@@ -32,8 +32,11 @@
         }
       }
       if(!/^analytics_[a-f0-9]{64}$/.test(token)){unavailable('请使用完整的专属链接，或从「工具与资料」中的数据面板卡片打开。');return;}
-      panel=new window.IcemenAnalytics({request:(path,body)=>request(path,body),download:path=>request(path,undefined,true),announce,expire:()=>unavailable('此专属链接已失效，请使用新的专属链接。'),active:()=>!document.hidden});
-      $('panel-access-message').hidden=true;$('analytics-view').hidden=false;await panel.load();
+      const sharedOptions={request:(path,body)=>request(path,body),download:path=>request(path,undefined,true),announce,expire:()=>unavailable('此专属链接已失效，请使用新的专属链接。')};
+      panel=new window.IcemenAnalytics({...sharedOptions,active:()=>!document.hidden&&activeReport==='finance'});
+      orders=new window.IcemenOrders({...sharedOptions,active:()=>!document.hidden&&activeReport==='orders'});
+      for(const report of ['orders','finance'])$('tab-'+report).onclick=()=>{activeReport=report;$('orders-view').hidden=report!=='orders';$('finance-view').hidden=report!=='finance';for(const name of ['orders','finance'])$('tab-'+name).setAttribute('aria-pressed',String(report===name));if(report==='orders')orders.load();else if(!panel.range)panel.load();};
+      $('panel-access-message').hidden=true;$('analytics-view').hidden=false;await orders.load();
     }catch(error){unavailable(error.message||'数据面板暂时无法打开，请刷新重试。');}
   }
   window.addEventListener('hashchange',()=>location.reload());

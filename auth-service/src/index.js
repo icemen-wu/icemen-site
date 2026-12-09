@@ -107,6 +107,11 @@ function route(request) {
     '/api/analytics/bridge/heartbeat': 'POST',
     '/api/analytics/bridge/result': 'POST',
     '/api/analytics/bridge/day': 'POST',
+    '/api/analytics/orders': 'GET',
+    '/api/analytics/orders/sync': 'POST',
+    '/api/analytics/orders/export': 'GET',
+    '/api/analytics/bridge/orders-day': 'POST',
+    '/api/analytics/bridge/orders-result': 'POST',
   };
   const method = methods[pathname];
   if (!method) throw new ApiError(404, 'not_found', '接口不存在。');
@@ -331,7 +336,7 @@ export class AuthState {
     const pathname = route(request);
     if (pathname === '/api/workspace/profile' || pathname === '/api/analytics' || pathname.startsWith('/api/analytics/')) {
       if (!pathname.startsWith('/api/analytics/bridge/')) {
-        const pageRoute=['/api/analytics','/api/analytics/data','/api/analytics/export','/api/analytics/sync'].includes(pathname);
+        const pageRoute=['/api/analytics','/api/analytics/data','/api/analytics/export','/api/analytics/sync','/api/analytics/orders','/api/analytics/orders/sync','/api/analytics/orders/export'].includes(pathname);
         if(!pageRoute||!await hasAnalyticsAccess(request,this.ctx.storage))await this.session(request);
       }
       return handleWorkspaceData(request,this.ctx,{

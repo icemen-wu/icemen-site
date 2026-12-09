@@ -1,5 +1,6 @@
 // Business snapshots stay in the authenticated Durable Object, never in Pages.
 import {datesIn,mergeRows} from './analytics-cache.js';
+import {handleOrders,pollOrders,orderHeartbeat,ordersBridge} from './orders-data.js';
 const PREFIX='erp-analytics:', PROFILE='workspace-profile-v1', CHUNK=60000;
 const DATASETS=['daily','platforms','products','refunds'];
 const ACCESS_KEY=PREFIX+'page-access-v1';
@@ -121,6 +122,7 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
     if(!env.ERP_BRIDGE_KEY||diff)fail(401,'bridge_unauthorized','同步连接器未授权。');
     const body=await readJson(request);await storage.put(PREFIX+'connector',{lastSeen:Date.now()});
     if(path.endsWith('/poll')){
+      const orderJob=await pollOrders(storage,body.refreshDefault===true);if(orderJob)return json({job:orderJob});
       if(body.refreshDefault===true){const range=rangeOf(defaultRange(),fail),snapshot=await storage.get(PREFIX+'snapshot:'+range.key),old=await storage.get(PREFIX+'job:'+range.key);if((!snapshot||Date.now()-Date.parse(snapshot.updatedAt)>30*60000)&&(!old||old.status==='complete'||Date.now()-old.createdAt>30*60000))await queueJob(storage,range);}
       const jobs=[...(await storage.list({prefix:PREFIX+'job:'})).values()].sort((a,b)=>a.createdAt-b.createdAt);
       for(const job of jobs){
@@ -132,8 +134,10 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
       return json({job:null});
     }
     if(path.endsWith('/heartbeat')){
+      if(body.kind==='orders')return json(await orderHeartbeat(storage,body));
       const range=rangeOf(body.range,fail),job=await storage.get(PREFIX+'job:'+range.key);if(job?.id===body.id&&job.status==='running'&&job.attempts===body.lease){job.leaseUntil=Date.now()+20*60000;await storage.put(PREFIX+'job:'+range.key,job);}return json({ok:true});
     }
+    if(path.endsWith('/orders-day')||path.endsWith('/orders-result'))return ordersBridge(request,storage,body,{fail,json});
     const range=rangeOf(body.range,fail),job=await storage.get(PREFIX+'job:'+range.key);
     if(!job||job.id!==body.id||job.attempts!==body.lease)fail(409,'stale_job','同步任务已被替换。');
     if(path.endsWith('/day')){
@@ -164,6 +168,7 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
     for(const [key,j]of await storage.list({prefix:PREFIX+'job:'}))if(!['queued','running'].includes(j.status)&&Date.now()-j.createdAt>7*86400000)await storage.delete(key);
     return json({ok:true});
   }
+  if(path==='/api/analytics/orders'||path.startsWith('/api/analytics/orders/'))return handleOrders(request,storage,{fail,json,readJson});
   const range=rangeOf(request.method==='POST'?await readJson(request):Object.fromEntries(url.searchParams),fail);
   if(path==='/api/analytics/sync'){
     if(!env.ERP_BRIDGE_KEY)fail(503,'connector_unconfigured','同步连接器尚未配置。');

@@ -296,7 +296,7 @@ class Cloud:
         self.opener = urllib.request.build_opener(CloudHTTPSHandler())
 
     def post(self, action, body):
-        if action not in ('poll', 'heartbeat', 'result', 'day'):
+        if action not in ('poll', 'heartbeat', 'result', 'day', 'orders-day', 'orders-result'):
             raise SyncError('未登记的同步请求')
         request = urllib.request.Request(self.base + '/api/analytics/bridge/' + action,
                                         data=json.dumps(body, ensure_ascii=False).encode(),
@@ -405,6 +405,171 @@ def process_job(cloud, mcp_config, job, cache_dir=None):
         thread.join(timeout=2)
 
 
+ORDER_MODULE = '订单/订单中心/客户订单'
+CATALOG_MODULE = '产品/产品管理/公司SKU管理'
+ORDER_BASES = ('pay_time', 'create_time', 'ship_time')
+ORDER_FIELDS = ['so_id', 'pay_time', 'create_time', 'ship_time', 'total_price', 'currency',
+                'exchange_rate_rmb', 'order_source_id', 'account', 'country_code',
+                'sales_user_name', 'sales_group_name', 'is_pay', 'order_status', 'order_state', 'product_list']
+CATALOG_FIELDS = ['sku', 'pc_name', 'sm_name', 'sb_name', 'developer_name', 'grade', 'country_code']
+
+
+def order_number(value):
+    try:
+        result = float(str(value).replace(',', ''))
+        return result if math.isfinite(result) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def collect_orders(mcp, day, basis):
+    start = dt.datetime.fromisoformat(day+' 00:00:00')
+    end = dt.datetime.fromisoformat(day+' 23:59:59')
+    def query(left, right, fields):
+        filters = {'time_type': basis, 'time_value': [left.isoformat(' '), right.isoformat(' ')],
+                   'order_status_in': [], 'is_pay': ''}
+        meta, rows = parse_result(mcp.call('query_module', {'module': ORDER_MODULE,
+            'filters': filters, 'fields': fields, 'page': 1, 'page_size': 50 if len(fields)>2 else 200, 'apply_defaults': True}))
+        context = meta.get('query_context', {}).get('filters', {})
+        if any(context.get(key) != value for key, value in filters.items()) or meta.get('missing_fields'):
+            raise SyncError('订单筛选未生效或缺少字段')
+        total = meta.get('total')
+        if not str(total).isdigit() or int(total)>20000:
+            raise SyncError('订单总量无效或超限')
+        meta['total'] = int(total)
+        if meta.get('completeness', {}).get('status') not in ('complete', 'partial'):
+            raise SyncError('订单完整性未知')
+        return meta, rows
+    def window(left, right):
+        meta, rows = query(left, right, ['so_id', basis])
+        if meta['total']>50:
+            seconds = int((right-left).total_seconds())
+            if seconds<1:
+                raise SyncError('同一秒订单超过完整读取上限')
+            middle = left+dt.timedelta(seconds=seconds//2)
+            return window(left, middle)+window(middle+dt.timedelta(seconds=1), right)
+        meta, rows = query(left, right, ORDER_FIELDS)
+        complete = meta['completeness']
+        if complete.get('status')!='complete' or not complete.get('safe_for_aggregate') or len(rows)!=meta['total'] or meta.get('summary_row_indexes'):
+            raise SyncError('订单窗口未取全')
+        for row in rows:
+            if any(field not in row for field in ORDER_FIELDS):
+                raise SyncError('订单明细缺字段')
+            try:
+                instant = dt.datetime.fromisoformat(row[basis])
+            except (ValueError, TypeError):
+                raise SyncError('订单时间无效') from None
+            if not left<=instant<=right:
+                raise SyncError('订单时间超出查询窗口')
+        return rows
+    before, _ = query(start, end, ['so_id', basis])
+    rows = window(start, end)
+    after, _ = query(start, end, ['so_id', basis])
+    if before['total']!=after['total'] or len(rows)!=before['total'] or len({str(r['so_id']) for r in rows})!=len(rows):
+        raise SyncError('订单数量变化或存在重复，请重试')
+    # Strip all addresses, buyer fields, order notes and external identifiers before persistence.
+    result = []
+    for row in rows:
+        rate = 1 if row['currency'] in ('RMB', 'CNY') else order_number(row['exchange_rate_rmb'])
+        if rate is not None and rate<=0:
+            rate = None
+        amount = order_number(row['total_price'])
+        out = {'id': str(row['so_id']), **{key: str(row[key] or '') for key in ORDER_BASES},
+               'amount': amount*rate if amount is not None and rate is not None else None,
+               'originalAmount': amount, 'currency': str(row['currency']), 'store': str(row['account'] or ''),
+               'platform': '来源 #'+str(row['order_source_id']), 'country': str(row['country_code'] or ''),
+               'seller': str(row['sales_user_name'] or ''), 'department': str(row['sales_group_name'] or ''),
+               'paid': str(row['is_pay']), 'order_status': str(row['order_status']),
+               'shipping_status': str(row['order_state']), 'items': []}
+        if not isinstance(row['product_list'], list):
+            raise SyncError('订单商品明细不可用')
+        for item in row['product_list']:
+            quantity, price = order_number(item.get('qty')), order_number(item.get('product_price'))
+            out['items'].append({'sku': str(item.get('sku') or ''),
+                'channel_sku': str(item.get('seller_sku') or item.get('client_sku') or ''),
+                'name': str(item.get('product_name_cn') or '')[:180], 'model': str(item.get('sm_name') or ''),
+                'quantity': quantity, 'amount': price*quantity*rate if price is not None and quantity is not None and rate is not None else None})
+        result.append(out)
+    return result
+
+
+def enrich_orders(mcp, orders, cache, now):
+    skus = sorted({item['sku'] for order in orders for item in order['items'] if item['sku']})
+    missing = [sku for sku in skus if sku not in cache or now-cache[sku].get('at', 0)>86400]
+    for offset in range(0, len(missing), 100):
+        batch = missing[offset:offset+100]
+        meta, rows = parse_result(mcp.call('query_module', {'module': CATALOG_MODULE,
+            'filters': {'sku': ','.join(batch), 'sku_match': 'exact'}, 'fields': CATALOG_FIELDS,
+            'page': 1, 'page_size': 200, 'apply_defaults': True}))
+        c = meta.get('completeness', {})
+        if c.get('status')!='complete' or not c.get('safe_for_aggregate') or meta.get('missing_fields') or int(meta['total'])!=len(rows) or len({r['sku'] for r in rows})!=len(rows) or any(r['sku'] not in batch for r in rows):
+            raise SyncError('SKU 属性未完整返回')
+        for row in rows:
+            cache[row['sku']] = {'at': now, 'category': row['pc_name'], 'brand': row['sb_name'],
+                'model': row['sm_name'], 'developer': row['developer_name'], 'grade': row['grade'], 'market': row['country_code']}
+    for order in orders:
+        for item in order['items']:
+            meta = cache.get(item['sku'], {})
+            for field in ('category', 'brand', 'model', 'developer', 'grade', 'market'):
+                item[field] = str(meta.get(field) or item.get(field) or '')
+    return orders
+
+
+def process_orders_job(cloud, mcp_config, job, private):
+    stop = threading.Event()
+    def heartbeat():
+        while not stop.wait(30):
+            try:
+                cloud.post('heartbeat', job)
+            except SyncError:
+                pass
+    thread = threading.Thread(target=heartbeat, daemon=True)
+    thread.start()
+    try:
+        mcp, folder = MCP(mcp_config), private/'order-cache'
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            catalog = json.loads((folder/'catalog.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            catalog = {}
+        start, end = dt.date.fromisoformat(job['range']['from']), dt.date.fromisoformat(job['range']['to'])
+        dates = [(end-dt.timedelta(days=n)).isoformat() for n in range((end-start).days+1)]
+        for day in dates:
+            for basis in ORDER_BASES:
+                path, now = folder/(day+'-'+basis+'.json'), time.time()
+                recent = day >= (dt.datetime.now(dt.timezone(dt.timedelta(hours=8))).date()-dt.timedelta(days=1)).isoformat()
+                ttl = 300 if recent else 24*3600
+                cached = None
+                try:
+                    candidate = json.loads(path.read_text(encoding='utf-8'))
+                    if candidate.get('schema')==1 and 0<=now-candidate['at']<ttl:
+                        cached = candidate
+                except (OSError, ValueError, KeyError, TypeError):
+                    pass
+                if cached is None:
+                    rows = enrich_orders(mcp, collect_orders(mcp, day, basis), catalog, now)
+                    cached = {'schema': 1, 'at': now, 'orders': {'status': 'complete', 'rows': rows,
+                        'receipt': {'complete': True, 'total': len(rows)}}}
+                    tmp = path.with_suffix('.tmp')
+                    tmp.write_text(json.dumps(cached, ensure_ascii=False), encoding='utf-8')
+                    tmp.replace(path)
+                    (folder/'catalog.json').write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
+                cloud.post('orders-day', {**job, 'day': day, 'basis': basis, 'orders': cached['orders'],
+                    'fetchedAt': dt.datetime.fromtimestamp(cached['at'], dt.timezone.utc).isoformat()})
+            logging.info('Order day synchronized: %s; progress: %s / %s', day, dates.index(day)+1, len(dates))
+        cloud.post('orders-result', job)
+        logging.info('Order detail synchronization completed: %s to %s', job['range']['from'], job['range']['to'])
+    except (SyncError, ValueError, KeyError, TypeError):
+        logging.warning('Order synchronization incomplete; retaining valid cached days')
+        try:
+            cloud.post('orders-result', {**job, 'error': True})
+        except SyncError:
+            pass
+    finally:
+        stop.set()
+        thread.join(timeout=2)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--config', default=str(Path.home() / '.icemen-erp-bridge' / 'config.json'))
@@ -442,7 +607,10 @@ def main():
                     logging.info('Cloud connector online')
                     connected = True
                 if result.get('job'):
-                    process_job(cloud, config['codex_config'], result['job'], private/'day-cache')
+                    if result['job'].get('kind')=='orders':
+                        process_orders_job(cloud, config['codex_config'], result['job'], private)
+                    else:
+                        process_job(cloud, config['codex_config'], result['job'], private/'day-cache')
             except (SyncError, KeyError, ValueError):
                 connected = False
                 logging.warning('Connection unavailable; will retry automatically')

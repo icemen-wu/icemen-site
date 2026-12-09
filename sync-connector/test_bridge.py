@@ -12,6 +12,36 @@ def packet(meta, rows):
 
 
 class BridgeTests(unittest.TestCase):
+    def test_order_windows_reconcile_and_remove_customer_information(self):
+        class Fake:
+            def call(self, name, args):
+                left,right=map(dt.datetime.fromisoformat,args['filters']['time_value'])
+                rows=[]
+                for index in range(130):
+                    when=dt.datetime(2026,12,1)+dt.timedelta(minutes=index*10)
+                    if not left<=when<=right:continue
+                    raw={field:'' for field in bridge.ORDER_FIELDS}
+                    raw.update(so_id=str(index),pay_time=str(when),create_time=str(when),ship_time=str(when),total_price='10',currency='EUR',exchange_rate_rmb='7',order_source_id='90',account='OTTO',country_code='DE',is_pay='1',order_status='0',order_state='2',email='never-persist',product_list=[{'sku':'A','seller_sku':'CHANNEL-A','qty':'2','product_price':'3','buyer':'never-persist'}])
+                    rows.append({key:raw[key] for key in args['fields']})
+                total=len(rows);limit=args['page_size']
+                return packet({'total':str(total),'summary_row_indexes':[],'query_context':{'filters':args['filters']},'completeness':{'status':'complete' if total<=limit else 'partial','safe_for_aggregate':total<=limit}},rows[:limit])
+        rows=bridge.collect_orders(Fake(),'2026-12-01','pay_time')
+        self.assertEqual(len(rows),130)
+        self.assertEqual(rows[0]['amount'],70)
+        self.assertEqual(rows[0]['items'][0]['amount'],42)
+        self.assertEqual(rows[0]['items'][0]['channel_sku'],'CHANNEL-A')
+        self.assertNotIn('never-persist',json.dumps(rows))
+
+    def test_catalog_requires_complete_exact_skus(self):
+        class Fake:
+            def call(self,name,args):
+                row=dict(sku='A',pc_name='品类',sm_name='型号',sb_name='品牌',developer_name='开发',grade='B',country_code='DE')
+                return packet({'total':1,'completeness':{'status':'complete','safe_for_aggregate':True}},[row])
+        rows=[{'items':[{'sku':'A','channel_sku':'CHANNEL-A'}]}]
+        bridge.enrich_orders(Fake(),rows,{},100)
+        self.assertEqual(rows[0]['items'][0]['brand'],'品牌')
+        self.assertEqual(rows[0]['items'][0]['market'],'DE')
+
     def test_day_cache_avoids_requerying_complete_historical_days(self):
         dataset={'status':'complete','rows':[],'receipt':{'complete':True,'total':0}}
         with tempfile.TemporaryDirectory() as directory, patch.object(bridge,'collect',return_value=dataset) as collect:
