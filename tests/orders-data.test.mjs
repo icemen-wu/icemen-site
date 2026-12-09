@@ -12,8 +12,8 @@ assert.equal((await api('/api/analytics/bridge/orders-day',{},page)).status,401)
 assert.equal((await api('/api/analytics/orders?from=2026-12-08&to=2026-12-08&zone=UTC',undefined,page)).status,400);
 const query='?from=2026-12-08&to=2026-12-08&zone=Europe%2FBerlin&basis=pay_time&dimension=store%2Bchannel_sku';
 assert.equal((await ok('/api/analytics/orders'+query,undefined,page)).ready,false);
-await ok('/api/analytics/orders/sync',{from:'2026-12-08',to:'2026-12-08',zone:'Europe/Berlin'},page);
-const job=(await ok('/api/analytics/bridge/poll',{},key)).job;assert.equal(job.kind,'orders');assert.deepEqual(job.range,{from:'2026-12-08',to:'2026-12-09'});
+await ok('/api/analytics/orders/sync',{from:'2026-12-08',to:'2026-12-08',zone:'Europe/Berlin',force:true},page);
+const job=(await ok('/api/analytics/bridge/poll',{},key)).job;assert.equal(job.kind,'orders');assert.equal(job.force,true);assert.deepEqual(job.range,{from:'2026-12-08',to:'2026-12-09'});
 const make=(day,basis,n)=>({id:day,pay_time:day+' 07:30:00',create_time:day+' 07:30:00',ship_time:day+' 07:30:00',store:'甲',platform:'来源 #90',country:'DE',seller:'甲',department:'组',paid:'1',order_status:'0',shipping_status:'2',amount:n,originalAmount:n,currency:'RMB',items:[{sku:'sku',channel_sku:'channel',name:'测试商品',model:'M',brand:'B',category:'C',quantity:1,amount:n}]});
 for(const day of ['2026-12-08','2026-12-09'])for(const basis of ['pay_time','create_time','ship_time']){const rows=[make(day,basis,100)];await ok('/api/analytics/bridge/orders-day',{...job,day,basis,orders:{status:'complete',rows,receipt:{complete:true,total:1}}},key);}
 await ok('/api/analytics/bridge/orders-result',job,key);

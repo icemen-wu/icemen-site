@@ -542,7 +542,7 @@ def process_orders_job(cloud, mcp_config, job, private):
                 cached = None
                 try:
                     candidate = json.loads(path.read_text(encoding='utf-8'))
-                    if candidate.get('schema')==1 and 0<=now-candidate['at']<ttl:
+                    if not job.get('force') and candidate.get('schema')==1 and 0<=now-candidate['at']<ttl:
                         cached = candidate
                 except (OSError, ValueError, KeyError, TypeError):
                     pass

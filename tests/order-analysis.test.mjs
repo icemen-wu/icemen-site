@@ -12,6 +12,8 @@ const query={range:{from:'2026-12-08',to:'2026-12-08'},zone:'Europe/Berlin',basi
 let result=analyzeOrders(rows,query);assert.equal(result.totals.orderCount,2);assert.equal(result.totals.quantity,4);assert.equal(result.totals.amount,null);assert.equal(result.groups.length,2);assert.equal(result.groups.find(g=>g.values.channel_sku==='CH-A').orderCount,2);
 result=analyzeOrders(rows,{...query,filters:{channel_sku:['CH-B']}});assert.equal(result.totals.orderCount,1);assert.equal(result.totals.amount,100);assert.equal(result.totals.itemAmount,60);assert.equal(result.groups[0].amount,60);assert.equal(result.trend[0].orderCount,1);
 result=analyzeOrders(rows,{...query,zone:'Asia/Shanghai'});assert.equal(result.totals.orderCount,2);assert.equal(result.totals.amount,200);
+assert.equal(result.detail.reduce((sum,row)=>sum+(row.orderAmount||0),0),200,'An exported multi-item order must contribute its whole-order amount only once.');
+assert.equal(analyzeOrders(rows,query).detail[0].localTime,'2026-12-08 00:00:00');
 result=analyzeOrders(rows,{...query,dimension:'market+brand+model',filters:{store:['店铺甲'],brand:['品牌甲'],model:['M1'],country:['DE']}});assert.equal(result.groups.length,1);assert.equal(result.groups[0].orderCount,2);
 assert.equal(analyzeOrders(rows,{...query,filters:{store:['不存在']}}).totals.orderCount,0);
 const safe=normalizeOrders({status:'complete',receipt:{complete:true,total:1},rows:[{...rows[1],email:'never-persist',items:[{...rows[1].items[0],buyer:'never-persist'}]}]},'2026-12-08','pay_time',(s,c,m)=>{throw new Error(m);});

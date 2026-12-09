@@ -12,6 +12,18 @@ def packet(meta, rows):
 
 
 class BridgeTests(unittest.TestCase):
+    def test_manual_order_refresh_bypasses_local_cache(self):
+        for force in (False,True):
+            with tempfile.TemporaryDirectory() as directory:
+                private=Path(directory);folder=private/'order-cache';folder.mkdir()
+                for basis in bridge.ORDER_BASES:
+                    (folder/('2026-12-01-'+basis+'.json')).write_text(json.dumps({'schema':1,'at':bridge.time.time(),'orders':{'status':'complete','rows':[],'receipt':{'complete':True,'total':0}}}),encoding='utf-8')
+                with patch.object(bridge,'MCP',return_value=object()),patch.object(bridge,'collect_orders',return_value=[]) as collect,patch.object(bridge,'enrich_orders',side_effect=lambda m,r,c,n:r):
+                    cloud=MagicMock()
+                    bridge.process_orders_job(cloud,'unused',{'kind':'orders','force':force,'range':{'from':'2026-12-01','to':'2026-12-01'}},private)
+                    self.assertEqual(collect.call_count,3 if force else 0)
+                    self.assertEqual(cloud.post.call_args.args[0],'orders-result')
+
     def test_order_windows_reconcile_and_remove_customer_information(self):
         class Fake:
             def call(self, name, args):

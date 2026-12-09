@@ -7,13 +7,13 @@
 <meta name="referrer" content="no-referrer">
 <title>销售统计看板 · ICEMEN</title>
 <link rel="preconnect" href="https://api.icemen.bond" crossorigin>
-<link rel="stylesheet" href="./assets/analytics.css?v=20261209-orders1">
-<link rel="stylesheet" href="./assets/analytics-page.css?v=20261209-orders1">
-<link rel="stylesheet" href="./assets/orders.css?v=20261209-orders1">
-<script src="./assets/analytics-time.js?v=20261209-orders1" defer></script>
-<script src="./assets/analytics.js?v=20261209-orders1" defer></script>
-<script src="./assets/orders.js?v=20261209-orders1" defer></script>
-<script src="./assets/analytics-page.js?v=20261209-orders1" defer></script>
+<link rel="stylesheet" href="./assets/analytics.css?v=20261209-orders2">
+<link rel="stylesheet" href="./assets/analytics-page.css?v=20261209-orders2">
+<link rel="stylesheet" href="./assets/orders.css?v=20261209-orders2">
+<script src="./assets/analytics-time.js?v=20261209-orders2" defer></script>
+<script src="./assets/analytics.js?v=20261209-orders2" defer></script>
+<script src="./assets/orders.js?v=20261209-orders2" defer></script>
+<script src="./assets/analytics-page.js?v=20261209-orders2" defer></script>
 </head>
 <body class="analytics-page">
 <header class="panel-topbar"><a class="panel-brand" href="./#tools"><span class="panel-logo" aria-hidden="true">I</span><span>ICEMEN <small>运营分析</small></span></a><button id="panel-copy-link" class="secondary-button" type="button" disabled>复制专属链接</button></header>
@@ -39,7 +39,7 @@
       <div class="orders-dimension-panel"><div class="orders-dimension-heading"><h2>自由组合分析维度</h2><span>最多三层组合，图表、排行、表格与下载联动</span></div><div class="orders-dimension-controls"><label>第一维度<select id="orders-dim1"></select></label><span>×</span><label>第二维度<select id="orders-dim2"></select></label><span>×</span><label>第三维度<select id="orders-dim3"></select></label><label>比较指标<select id="orders-metric"><option value="amount">销售金额</option><option value="quantity">销量</option><option value="orderCount">订单数</option><option value="itemAmount">商品销售额</option></select></label><label>排序<select id="orders-sort"><option value="desc">从高到低</option><option value="asc">从低到高</option></select></label></div><div class="orders-dimension-shortcuts"><button type="button" data-orders-dims="store+model">销售账号 × 型号</button><button type="button" data-orders-dims="department+model">销售组 × 型号</button><button type="button" data-orders-dims="market+brand+model">市场 × 品牌 × 型号</button><button type="button" data-orders-dims="sku+model">系统 SKU × 型号</button><button type="button" data-orders-dims="channel_sku+country">渠道 SKU × 国家</button><button type="button" data-orders-dims="store+channel_sku">销售账号 × 渠道 SKU</button></div></div>
       <div class="analytics-chart-grid"><article class="analytics-panel"><div class="analytics-panel-heading"><div><h2>订单销售趋势</h2><p>按所选统计时区归属日期</p></div><select id="orders-cycle" aria-label="趋势周期"><option value="day">按天</option><option value="week">按周</option><option value="month">按月</option></select></div><div id="orders-trend" class="orders-trend"></div></article><article class="analytics-panel"><div class="analytics-panel-heading"><div><h2>当前维度排行</h2><p>点击排行可继续筛选</p></div></div><div id="orders-ranking"></div></article></div>
       <article class="analytics-panel analytics-detail-panel"><div class="analytics-panel-heading"><div><h2>多维分析明细</h2><p>商品维度按商品金额统计；整单金额不重复分摊到每个 SKU</p></div><div class="orders-downloads"><button id="orders-export" type="button" class="secondary-button">下载维度汇总</button><button id="orders-export-details" type="button" class="secondary-button">下载商品明细</button></div></div><details class="orders-columns"><summary>自定义显示列</summary><div><label><input type="checkbox" data-orders-column="name" checked>分析维度</label><label><input type="checkbox" data-orders-column="amount" checked>销售金额</label><label><input type="checkbox" data-orders-column="quantity" checked>销量</label><label><input type="checkbox" data-orders-column="orderCount" checked>订单数</label><label><input type="checkbox" data-orders-column="skuCount" checked>SKU 数</label><label><input type="checkbox" data-orders-column="storeCount" checked>店铺数</label></div></details><div class="analytics-table-scroll"><table id="orders-table"></table></div><div class="analytics-pagination"><span id="orders-page"></span><div><button id="orders-prev" type="button" class="secondary-button">上一页</button><button id="orders-next" type="button" class="secondary-button">下一页</button></div></div></article>
-      <details class="analytics-methodology"><summary>数据口径、与 ERP 的核对方法</summary><p>本页来自「客户订单」明细，清空该模块默认的支付和订单状态限制；可用筛选重新指定范围。订单数按中台内部订单 ID 去重。它与「销售统计汇总报表」的订单合并、销售状态、运费、优惠及渠道口径可能不同，不将两者宣称为同一报表。</p><p>订单时间按中台返回的中国时间解析，再归属所选时区的自然日。德国日期自动补齐下一中国自然日的边界订单，处理冬令时、夏令时和跨日。每个时间类型的缓存分别校验；缺失日期不显示为零。</p><p>整单金额沿用 total_price，使用 ERP 订单 exchange_rate_rmb 换算人民币；商品销售额为 product_price × qty，沿用相同汇率，不含无法明确分配的整单运费或优惠。按商品条件筛选时，整单金额代表匹配订单的整个金额，商品销售额仅含匹配商品；下载商品明细中的整单金额重复展示时不可逐行累加。</p><p>销售组使用 sales_group_name，平台来源保留 ERP order_source_id 编码；产品市场、品类、品牌、型号、等级及开发人员来自公司 SKU 属性。渠道 SKU 优先使用 seller_sku，缺失时使用 client_sku。未提供的属性显示“未提供”，不推断或补造。</p></details>
+      <details class="analytics-methodology"><summary>数据口径、与 ERP 的核对方法</summary><p>本页来自「客户订单」明细，清空该模块默认的支付和订单状态限制；可用筛选重新指定范围。订单数按中台内部订单 ID 去重。它与「销售统计汇总报表」的订单合并、销售状态、运费、优惠及渠道口径可能不同，不将两者宣称为同一报表。</p><p>订单时间按中台返回的中国时间解析，再归属所选时区的自然日。德国日期自动补齐下一中国自然日的边界订单，处理冬令时、夏令时和跨日。每个时间类型的缓存分别校验；缺失日期不显示为零。</p><p>整单金额沿用 total_price，使用 ERP 订单 exchange_rate_rmb 换算人民币；商品销售额为 product_price × qty，沿用相同汇率，不含无法明确分配的整单运费或优惠。按商品条件筛选时，整单金额代表匹配订单的整个金额，商品销售额仅含匹配商品；下载商品明细时，整单金额仅在每个订单首条商品行提供，避免重复累加。</p><p>销售组使用 sales_group_name，平台来源保留 ERP order_source_id 编码；产品市场、品类、品牌、型号、等级及开发人员来自公司 SKU 属性。渠道 SKU 优先使用 seller_sku，缺失时使用 client_sku。未提供的属性显示“未提供”，不推断或补造。</p></details>
     </div>
   </section>
   <div id="finance-view" hidden>
