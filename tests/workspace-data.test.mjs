@@ -21,6 +21,15 @@ for(const path of ['/api/analytics?from=2026-12-01&to=2026-12-07','/api/analytic
   assert.equal((await api(path)).status,401);assert.equal((await api(path,undefined,key)).status,401);
 }
 assert.equal((await api('/api/analytics/bridge/poll',{},token)).status,401);
+assert.equal((await api('/api/analytics/access',{})).status,401);
+assert.equal((await api('/api/analytics/access',{},key)).status,401);
+const pageToken=(await ok('/api/analytics/access',{},token)).token;
+assert.match(pageToken,/^analytics_[a-f0-9]{64}$/);
+assert.equal((await ok('/api/analytics/access',{},token)).token,pageToken);
+for(const [path,body] of [['/api/workspace/profile'],['/api/cards'],['/api/files'],['/api/github/status'],['/api/session'],['/api/analytics/access',{}],['/api/analytics/bridge/poll',{}],['/api/password',{}]]){
+  assert.equal((await api(path,body,pageToken)).status,401,'A page link must not authorize '+path);
+}
+assert.equal((await api('/api/analytics?from=2026-12-01&to=2026-12-07',undefined,pageToken.slice(0,-1)+(pageToken.endsWith('0')?'1':'0'))).status,401);
 assert.equal((await ok('/api/workspace/profile',undefined,token)).profile.revision,0);
 assert.equal((await ok('/api/workspace/profile',{baseRevision:0,name:'我的运营工作台',avatar:null},token)).profile.revision,1);
 assert.equal((await api('/api/workspace/profile',{baseRevision:0,name:'旧值',avatar:null},token)).status,409);
@@ -45,6 +54,9 @@ assert.equal((await api('/api/analytics/bridge/result',{...lease,datasets:{...da
 await ok('/api/analytics/bridge/result',{...lease,datasets},key);
 await ok('/api/analytics/bridge/result',{...lease,datasets},key); // Idempotent completion.
 const data=await ok('/api/analytics'+suffix,undefined,token);
+assert.equal((await ok('/api/analytics'+suffix,undefined,pageToken)).snapshot.id,data.snapshot.id);
+assert.equal((await ok('/api/analytics/data'+suffix+'&set=refunds',undefined,pageToken)).total,2);
+assert.match(await (await api('/api/analytics/export'+suffix+'&set=refunds',undefined,pageToken)).text(),/退款申请时间/);
 assert.equal(data.snapshot.totals.income_gross,30);assert.equal(data.snapshot.totals.order_count,null);assert.equal(data.snapshot.totals.refund_income_gross,-4);
 assert.equal(data.snapshot.refundGroups.status.length,2);assert.equal(data.snapshot.refundGroups.cause[0].amount,null);assert.equal(data.snapshot.sets.products.receipt.total,620);assert.equal(data.snapshot.sets.products.chunks,undefined);
 assert.equal((await ok('/api/analytics/data'+suffix+'&set=products&page=2&sort=profit_gross&order=asc',undefined,token)).rows.length,50);
@@ -53,6 +65,7 @@ const csv=await (await api('/api/analytics/export'+suffix+'&set=refunds',undefin
 const exportAll=await (await api('/api/analytics/export'+suffix+'&set=products',undefined,token)).text();assert.equal(exportAll.split('\r\n').length,621);
 // An incomplete refresh must never replace a valid snapshot with zeros.
 const second=(await ok('/api/analytics/sync',range,token)).job,next=(await ok('/api/analytics/bridge/poll',{},key)).job;assert.equal(next.id,second.id);
+assert.equal((await ok('/api/analytics/sync',range,pageToken)).job.id,second.id);
 await ok('/api/analytics/bridge/result',{...next,datasets:{daily:{status:'unavailable'}}},key);
 const after=await ok('/api/analytics'+suffix,undefined,token);assert.equal(after.snapshot.id,data.snapshot.id);assert.equal(after.job.status,'failed');
 // After a date rollover, offline devices can still open the last synchronized range.

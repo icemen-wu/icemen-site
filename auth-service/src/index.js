@@ -2,7 +2,7 @@ import { GitHubFiles, GitHubError, MAX_UPLOAD_JSON_BYTES } from './github.js';
 import { handlePriceData } from './cloud-documents.js';
 import { handleDashboardData } from './dashboard-documents.js';
 import { handleCards, cleanupCards } from './cards.js';
-import { handleWorkspaceData } from './workspace-data.js';
+import { handleWorkspaceData,hasAnalyticsAccess } from './workspace-data.js';
 
 const ALLOWED_ORIGINS = new Set([
   'https://icemen.bond',
@@ -102,6 +102,7 @@ function route(request) {
     '/api/analytics/sync': 'POST',
     '/api/analytics/data': 'GET',
     '/api/analytics/export': 'GET',
+    '/api/analytics/access': 'POST',
     '/api/analytics/bridge/poll': 'POST',
     '/api/analytics/bridge/heartbeat': 'POST',
     '/api/analytics/bridge/result': 'POST',
@@ -328,7 +329,10 @@ export class AuthState {
   async handle(request) {
     const pathname = route(request);
     if (pathname === '/api/workspace/profile' || pathname === '/api/analytics' || pathname.startsWith('/api/analytics/')) {
-      if (!pathname.startsWith('/api/analytics/bridge/')) await this.session(request);
+      if (!pathname.startsWith('/api/analytics/bridge/')) {
+        const pageRoute=['/api/analytics','/api/analytics/data','/api/analytics/export','/api/analytics/sync'].includes(pathname);
+        if(!pageRoute||!await hasAnalyticsAccess(request,this.ctx.storage))await this.session(request);
+      }
       return handleWorkspaceData(request,this.ctx,{
         readJson:value=>readJson(value,24*1024*1024),env:this.env,
         fail:(status,code,message)=>{throw new ApiError(status,code,message);},

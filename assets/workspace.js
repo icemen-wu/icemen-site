@@ -14,7 +14,6 @@
   if (read('icemen.navigation.favorite.price') === 'true' && read(FAVORITES_KEY) === null) favorites.add('price');
   const cards = new window.IcemenCards({request:requestApi, assetRequest:requestCardAsset, announce,
     expire:()=>lock('登录已过期，请重新进入后查看卡片。'), active:()=>unlocked && (activeView === 'home'||activeView === 'favorites')});
-  const analytics = new window.IcemenAnalytics({request:requestApi,download:requestCardAsset,announce,expire:()=>lock('登录已过期，请重新进入。'),active:()=>unlocked&&activeView==='analytics'});
   const profile = new window.IcemenProfile({request:requestApi,announce,expire:()=>lock('登录已过期，请重新进入。')});
   async function requestCardAsset(path) {
     const controller = new AbortController(), timeout = setTimeout(()=>controller.abort(),180000);
@@ -33,7 +32,7 @@
     ['current-password', 'new-password', 'confirm-password'].forEach(id => $(id).removeAttribute('aria-invalid'));
   }
   function lock(message = '', success = false) {
-    cards.reset(); analytics.reset(); profile.reset();
+    cards.reset(); profile.reset();
     unlocked = false; token = ''; sessionUntil = 0; sessionGeneration++; clearInterval(sessionTimer); clearTimeout(publishTimer); publishGeneration++;
     try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
     $('login-view').hidden = false; $('workspace-view').hidden = true; $('access-form').reset();
@@ -72,6 +71,8 @@
     clearInterval(sessionTimer); sessionTimer = setInterval(checkSession, 30000);
     refreshGitHubState();
     profile.load();
+    const generation=sessionGeneration;
+    requestApi('/api/analytics/access',{}).then(result=>{if(unlocked&&generation===sessionGeneration){try{localStorage.setItem('icemen.analytics.page.access.v1',result.token);}catch(_){}}}).catch(()=>{});
   }
   function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'icon'); svg.setAttribute('aria-hidden', 'true');
@@ -97,7 +98,7 @@
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('模块路径必须为网页地址或文件相对路径。');
       ids.add(item.id); return {id:item.id, name:item.name, path:item.path, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : []};
     });
-    return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'#analytics',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款']}];
+    return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'./data-panel.html',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款']}];
   }
   function openModule(event,item){if(!item.view||event.defaultPrevented||event.button>0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();$('details-panel').classList.remove('is-open');route(item.view);}
   function buildModules() {
@@ -119,7 +120,7 @@
     $('detail-type').textContent = fileType(item.path);
     $('detail-open').querySelector('span').textContent = item.view ? '打开数据面板' : /\.html?$/i.test(item.path) ? '打开工具' : '打开文件';
     $('detail-update').hidden=!!item.view; $('detail-delete').hidden=!!item.view;
-    if(item.view)$('detail-filename').textContent='工作台内置页面';
+    if(item.view)$('detail-filename').textContent='独立数据面板页面';
     $('detail-update').disabled = fileActionBusy(); $('detail-delete').disabled = fileActionBusy();
   }
   function selectFile(id) { selectedId = id; renderFiles(); $('details-panel').hidden = false; $('details-panel').classList.add('is-open'); }
@@ -156,15 +157,13 @@
     $('details-panel').hidden = activeView === 'settings' || !visible.length; const selected = visible.find(item => item.id === selectedId); if (selected) updateDetails(selected);
   }
   function route(view,updateHistory=true) {
-    if (!unlocked) return; const previousView=activeView; activeView = view;
+    if (!unlocked) return; if(view==='analytics'){location.assign('./data-panel.html');return;} const previousView=activeView; activeView = view;
     if(updateHistory&&location.hash!=='#'+views[view])history.pushState(null,'','#'+views[view]);
     $('workspace-view').querySelector('.workspace-main').dataset.view = view;
     const labels = {home:['主页','','我的卡片'], all:['工具与资料','集中访问工作中需要的工具与文件。','全部文件'], analytics:['数据面板','','运营数据'], favorites:['收藏','把常用工具放在手边。','我的收藏'], settings:['设置','管理工作台的访问口令。','设置']};
     const [title,description,listTitle] = labels[view]; $('page-title').closest('.page-heading').hidden = view === 'home'; $('workspace-search-home').hidden = view === 'home'; $('page-title').textContent = title; $('page-description').textContent = description; $('breadcrumb-current').textContent = title; $('list-title-label').textContent = listTitle;
     $('files-view').hidden = view === 'settings' || view === 'home'; $('cards-view').hidden = view !== 'home' && view !== 'favorites'; $('settings-view').hidden = view !== 'settings'; $('workspace-search').disabled = view === 'settings'; $('workspace-search').placeholder = view === 'settings' ? '返回工具与资料后搜索' : view === 'home' ? '搜索卡片名称、说明与网址' : '搜索工具与资料'; $('workspace-search').setAttribute('aria-label',view === 'home' ? '搜索卡片' : '搜索工具与资料'); if (view !== 'settings') { clearPasswordForm(); $('github-connect-form').reset(); }
     const searchBox=$('workspace-search').closest('.search-box');(view==='home' ? $('cards-search-slot') : $('workspace-search-home')).append(searchBox);
-    $('analytics-view').hidden=view!=='analytics';
-    if(view==='analytics'){$('page-title').closest('.page-heading').hidden=true;$('workspace-search-home').hidden=true;$('files-view').hidden=true;$('workspace-search').disabled=true;analytics.load();}
     if(view==='favorites'){cards.filter='favorite';cards.group='all';}else if(view==='home'&&previousView!==view){cards.filter='all';}cards.render();
     ['home','all','favorites','settings'].forEach(name => { const current=name===view||(name==='all'&&view==='analytics');$('nav-' + name).classList.toggle('is-active',current); if (current) $('nav-' + name).setAttribute('aria-current','page'); else $('nav-' + name).removeAttribute('aria-current'); });
     document.querySelectorAll('#module-nav [data-view]').forEach(link=>{if(link.dataset.view===view)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
@@ -213,7 +212,7 @@
   window.addEventListener('storage', event => { if (event.key === FAVORITES_KEY || event.key === null) { try { const saved = JSON.parse(read(FAVORITES_KEY) || '[]'); favorites = new Set(Array.isArray(saved) ? saved : []); } catch (_) { favorites = new Set(); } if (unlocked) renderFiles(); } });
   window.addEventListener('pageshow', () => { if (unlocked) checkSession(); }); document.addEventListener('visibilitychange', () => { if (!document.hidden && unlocked) checkSession(); });
   function fileType(path) {
-    if(path==='#analytics')return '数据面板';
+    if(path==='./data-panel.html')return '数据面板';
     const extension = path.split('.').pop().toLowerCase();
     if (['html','htm'].includes(extension)) return 'HTML 页面';
     if (['png','jpg','jpeg','webp','gif'].includes(extension)) return '图片';

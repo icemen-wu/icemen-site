@@ -1,6 +1,14 @@
 // Business snapshots stay in the authenticated Durable Object, never in Pages.
 const PREFIX='erp-analytics:', PROFILE='workspace-profile-v1', CHUNK=60000;
 const DATASETS=['daily','platforms','products','refunds'];
+const ACCESS_KEY=PREFIX+'page-access-v1';
+export async function hasAnalyticsAccess(request,storage){
+  const token=(request.headers.get('Authorization')||'').replace(/^Bearer /,'');
+  if(!/^analytics_[a-f0-9]{64}$/.test(token))return false;
+  const saved=await storage.get(ACCESS_KEY);if(!saved)return false;
+  let difference=token.length^saved.length;for(let n=0;n<token.length;n++)difference|=token.charCodeAt(n)^saved.charCodeAt(n);
+  return difference===0;
+}
 export const METRICS=['income_gross','income_sales_gross','refund_income_gross','profit_gross','sales_profit_gross','product_profit_gross','advertising_fee_gross','purchase_gross','commission_gross','head_way_ship_fee','overseas_warehouse_ship','order_qty','order_count'];
 const REFUND_TEXT=['id','sku','apply_time','refund_time','audit_state_text','first_refund_cause','second_refund_cause','sale_account','ship_country'];
 function text(v,max=160){return typeof v==='string'?v.slice(0,max):'';}
@@ -61,6 +69,11 @@ async function queueJob(storage,range){
 }
 export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
   const storage=ctx.storage,url=new URL(request.url),path=url.pathname;
+  if(path==='/api/analytics/access'){
+    let token=await storage.get(ACCESS_KEY);
+    if(!token){token='analytics_'+Array.from(crypto.getRandomValues(new Uint8Array(32)),v=>v.toString(16).padStart(2,'0')).join('');await storage.put(ACCESS_KEY,token);}
+    return json({token});
+  }
   if(path==='/api/workspace/profile'){
     const current=await storage.get(PROFILE)||{name:'ICEMEN 工作台',avatar:null,revision:0};
     if(request.method==='GET')return json({profile:current});
