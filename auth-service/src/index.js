@@ -106,6 +106,7 @@ function route(request) {
     '/api/analytics/bridge/poll': 'POST',
     '/api/analytics/bridge/heartbeat': 'POST',
     '/api/analytics/bridge/result': 'POST',
+    '/api/analytics/bridge/day': 'POST',
   };
   const method = methods[pathname];
   if (!method) throw new ApiError(404, 'not_found', '接口不存在。');

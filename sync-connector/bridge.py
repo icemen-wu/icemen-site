@@ -6,6 +6,7 @@ import http.client
 import json
 import logging
 import logging.handlers
+import math
 import os
 import socket
 from pathlib import Path
@@ -295,7 +296,7 @@ class Cloud:
         self.opener = urllib.request.build_opener(CloudHTTPSHandler())
 
     def post(self, action, body):
-        if action not in ('poll', 'heartbeat', 'result'):
+        if action not in ('poll', 'heartbeat', 'result', 'day'):
             raise SyncError('未登记的同步请求')
         request = urllib.request.Request(self.base + '/api/analytics/bridge/' + action,
                                         data=json.dumps(body, ensure_ascii=False).encode(),
@@ -308,7 +309,63 @@ class Cloud:
             raise SyncError('无法连接工作台私有同步服务') from None
 
 
-def process_job(cloud, mcp_config, job):
+def merge_day_datasets(days):
+    result = {}
+    for name in ('daily', 'platforms', 'products', 'refunds'):
+        if not all(day['datasets'][name]['status'] == 'complete' for day in days):
+            result[name] = {'status': 'unavailable', 'message': '部分日期尚未取得该维度的完整数据。'}
+            continue
+        rows = [row for day in days for row in day['datasets'][name]['rows']]
+        if name in ('platforms', 'products'):
+            grouped = {}
+            for row in rows:
+                target = grouped.setdefault(row['group_name'], {'group_name': row['group_name'], **{field: 0 for field in METRICS}})
+                for field in METRICS:
+                    raw = row[field]
+                    try:
+                        value = float(str(raw).replace(',', '')) if raw is not None and str(raw).strip() else None
+                        if value is not None and not math.isfinite(value):
+                            value = None
+                    except (ValueError, TypeError):
+                        value = None
+                    target[field] = None if value is None or target[field] is None else target[field]+value
+            rows = list(grouped.values())
+        if name == 'refunds' and len({str(row['id']) for row in rows}) != len(rows):
+            raise SyncError('逐日退款记录存在重复')
+        result[name] = {'status': 'complete', 'rows': rows,
+                        'receipt': {'complete': True, 'total': len(rows), 'summaryRowsRemoved': 0, 'validatedDays': len(days)}}
+    return result
+
+
+def collect_cached_day(mcp, day, cache_dir):
+    path = cache_dir / (day+'.json')
+    now = dt.datetime.now(dt.timezone.utc)
+    recent = day >= (now.astimezone(dt.timezone(dt.timedelta(hours=8))).date()-dt.timedelta(days=2)).isoformat()
+    ttl = 30*60 if recent else 24*60*60
+    try:
+        cached = json.loads(path.read_text(encoding='utf-8'))
+        age = now.timestamp()-dt.datetime.fromisoformat(cached['fetchedAt']).timestamp()
+        if cached.get('schema') == 1 and cached.get('day') == day and 0 <= age < ttl and all(cached['datasets'][name]['status'] == 'complete' for name in ('daily', 'platforms', 'products', 'refunds')):
+            return cached
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    datasets = {}
+    for name in ('daily', 'platforms', 'products', 'refunds'):
+        try:
+            datasets[name] = collect(mcp, name, {'from': day, 'to': day})
+        except SyncError:
+            logging.warning('Dataset unavailable: %s; date: %s', name, day)
+            datasets[name] = {'status': 'unavailable', 'message': 'ERP 未返回通过完整性校验的数据，请稍后重新同步。'}
+    result = {'schema': 1, 'day': day, 'fetchedAt': now.isoformat(), 'datasets': datasets}
+    if all(value['status'] == 'complete' for value in datasets.values()):
+        cache_dir.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_suffix('.tmp')
+        temporary.write_text(json.dumps(result, ensure_ascii=False), encoding='utf-8')
+        temporary.replace(path)
+    return result
+
+
+def process_job(cloud, mcp_config, job, cache_dir=None):
     stop = threading.Event()
 
     def heartbeat():
@@ -322,16 +379,18 @@ def process_job(cloud, mcp_config, job):
     thread.start()
     try:
         mcp = MCP(mcp_config)
-        datasets = {}
-        def one(name):
-            try:
-                return name, collect(mcp, name, job['range'])
-            except SyncError:
-                logging.warning('Dataset unavailable: %s', name)
-                return name, {'status': 'unavailable', 'message': 'ERP 未返回通过完整性校验的数据，请稍后重新同步。'}
+        cache_dir = cache_dir or Path.home()/'.icemen-erp-bridge'/'day-cache'
+        start = dt.date.fromisoformat(job['range']['from'])
+        end = dt.date.fromisoformat(job['range']['to'])
+        dates = [(end-dt.timedelta(days=index)).isoformat() for index in range((end-start).days+1)]
+        days = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
-            for name, dataset in pool.map(one, ['daily', 'platforms', 'products', 'refunds']):
-                datasets[name] = dataset
+            for day in pool.map(lambda date: collect_cached_day(mcp, date, cache_dir), dates):
+                days.append(day)
+                if day['datasets']['daily']['status'] == 'complete':
+                    cloud.post('day', {**job, 'day': day['day'], 'datasets': day['datasets'], 'fetchedAt': day['fetchedAt']})
+                logging.info('Day cache synchronized: %s; progress: %s / %s', day['day'], len(days), len(dates))
+        datasets = merge_day_datasets(days)
         cloud.post('result', {**job, 'datasets': datasets})
         logging.info('Sync completed: %s to %s; complete datasets: %s', job['range']['from'], job['range']['to'],
                      ','.join(name for name, value in datasets.items() if value['status'] == 'complete'))
@@ -383,7 +442,7 @@ def main():
                     logging.info('Cloud connector online')
                     connected = True
                 if result.get('job'):
-                    process_job(cloud, config['codex_config'], result['job'])
+                    process_job(cloud, config['codex_config'], result['job'], private/'day-cache')
             except (SyncError, KeyError, ValueError):
                 connected = False
                 logging.warning('Connection unavailable; will retry automatically')

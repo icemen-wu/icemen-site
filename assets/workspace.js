@@ -6,6 +6,7 @@
   const hashView = () => Object.keys(views).find(view => '#'+views[view] === location.hash) || 'home';
   const read = key => { try { return localStorage.getItem(key); } catch (_) { return null; } };
   let modules = [], apiBase = '', configLoaded = false, unlocked = false, activeView = 'home', selectedId = '', token = '';
+  let analyticsAccess='',analyticsAccessPending=null;
   let githubConfigured = false, repositoryHead = '', uploadContext = null, uploadBusy = false, deleteContext = null, deleteBusy = false, fileActionPreparing = false, publishTimer, publishGeneration = 0, dialogPublishSha = '', dialogPublishKind = 'save';
   const MAX_FILE_BYTES = 10 * 1024 * 1024;
   const ALLOWED_FILES = /\.(html?|pdf|txt|csv|xlsx?|docx|pptx|zip|png|jpe?g|webp|gif)$/i;
@@ -71,8 +72,7 @@
     clearInterval(sessionTimer); sessionTimer = setInterval(checkSession, 30000);
     refreshGitHubState();
     profile.load();
-    const generation=sessionGeneration;
-    requestApi('/api/analytics/access',{}).then(result=>{if(unlocked&&generation===sessionGeneration){try{localStorage.setItem('icemen.analytics.page.access.v1',result.token);}catch(_){}}}).catch(()=>{});
+    ensureAnalyticsAccess().catch(()=>{});
   }
   function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'icon'); svg.setAttribute('aria-hidden', 'true');
@@ -100,14 +100,27 @@
     });
     return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'./data-panel.html',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款']}];
   }
-  function openModule(event,item){if(!item.view||event.defaultPrevented||event.button>0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();$('details-panel').classList.remove('is-open');route(item.view);}
+  function pageAccess(){return analyticsAccess||read('icemen.analytics.page.access.v1')||'';}
+  function ensureAnalyticsAccess(){
+    if(analyticsAccessPending)return analyticsAccessPending;
+    const generation=sessionGeneration;
+    const pending=requestApi('/api/analytics/access',{}).then(result=>{if(!unlocked||generation!==sessionGeneration)throw new Error('请重新登录后打开数据面板。');analyticsAccess=result.token;try{localStorage.setItem('icemen.analytics.page.access.v1',result.token);}catch(_){}buildModules();renderFiles();return result.token;}).finally(()=>{if(analyticsAccessPending===pending)analyticsAccessPending=null;});
+    analyticsAccessPending=pending;return pending;
+  }
+  function moduleHref(item){const access=pageAccess();return item.view&&/^analytics_[a-f0-9]{64}$/.test(access)?item.path+'#access='+access:item.path;}
+  function openTool(item){
+    if(!item.view||/^analytics_[a-f0-9]{64}$/.test(pageAccess())){window.open(moduleHref(item),'_blank','noopener,noreferrer');return;}
+    const opened=window.open('about:blank','_blank');if(!opened){announce('请允许本站打开新标签页。');return;}opened.opener=null;
+    ensureAnalyticsAccess().then(()=>{if(!opened.closed)opened.location.replace(moduleHref(item));}).catch(error=>{opened.close();announce(error.message);});
+  }
+  function openModule(event,item){if(item.view){$('details-panel').classList.remove('is-open');if(!/^analytics_[a-f0-9]{64}$/.test(pageAccess())){event.preventDefault();openTool(item);}}}
   function buildModules() {
     $('module-nav').replaceChildren(); modules.forEach(item => {
-      const link = make('a', 'module-item'); link.href = item.path; link.title = item.name; if(item.view){link.dataset.view=item.view;if(activeView===item.view)link.setAttribute('aria-current','page');} link.addEventListener('click',event=>openModule(event,item));link.append(icon('file'), make('span', 'nav-label', item.name)); $('module-nav').append(link);
+      const link = make('a', 'module-item'); link.href = moduleHref(item);link.target='_blank';link.rel='noopener noreferrer'; link.title = item.name; if(item.view){link.dataset.view=item.view;if(activeView===item.view)link.setAttribute('aria-current','page');} link.addEventListener('click',event=>openModule(event,item));link.append(icon('file'), make('span', 'nav-label', item.name)); $('module-nav').append(link);
     });
   }
   function updateDetails(item) {
-    $('detail-name').textContent = item.name; $('detail-description').textContent = item.description; $('detail-open').href = item.path;
+    $('detail-name').textContent = item.name; $('detail-description').textContent = item.description; $('detail-open').href = moduleHref(item);$('detail-open').target='_blank';$('detail-open').rel='noopener noreferrer';
     $('detail-open').onclick=event=>openModule(event,item);
     $('details-panel').querySelector('.detail-symbol').replaceChildren(fileIllustration(item));
     $('detail-description').hidden = !item.description;
@@ -132,8 +145,8 @@
   function createRow(item) {
     const row = make('article', 'file-row' + (selectedId === item.id ? ' is-selected' : '')); row.dataset.fileId = item.id; row.setAttribute('aria-label', item.name);
     row.dataset.artwork = fileArtwork(item);
-    const nameBox = make('div', 'file-name'), select = make('button', 'file-icon'); select.type = 'button'; select.setAttribute('aria-label', '查看' + item.name + '详情'); select.setAttribute('aria-pressed', String(selectedId === item.id)); select.append(fileIllustration(item)); select.addEventListener('click', () => {if(item.view){$('details-panel').classList.remove('is-open');route(item.view);}else selectFile(item.id);});
-    const nameText = make('div', 'file-name-text'), link = make('a', 'file-title', item.name); link.href = item.path; nameText.append(link, make('p', 'file-description', item.description || fileType(item.path) + ' · ' + item.category)); nameBox.append(select, nameText);
+    const nameBox = make('div', 'file-name'), select = make('button', 'file-icon'); select.type = 'button'; select.setAttribute('aria-label', '查看' + item.name + '详情'); select.setAttribute('aria-pressed', String(selectedId === item.id)); select.append(fileIllustration(item)); select.addEventListener('click', () => {if(item.view){$('details-panel').classList.remove('is-open');openTool(item);}else selectFile(item.id);});
+    const nameText = make('div', 'file-name-text'), link = make('a', 'file-title', item.name); link.href = moduleHref(item);link.target='_blank';link.rel='noopener noreferrer'; nameText.append(link, make('p', 'file-description', item.description || fileType(item.path) + ' · ' + item.category)); nameBox.append(select, nameText);
     link.addEventListener('click',event=>openModule(event,item));
     if(item.view){row.classList.add('file-tool');select.setAttribute('aria-label','打开'+item.name);select.removeAttribute('aria-pressed');}
     const star = make('button', 'icon-button favorite-button' + (favorites.has(item.id) ? ' is-favorite' : '')); star.type = 'button'; star.title = favorites.has(item.id) ? '取消收藏' : '收藏'; star.setAttribute('aria-label', (favorites.has(item.id) ? '取消收藏' : '收藏') + item.name); star.setAttribute('aria-pressed', String(favorites.has(item.id))); star.append(icon('star')); star.addEventListener('click', () => toggleFavorite(item.id));
@@ -141,7 +154,7 @@
     update.type = 'button'; update.setAttribute('aria-label', '更新' + item.name); update.disabled = fileActionBusy();
     remove.type = 'button'; remove.setAttribute('aria-label', '删除' + item.name); remove.disabled = fileActionBusy();
     update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); if(!item.view)actions.append(update, remove);actions.append(star);
-    row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) {if(item.view){$('details-panel').classList.remove('is-open');route(item.view);}else selectFile(item.id);} }); return row;
+    row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) {if(item.view){$('details-panel').classList.remove('is-open');openTool(item);}else selectFile(item.id);} }); return row;
   }
   function renderFiles() {
     if (activeView === 'analytics') { $('details-panel').hidden=true; return; }

@@ -1,6 +1,8 @@
 import datetime as dt
 import json
 import unittest
+import tempfile
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 import bridge
 
@@ -10,6 +12,35 @@ def packet(meta, rows):
 
 
 class BridgeTests(unittest.TestCase):
+    def test_day_cache_avoids_requerying_complete_historical_days(self):
+        dataset={'status':'complete','rows':[],'receipt':{'complete':True,'total':0}}
+        with tempfile.TemporaryDirectory() as directory, patch.object(bridge,'collect',return_value=dataset) as collect:
+            first=bridge.collect_cached_day(object(),'2026-12-01',Path(directory))
+            second=bridge.collect_cached_day(object(),'2026-12-01',Path(directory))
+            self.assertEqual(collect.call_count,4)
+            self.assertEqual(first,second)
+
+    def test_failed_day_is_retried_and_never_persisted_as_zero(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(bridge,'collect',side_effect=bridge.SyncError('Unavailable')) as collect:
+            result=bridge.collect_cached_day(object(),'2026-12-01',Path(directory))
+            self.assertTrue(all(value['status']=='unavailable' for value in result['datasets'].values()))
+            self.assertFalse((Path(directory)/'2026-12-01.json').exists())
+            bridge.collect_cached_day(object(),'2026-12-01',Path(directory))
+            self.assertEqual(collect.call_count,8)
+
+    def test_day_merge_sums_matching_skus_and_keeps_missing_values(self):
+        def one(day,value,orders):
+            row={'group_name':'SKU A',**{field:value for field in bridge.METRICS},'order_count':orders}
+            sets={name:{'status':'complete','rows':[row]} for name in ('platforms','products')}
+            sets['daily']={'status':'complete','rows':[{**row,'group_name':day}]}
+            sets['refunds']={'status':'complete','rows':[{'id':day,'apply_time':day+' 12:00:00'}]}
+            return {'datasets':sets}
+        result=bridge.merge_day_datasets([one('2026-12-01','1,200',None),one('2026-12-02','30',2)])
+        self.assertEqual(result['products']['rows'][0]['income_gross'],1230)
+        self.assertIsNone(result['products']['rows'][0]['order_count'])
+        self.assertEqual(result['daily']['receipt']['total'],2)
+        self.assertEqual(result['refunds']['receipt']['total'],2)
+
     def test_cloud_prefers_ipv4_and_keeps_ipv6_fallback(self):
         candidates = [(bridge.socket.AF_INET6, 1, 6, '', ('::1', 443, 0, 0)),
                       (bridge.socket.AF_INET, 1, 6, '', ('127.0.0.1', 443))]

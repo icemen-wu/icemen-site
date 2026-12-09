@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+const context={window:{},Intl,Date};vm.runInNewContext(await readFile(new URL('../assets/analytics-time.js',import.meta.url),'utf8'),context);
+const {format}=context.window.IcemenAnalyticsTime;
+assert.match(format('2026-12-09T12:00:00Z','Europe/Berlin'),/13:00:00/);
+assert.match(format('2026-07-09T12:00:00Z','Europe/Berlin'),/14:00:00/);
+assert.match(format('2026-03-29T00:30:00Z','Europe/Berlin'),/01:30:00/);
+assert.match(format('2026-03-29T01:30:00Z','Europe/Berlin'),/03:30:00/);
+assert.match(format('2026-10-25T00:30:00Z','Europe/Berlin'),/02:30:00/);
+assert.match(format('2026-10-25T01:30:00Z','Europe/Berlin'),/02:30:00/);
+assert.match(format('2026-12-09T12:00:00Z','Asia/Shanghai'),/20:00:00/);
+assert.equal(format('2026-12-09 12:00:00','Europe/Berlin'),'2026-12-09 12:00:00');
+console.log('Berlin DST transitions and timezone-less ERP timestamps verified.');

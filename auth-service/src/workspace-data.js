@@ -1,4 +1,5 @@
 // Business snapshots stay in the authenticated Durable Object, never in Pages.
+import {datesIn,mergeRows} from './analytics-cache.js';
 const PREFIX='erp-analytics:', PROFILE='workspace-profile-v1', CHUNK=60000;
 const DATASETS=['daily','platforms','products','refunds'];
 const ACCESS_KEY=PREFIX+'page-access-v1';
@@ -20,7 +21,7 @@ export function rangeOf(value,fail){
 }
 export function defaultRange(now=Date.now()){
   const today=new Date(now+8*3600000).toISOString().slice(0,10),end=Date.parse(today+'T00:00:00Z')-86400000;
-  return {from:new Date(end-29*86400000).toISOString().slice(0,10),to:new Date(end).toISOString().slice(0,10)};
+  return {from:new Date(end-9*86400000).toISOString().slice(0,10),to:new Date(end).toISOString().slice(0,10)};
 }
 function sum(rows,key){return rows.some(r=>r[key]===null)?null:rows.reduce((n,r)=>n+r[key],0);}
 function totals(rows){return Object.fromEntries(METRICS.map(k=>[k,sum(rows,k)]));}
@@ -56,6 +57,7 @@ async function writeSet(storage,id,name,rows){
   return {count,bytes:bytes.length};
 }
 async function readSet(storage,snapshot,name){
+  if(snapshot.rows)return snapshot.rows[name]||[];
   const descriptor=snapshot.sets[name];if(descriptor.status!=='complete')return [];
   const buffers=[];for(let n=0;n<descriptor.chunks.count;n++){const b=await storage.get(PREFIX+'data:'+snapshot.id+':'+name+':'+n);if(!(b instanceof Uint8Array))throw new Error('Snapshot incomplete');buffers.push(b);}
   const bytes=new Uint8Array(descriptor.chunks.bytes);let offset=0;for(const b of buffers){bytes.set(b,offset);offset+=b.length;}return JSON.parse(new TextDecoder().decode(bytes));
@@ -67,6 +69,30 @@ async function queueJob(storage,range){
   if(old&&((old.status==='running'&&old.leaseUntil>Date.now())||(old.status==='queued'&&Date.now()-old.createdAt<30*60000)))return old;
   const job={id:crypto.randomUUID(),range:{from:range.from,to:range.to},key:range.key,status:'queued',createdAt:Date.now(),attempts:0};await storage.put(key,job);return job;
 }
+function snapshotOf(id,range,sets){return {id,range:{from:range.from,to:range.to},updatedAt:new Date().toISOString(),source:'ERP MCP · 数据经营周报(新)',currency:'ERP_REPORT',basis:'发货日期；库存类型 1、2；金额按 ERP 经营周报原值。退款订单按申请日期。',sets,totals:null,refundGroups:null};}
+function summarize(snapshot,rows){snapshot.rows=rows;snapshot.totals=totals(rows.daily);snapshot.refundGroups=snapshot.sets.refunds.status==='complete'?{status:groupRefunds(rows.refunds,'audit_state_text'),cause:groupRefunds(rows.refunds,'first_refund_cause'),account:groupRefunds(rows.refunds,'sale_account')}:null;return snapshot;}
+async function resolveSnapshot(storage,range){
+  const exact=await storage.get(PREFIX+'snapshot:'+range.key);
+  if(exact&&DATASETS.every(name=>exact.sets[name].status==='complete'))return exact;
+  const days=datesIn(range),parts=await Promise.all(days.map(day=>storage.get(PREFIX+'day:'+day)));
+  if(parts.every(Boolean)){
+    const sets={},rows={};
+    for(const name of DATASETS){
+      const complete=parts.every(part=>part.sets[name].status==='complete');
+      rows[name]=complete?mergeRows(name,await Promise.all(parts.map(part=>readSet(storage,part,name))),METRICS):[];
+      sets[name]={status:complete?'complete':'unavailable',receipt:complete?{complete:true,total:rows[name].length,summaryRowsRemoved:0}:null,message:complete?'逐日缓存汇总':'部分日期尚未取得该维度的完整数据。',fetchedAt:parts.map(part=>part.updatedAt).sort()[0]};
+    }
+    const snapshot=snapshotOf('days:'+parts.map(part=>part.id).join(','),range,sets);snapshot.updatedAt=parts.map(part=>part.updatedAt).sort()[0];snapshot.cacheMode='daily';
+    return summarize(snapshot,rows);
+  }
+  if(exact)return exact;
+  const containing=[...(await storage.list({prefix:PREFIX+'snapshot:'})).values()].filter(s=>s.range.from<=range.from&&s.range.to>=range.to).sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt))[0];
+  if(!containing)return null;
+  const rows={daily:(await readSet(storage,containing,'daily')).filter(row=>row.group_name>=range.from&&row.group_name<=range.to),refunds:containing.sets.refunds.status==='complete'?(await readSet(storage,containing,'refunds')).filter(row=>row.apply_time.slice(0,10)>=range.from&&row.apply_time.slice(0,10)<=range.to):[],platforms:[],products:[]},sets={};
+  for(const name of DATASETS){const complete=['daily','refunds'].includes(name)&&containing.sets[name].status==='complete';sets[name]={...containing.sets[name],chunks:undefined,status:complete?'complete':'unavailable',receipt:complete?{complete:true,total:rows[name].length,summaryRowsRemoved:0}:null,message:complete?'已缓存数据按日期筛选':'该维度仍为区间汇总，需要补齐逐日缓存。'};}
+  return summarize({...containing,id:containing.id+':'+range.key,range:{from:range.from,to:range.to},sets,cacheMode:'interval-slice'},rows);
+}
+function publicSnapshot(snapshot){const {rows,...meta}=snapshot;return {...meta,sets:Object.fromEntries(DATASETS.map(name=>{const {chunks,...set}=snapshot.sets[name];return [name,set];}))};}
 export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
   const storage=ctx.storage,url=new URL(request.url),path=url.pathname;
   if(path==='/api/analytics/access'){
@@ -110,6 +136,20 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
     }
     const range=rangeOf(body.range,fail),job=await storage.get(PREFIX+'job:'+range.key);
     if(!job||job.id!==body.id||job.attempts!==body.lease)fail(409,'stale_job','同步任务已被替换。');
+    if(path.endsWith('/day')){
+      if(job.status!=='running')fail(409,'stale_job','同步任务已结束。');
+      const dayRange=rangeOf({from:body.day,to:body.day},fail);
+      if(body.day<range.from||body.day>range.to)fail(400,'wrong_data_scope','逐日缓存超出任务日期。');
+      const sets=Object.fromEntries(DATASETS.map(name=>[name,normalizeSet(name,body.datasets?.[name],dayRange,fail)]));
+      if(sets.daily.status!=='complete')fail(400,'incomplete_dataset','当天销售未通过完整性校验。');
+      const snapshot=snapshotOf(crypto.randomUUID(),dayRange,{});
+      if(typeof body.fetchedAt==='string'&&Number.isFinite(Date.parse(body.fetchedAt))&&Date.parse(body.fetchedAt)<=Date.now()+300000)snapshot.updatedAt=new Date(body.fetchedAt).toISOString();
+      for(const name of DATASETS){const {rows,...meta}=sets[name];snapshot.sets[name]={...meta,fetchedAt:snapshot.updatedAt,...(sets[name].status==='complete'?{chunks:await writeSet(storage,snapshot.id,name,rows)}:{})};}
+      const old=await storage.get(PREFIX+'day:'+body.day);await storage.put(PREFIX+'day:'+body.day,snapshot);if(old)await removeSnapshot(storage,old);
+      const completed=new Set(job.completedDays||[]);completed.add(body.day);job.completedDays=[...completed];job.totalDays=datesIn(range).length;job.leaseUntil=Date.now()+20*60000;await storage.put(PREFIX+'job:'+range.key,job);
+      const cached=[...(await storage.list({prefix:PREFIX+'day:'})).entries()].sort(([a],[b])=>b.localeCompare(a));for(const [key,value]of cached.slice(90)){await storage.delete(key);await removeSnapshot(storage,value);}
+      return json({ok:true,completedDays:completed.size,totalDays:job.totalDays});
+    }
     if(job.status==='complete')return json({ok:true});
     if(job.status!=='running')fail(409,'stale_job','同步任务已结束。');
     if(body.error){job.status='failed';job.message='ERP 数据读取失败，已保留上次同步的数据。';await storage.put(PREFIX+'job:'+range.key,job);return json({ok:true});}
@@ -130,10 +170,10 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
     const jobs=[...(await storage.list({prefix:PREFIX+'job:'})).values()];if(jobs.filter(j=>['queued','running'].includes(j.status)&&Date.now()-j.createdAt<30*60000).length>=12&&!jobs.some(j=>j.key===range.key&&['queued','running'].includes(j.status)))fail(429,'queue_full','待同步区间较多，请稍后重试。');
     return json({job:await queueJob(storage,range),connector:await connectorStatus(storage)});
   }
-  const snapshot=await storage.get(PREFIX+'snapshot:'+range.key),job=await storage.get(PREFIX+'job:'+range.key);
+  const snapshot=await resolveSnapshot(storage,range),job=await storage.get(PREFIX+'job:'+range.key);
   if(path==='/api/analytics'){
     const latest=!snapshot?[...(await storage.list({prefix:PREFIX+'snapshot:'})).values()].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt))[0]:null;
-    return json({snapshot:snapshot?{...snapshot,sets:Object.fromEntries(DATASETS.map(n=>{const {chunks,...meta}=snapshot.sets[n];return [n,meta];})),daily:await readSet(storage,snapshot,'daily'),platforms:await readSet(storage,snapshot,'platforms')}:null,latestRange:latest?latest.range:null,job:job||null,connector:await connectorStatus(storage)});
+    return json({snapshot:snapshot?{...publicSnapshot(snapshot),daily:await readSet(storage,snapshot,'daily'),platforms:await readSet(storage,snapshot,'platforms')}:null,latestRange:latest?latest.range:null,job:job||null,connector:await connectorStatus(storage)});
   }
   if(!snapshot)fail(404,'snapshot_missing','这个日期区间还没有同步数据。');
   const set=url.searchParams.get('set');if(!DATASETS.includes(set))fail(400,'invalid_dataset','请选择有效的数据明细。');
