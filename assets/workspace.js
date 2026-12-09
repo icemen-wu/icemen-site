@@ -2,6 +2,8 @@
   'use strict';
   const SESSION_KEY = 'icemen.navigation.access', FAVORITES_KEY = 'icemen.navigation.favorites.v2', LAYOUT_KEY = 'icemen.navigation.layout';
   const $ = id => document.getElementById(id);
+  const views = {home:'home',all:'tools',analytics:'analytics',favorites:'favorites',settings:'settings'};
+  const hashView = () => Object.keys(views).find(view => '#'+views[view] === location.hash) || 'home';
   const read = key => { try { return localStorage.getItem(key); } catch (_) { return null; } };
   let modules = [], apiBase = '', configLoaded = false, unlocked = false, activeView = 'home', selectedId = '', token = '';
   let githubConfigured = false, repositoryHead = '', uploadContext = null, uploadBusy = false, deleteContext = null, deleteBusy = false, fileActionPreparing = false, publishTimer, publishGeneration = 0, dialogPublishSha = '', dialogPublishKind = 'save';
@@ -66,7 +68,7 @@
   function enter(saved) {
     unlocked = true; token = saved.token || ''; sessionUntil = saved.until; sessionGeneration++;
     try { sessionStorage.setItem(SESSION_KEY, JSON.stringify(saved)); } catch (_) {}
-    $('login-view').hidden = true; $('workspace-view').hidden = false; $('access-form').reset(); $('access-error').textContent = ''; route('home');
+    $('login-view').hidden = true; $('workspace-view').hidden = false; $('access-form').reset(); $('access-error').textContent = ''; route(hashView(),false);
     clearInterval(sessionTimer); sessionTimer = setInterval(checkSession, 30000);
     refreshGitHubState();
     profile.load();
@@ -77,7 +79,7 @@
   }
   function make(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
   function fileArtwork(item) {
-    if (/驾驶舱|看板|dashboard/i.test(item.name)) return 'dashboard';
+    if (item.view === 'analytics' || /驾驶舱|看板|dashboard/i.test(item.name)) return 'dashboard';
     if (/测算|表格|预算|\.xlsx?$/i.test(item.name + ' ' + item.path)) return 'note';
     if (/\.(png|jpe?g|webp|gif)$/i.test(item.path)) return 'camera';
     return 'folder';
@@ -88,21 +90,24 @@
   function normalizeModules(data) {
     if (!Array.isArray(data.modules)) throw new Error('navigation.json 需要包含 modules 数组。');
     const ids = new Set();
-    return data.modules.map(item => {
+    const files = data.modules.map(item => {
       if (!item || !/^[a-z0-9][a-z0-9-]*$/.test(item.id || '') || ids.has(item.id)) throw new Error('模块 id 需唯一，且仅包含小写字母、数字和连字符。');
       if (typeof item.name !== 'string' || !item.name.trim() || typeof item.path !== 'string' || !item.path.trim()) throw new Error('模块需要填写 name 和 path。');
       const url = new URL(item.path, location.href);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('模块路径必须为网页地址或文件相对路径。');
       ids.add(item.id); return {id:item.id, name:item.name, path:item.path, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : []};
     });
+    return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'#analytics',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款']}];
   }
+  function openModule(event,item){if(!item.view||event.defaultPrevented||event.button>0||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;event.preventDefault();$('details-panel').classList.remove('is-open');route(item.view);}
   function buildModules() {
     $('module-nav').replaceChildren(); modules.forEach(item => {
-      const link = make('a', 'module-item'); link.href = item.path; link.title = item.name; link.append(icon('file'), make('span', 'nav-label', item.name)); $('module-nav').append(link);
+      const link = make('a', 'module-item'); link.href = item.path; link.title = item.name; if(item.view){link.dataset.view=item.view;if(activeView===item.view)link.setAttribute('aria-current','page');} link.addEventListener('click',event=>openModule(event,item));link.append(icon('file'), make('span', 'nav-label', item.name)); $('module-nav').append(link);
     });
   }
   function updateDetails(item) {
     $('detail-name').textContent = item.name; $('detail-description').textContent = item.description; $('detail-open').href = item.path;
+    $('detail-open').onclick=event=>openModule(event,item);
     $('details-panel').querySelector('.detail-symbol').replaceChildren(fileIllustration(item));
     $('detail-description').hidden = !item.description;
     $('detail-location').textContent = item.category; $('detail-filename').textContent = item.path.replace(/^\.\//, '');
@@ -112,7 +117,9 @@
     const favorite = favorites.has(item.id); $('detail-favorite').classList.toggle('is-favorite', favorite);
     $('detail-favorite').setAttribute('aria-pressed', String(favorite)); $('detail-favorite').setAttribute('aria-label', (favorite ? '取消收藏' : '收藏') + item.name); $('detail-favorite').title = favorite ? '取消收藏' : '收藏';
     $('detail-type').textContent = fileType(item.path);
-    $('detail-open').querySelector('span').textContent = /\.html?$/i.test(item.path) ? '打开工具' : '打开文件';
+    $('detail-open').querySelector('span').textContent = item.view ? '打开数据面板' : /\.html?$/i.test(item.path) ? '打开工具' : '打开文件';
+    $('detail-update').hidden=!!item.view; $('detail-delete').hidden=!!item.view;
+    if(item.view)$('detail-filename').textContent='工作台内置页面';
     $('detail-update').disabled = fileActionBusy(); $('detail-delete').disabled = fileActionBusy();
   }
   function selectFile(id) { selectedId = id; renderFiles(); $('details-panel').hidden = false; $('details-panel').classList.add('is-open'); }
@@ -124,14 +131,16 @@
   function createRow(item) {
     const row = make('article', 'file-row' + (selectedId === item.id ? ' is-selected' : '')); row.dataset.fileId = item.id; row.setAttribute('aria-label', item.name);
     row.dataset.artwork = fileArtwork(item);
-    const nameBox = make('div', 'file-name'), select = make('button', 'file-icon'); select.type = 'button'; select.setAttribute('aria-label', '查看' + item.name + '详情'); select.setAttribute('aria-pressed', String(selectedId === item.id)); select.append(fileIllustration(item)); select.addEventListener('click', () => selectFile(item.id));
+    const nameBox = make('div', 'file-name'), select = make('button', 'file-icon'); select.type = 'button'; select.setAttribute('aria-label', '查看' + item.name + '详情'); select.setAttribute('aria-pressed', String(selectedId === item.id)); select.append(fileIllustration(item)); select.addEventListener('click', () => {if(item.view){$('details-panel').classList.remove('is-open');route(item.view);}else selectFile(item.id);});
     const nameText = make('div', 'file-name-text'), link = make('a', 'file-title', item.name); link.href = item.path; nameText.append(link, make('p', 'file-description', item.description || fileType(item.path) + ' · ' + item.category)); nameBox.append(select, nameText);
+    link.addEventListener('click',event=>openModule(event,item));
+    if(item.view){row.classList.add('file-tool');select.setAttribute('aria-label','打开'+item.name);select.removeAttribute('aria-pressed');}
     const star = make('button', 'icon-button favorite-button' + (favorites.has(item.id) ? ' is-favorite' : '')); star.type = 'button'; star.title = favorites.has(item.id) ? '取消收藏' : '收藏'; star.setAttribute('aria-label', (favorites.has(item.id) ? '取消收藏' : '收藏') + item.name); star.setAttribute('aria-pressed', String(favorites.has(item.id))); star.append(icon('star')); star.addEventListener('click', () => toggleFavorite(item.id));
     const actions = make('div', 'file-actions'), update = make('button', 'file-update', '更新'), remove = make('button', 'file-update file-delete', '删除');
     update.type = 'button'; update.setAttribute('aria-label', '更新' + item.name); update.disabled = fileActionBusy();
     remove.type = 'button'; remove.setAttribute('aria-label', '删除' + item.name); remove.disabled = fileActionBusy();
-    update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); actions.append(update, remove, star);
-    row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) selectFile(item.id); }); return row;
+    update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); if(!item.view)actions.append(update, remove);actions.append(star);
+    row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) {if(item.view){$('details-panel').classList.remove('is-open');route(item.view);}else selectFile(item.id);} }); return row;
   }
   function renderFiles() {
     if (activeView === 'analytics') { $('details-panel').hidden=true; return; }
@@ -146,8 +155,9 @@
     $('empty-title').textContent = query ? '没有找到相关文件' : (activeView === 'favorites' ? '还没有收藏' : '还没有工具'); $('empty-description').textContent = query ? '试试其他关键词。' : (activeView === 'favorites' ? '点击文件旁的星标，把常用工具收藏到这里。' : '点击“上传文件”添加工具与资料。');
     $('details-panel').hidden = activeView === 'settings' || !visible.length; const selected = visible.find(item => item.id === selectedId); if (selected) updateDetails(selected);
   }
-  function route(view) {
+  function route(view,updateHistory=true) {
     if (!unlocked) return; const previousView=activeView; activeView = view;
+    if(updateHistory&&location.hash!=='#'+views[view])history.pushState(null,'','#'+views[view]);
     $('workspace-view').querySelector('.workspace-main').dataset.view = view;
     const labels = {home:['主页','','我的卡片'], all:['工具与资料','集中访问工作中需要的工具与文件。','全部文件'], analytics:['数据面板','','运营数据'], favorites:['收藏','把常用工具放在手边。','我的收藏'], settings:['设置','管理工作台的访问口令。','设置']};
     const [title,description,listTitle] = labels[view]; $('page-title').closest('.page-heading').hidden = view === 'home'; $('workspace-search-home').hidden = view === 'home'; $('page-title').textContent = title; $('page-description').textContent = description; $('breadcrumb-current').textContent = title; $('list-title-label').textContent = listTitle;
@@ -156,10 +166,12 @@
     $('analytics-view').hidden=view!=='analytics';
     if(view==='analytics'){$('page-title').closest('.page-heading').hidden=true;$('workspace-search-home').hidden=true;$('files-view').hidden=true;$('workspace-search').disabled=true;analytics.load();}
     if(view==='favorites'){cards.filter='favorite';cards.group='all';}else if(view==='home'&&previousView!==view){cards.filter='all';}cards.render();
-    ['home','all','analytics','favorites','settings'].forEach(name => { $('nav-' + name).classList.toggle('is-active', name === view); if (name === view) $('nav-' + name).setAttribute('aria-current','page'); else $('nav-' + name).removeAttribute('aria-current'); });
+    ['home','all','favorites','settings'].forEach(name => { const current=name===view||(name==='all'&&view==='analytics');$('nav-' + name).classList.toggle('is-active',current); if (current) $('nav-' + name).setAttribute('aria-current','page'); else $('nav-' + name).removeAttribute('aria-current'); });
+    document.querySelectorAll('#module-nav [data-view]').forEach(link=>{if(link.dataset.view===view)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');});
     document.title = title + ' · ICEMEN 工作台'; renderFiles(); if (view === 'home'||view==='favorites') cards.load();
   }
-  ['home','analytics','favorites','settings'].forEach(view => $('nav-' + view).addEventListener('click', () => { $('workspace-search').value = ''; $('details-panel').classList.remove('is-open'); route(view); }));
+  window.addEventListener('hashchange',()=>{if(unlocked){$('workspace-search').value='';$('details-panel').classList.remove('is-open');route(hashView(),false);}});
+  ['home','favorites','settings'].forEach(view => $('nav-' + view).addEventListener('click', () => { $('workspace-search').value = ''; $('details-panel').classList.remove('is-open'); route(view); }));
   let toolsExpanded = read('icemen.tools.expanded') === 'true';
   function applyToolsExpanded(){ $('module-nav').hidden=!toolsExpanded; $('nav-all').setAttribute('aria-expanded',String(toolsExpanded)); }
   $('nav-all').addEventListener('click',()=>{
@@ -201,6 +213,7 @@
   window.addEventListener('storage', event => { if (event.key === FAVORITES_KEY || event.key === null) { try { const saved = JSON.parse(read(FAVORITES_KEY) || '[]'); favorites = new Set(Array.isArray(saved) ? saved : []); } catch (_) { favorites = new Set(); } if (unlocked) renderFiles(); } });
   window.addEventListener('pageshow', () => { if (unlocked) checkSession(); }); document.addEventListener('visibilitychange', () => { if (!document.hidden && unlocked) checkSession(); });
   function fileType(path) {
+    if(path==='#analytics')return '数据面板';
     const extension = path.split('.').pop().toLowerCase();
     if (['html','htm'].includes(extension)) return 'HTML 页面';
     if (['png','jpg','jpeg','webp','gif'].includes(extension)) return '图片';
@@ -249,6 +262,7 @@
     } finally { $('github-connect-submit').disabled = false; }
   });
   async function openUpload(mode, moduleId) {
+    if(modules.find(item=>item.id===moduleId)?.view)return;
     if (!unlocked || fileActionBusy()) return;
     const generation = sessionGeneration; fileActionPreparing = true; $('upload-create').disabled = true; renderFiles();
     try {
@@ -286,6 +300,7 @@
     if (file && uploadContext?.mode === 'create' && !$('upload-name').value) $('upload-name').value = file.name.replace(/\.[^.]+$/,'');
   });
   async function openDelete(moduleId) {
+    if(modules.find(item=>item.id===moduleId)?.view)return;
     if (!unlocked || fileActionBusy()) return;
     const generation = sessionGeneration; fileActionPreparing = true; $('upload-create').disabled = true; renderFiles();
     try {
