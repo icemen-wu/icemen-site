@@ -22,6 +22,8 @@
       $('orders-query').onsubmit=e=>{e.preventDefault();clearTimeout(this.timer);this.page=1;this.load(true);};
       for(const button of document.querySelectorAll('[data-orders-days]'))button.onclick=()=>this.quick(button.dataset.ordersDays);
       for(const button of document.querySelectorAll('[data-orders-dims]'))button.onclick=()=>{const values=button.dataset.ordersDims.split('+');for(let i=0;i<3;i++)$('orders-dim'+(i+1)).value=values[i]||'';this.page=1;this.load();};
+      this.visibleFilters=ui.readPreference('icemen.orders.visible-filters.v1',filterKeys);if(!Array.isArray(this.visibleFilters))this.visibleFilters=[...filterKeys];
+      $('orders-filter-visibility').onclick=()=>ui.choose('筛选项显示设置',filterKeys.map(key=>[key,dims[key]]),this.visibleFilters,selected=>{this.visibleFilters=selected;ui.savePreference('icemen.orders.visible-filters.v1',selected);this.renderFilters(this.data?.options||{},true);},{note:'隐藏只影响显示，已选条件继续生效，并在下方条件标签中保留。'});
       $('orders-labels').onclick=()=>this.editLabels();
       $('orders-clear').onclick=()=>{this.filters={};this.renderFilters(this.data?.options||{},true);this.schedule();};
       $('orders-sync').onclick=()=>this.sync();$('orders-export').onclick=()=>this.export(false);$('orders-export-details').onclick=()=>this.export(true);
@@ -70,7 +72,7 @@
         for(const value of options[key]||[]){const label=node('label'),input=node('input');input.type='checkbox';input.checked=!!this.filters[key]?.includes(value);input.value=value;const text=node('span','',this.display(key,value));label.append(input,text);list.append(label);input.onchange=()=>{const values=new Set(this.filters[key]||[]);if(input.checked){if(values.size>=100){input.checked=false;this.announce('每项最多选择 100 个值，可使用搜索缩小范围。');return;}values.add(value);}else values.delete(value);if(values.size)this.filters[key]=[...values];else delete this.filters[key];update();this.schedule();};}
         if(!list.children.length)list.append(node('p','','同步后显示可选值'));
         search.oninput=()=>{for(const label of list.querySelectorAll('label'))label.hidden=!label.textContent.toLocaleLowerCase().includes(search.value.toLocaleLowerCase());};
-        box.append(search,all,list);wrap.append(summary,box);return wrap;}));
+        box.append(search,all,list);wrap.append(summary,box);wrap.hidden=!this.visibleFilters.includes(key);return wrap;}));
     }
     renderChips(){const root=$('orders-chips');root.replaceChildren();for(const [key,values]of Object.entries(this.filters))for(const value of values){const b=node('button','orders-chip',dims[key]+'：'+this.display(key,value)+' ×');b.type='button';b.onclick=()=>{this.filters[key]=this.filters[key].filter(v=>v!==value);if(!this.filters[key].length)delete this.filters[key];this.renderFilters(this.data.options,true);this.schedule();};root.append(b);}}
     trendRows(){const rows=this.data?.trend||[],cycle=$('orders-cycle').value;if(cycle==='day')return rows;const groups=new Map();for(const r of rows){const date=new Date(r.name+'T00:00:00Z'),day=date.getUTCDay(),key=cycle==='month'?r.name.slice(0,7):shift(r.name,-((day+6)%7));if(!groups.has(key))groups.set(key,{name:key,amount:0,itemAmount:0,quantity:0,orderCount:0});const g=groups.get(key);for(const f of ['amount','itemAmount','quantity','orderCount'])g[f]=g[f]===null||r[f]===null?null:g[f]+r[f];}return [...groups.values()];}
@@ -94,9 +96,9 @@
       const rows=matrix.rows.map(row=>({name:this.rowName(row.total),key:row.key,total:row.total[metric],...Object.fromEntries(matrix.dates.map(day=>[day,row.days[day]?row.days[day][metric]:0]))})).sort((a,b)=>ui.compare(a,b,sort,order));
       const head=node('thead'),tr=node('tr'),body=node('tbody'),change=(key,direction)=>{this.matrixSort=key;this.matrixOrder=direction;this.renderMatrix();};
       for(const [key,label]of [['name','分析维度'],...matrix.dates.map(day=>[day,day]),['total','区间合计']])tr.append(ui.header(label,key,sort,order,change));head.append(tr);
-      const max=rows.reduce((max,row)=>matrix.dates.reduce((value,day)=>Math.max(value,Math.abs(row[day]||0)),max),1);for(const row of rows){const tr=node('tr');for(const key of ['name',...matrix.dates,'total']){const td=node('td','',key==='name'?row.name:money(row[key]));if(key==='name')td.title=this.rowName(row);else if(key!=='total'&&row[key]!==null){td.style.background='rgba(113,168,154,'+(.03+.18*Math.abs(row[key])/max)+')';}tr.append(td);}body.append(tr);}
+      const max=rows.reduce((max,row)=>matrix.dates.reduce((value,day)=>Math.max(value,Math.abs(row[day]||0)),max),1);for(const row of rows){const tr=node('tr');tr.dataset.rowKey=row.key;for(const key of ['name',...matrix.dates,'total']){const td=node('td','',key==='name'?row.name:money(row[key]));if(key==='name')td.title=row.name;else if(key!=='total'&&row[key]!==null){td.style.background='rgba(113,168,154,'+(.03+.18*Math.abs(row[key])/max)+')';}tr.append(td);}body.append(tr);}
       if(!rows.length){const tr=node('tr'),td=node('td','','没有符合筛选条件的记录');td.colSpan=matrix.dates.length+2;tr.append(td);body.append(tr);}
-      $('orders-matrix').replaceChildren(head,body);$('orders-matrix-status').textContent=rows.length+' 个维度分组 × '+matrix.dates.length+' 天 · '+metricNames[metric]+' · '+(this.zone==='Europe/Berlin'?'德国自然日':'中国自然日');$('orders-matrix-export').disabled=!this.currentResult;
+      $('orders-matrix').replaceChildren(head,body);ui.resizeTable($('orders-matrix'),[['name','分析维度'],...matrix.dates.map(day=>[day,day]),['total','区间合计']],$('orders-matrix-dim').value==='current'?this.data.scope.dimension:$('orders-matrix-dim').value);$('orders-matrix-status').textContent=rows.length+' 个维度分组 × '+matrix.dates.length+' 天 · '+metricNames[metric]+' · '+(this.zone==='Europe/Berlin'?'德国自然日':'中国自然日');$('orders-matrix-export').disabled=!this.currentResult;
     }
     async exportMatrix(){
       if(!this.currentResult||!this.matrixCurrent)return;const p=this.params(),dim=$('orders-matrix-dim').value;if(dim!=='current')p.set('dimension',dim);p.set('kind','matrix');p.set('matrixMetric',$('orders-matrix-metric').value);p.set('matrixSort',this.matrixSort||'total');p.set('matrixOrder',this.matrixOrder||'desc');
@@ -106,6 +108,10 @@
     async export(details){if(!this.currentResult)return;const epoch=this.epoch;try{const params=this.params();if(details)params.set('kind','details');const blob=await this.download('/api/analytics/orders/export?'+params);if(epoch!==this.epoch)return;const url=URL.createObjectURL(blob),a=node('a');a.href=url;a.download='订单分析-'+$('orders-from').value+'-'+$('orders-to').value+(details?'-商品明细':'-维度汇总')+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);this.announce('已下载当前日期、时区和全部筛选条件下的完整数据。');}catch(e){if(e.status===401)this.expire();else this.announce(e.message);}}
     display(key,value){
       if(value==='未提供')return value;const custom=this.labels[key]?.[value];if(typeof custom==='string'&&custom.trim())return custom.trim();
+      const code=String(value),platforms={'1':'亚马逊平台','10002':'迪卡侬平台','75':'Kaufland平台','90':'OTTO平台'};
+      if(['order_status','shipping_status'].includes(key)&&['0','2'].includes(code))return code==='0'?'已发货':'未发货';
+      if(key==='source'&&platforms[code])return platforms[code];
+      if(key==='platform'&&platforms[code.replace(/^来源 #/,'')])return platforms[code.replace(/^来源 #/,'')];
       if(key==='paid')return value==='1'?'已付款（1）':value==='0'?'未付款（0）':'支付状态（编码 '+value+'）';
       if(key==='order_status')return '订单状态（编码 '+value+'）';if(key==='shipping_status')return '包裹 / 发货状态（编码 '+value+'）';if(key==='source')return '订单来源（编码 '+value+'）';
       if(key==='platform'&&/^来源 #/.test(value))return '待识别销售平台（来源 '+value.slice(4)+'）';return value;

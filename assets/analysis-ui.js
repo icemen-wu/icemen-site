@@ -8,7 +8,7 @@
   function header(label,key,sort,order,change){
     const th=node('th'),wrap=node('span','analysis-sort-heading');wrap.append(node('span','',label));
     th.setAttribute('aria-sort',sort===key?(order==='asc'?'ascending':'descending'):'none');
-    for(const [direction,text]of [['asc','↑'],['desc','↓']]){const b=node('button','analysis-sort',text);b.type='button';b.setAttribute('aria-label',label+(direction==='asc'?'升序':'降序'));b.title=b.getAttribute('aria-label');b.setAttribute('aria-pressed',String(sort===key&&order===direction));b.onclick=()=>change(key,direction);wrap.append(b);}th.append(wrap);return th;
+    const active=sort===key,direction=active&&order==='asc'?'desc':'asc',b=node('button','analysis-sort',active&&order==='asc'?'↑':'↓');b.type='button';b.setAttribute('aria-label',label+(direction==='asc'?'升序':'降序'));b.title=(active?'当前'+(order==='asc'?'升序':'降序')+'；':'')+'点击'+(direction==='asc'?'升序':'降序');b.setAttribute('aria-pressed',String(active));b.onclick=()=>change(key,direction);wrap.append(b);th.append(wrap);return th;
   }
   function tooltip(root,chart,{rows,width,height,left,right,top,bottom,x,lines}){
     if(!rows.length)return;
@@ -25,5 +25,28 @@
     let controls=root.previousElementSibling;if(!controls?.classList.contains('analysis-rank-controls')){controls=node('div','analysis-rank-controls');root.before(controls);}controls.replaceChildren();
     for(const [key,label]of fields)controls.append(header(label,key,state.key,state.order,change).firstChild);
   }
-  window.IcemenAnalysisUI={compare,header,tooltip,rankControls};
+  function readPreference(key,fallback){try{const value=JSON.parse(localStorage.getItem(key));return value??fallback;}catch(_){return fallback;}}
+  function savePreference(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch(_){}}
+  function choose(title,choices,selected,change,{note='',minimum=0}={}){
+    const dialog=node('dialog','analysis-label-dialog analysis-choice-dialog'),heading=node('h2','',title),list=node('div','analysis-choice-list'),close=node('button','secondary-button','完成'),all=node('button','secondary-button','显示全部'),actions=node('div','analysis-choice-actions');
+    const titleId='analysis-choice-title';heading.id=titleId;dialog.setAttribute('aria-labelledby',titleId);const inputs=[];
+    for(const [key,label]of choices){const row=node('label'),input=node('input');input.type='checkbox';input.value=key;input.checked=selected.includes(key);input.onchange=()=>{if(inputs.filter(i=>i.checked).length<minimum){input.checked=true;return;}change(inputs.filter(i=>i.checked).map(i=>i.value));};inputs.push(input);row.append(input,node('span','',label));list.append(row);}
+    all.type=close.type='button';all.onclick=()=>{for(const input of inputs)input.checked=true;change(inputs.map(i=>i.value));};close.onclick=()=>dialog.close();actions.append(all,close);dialog.append(heading,node('p','',note),list,actions);dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+  }
+  // Column and row boundaries work independently of the dashboard layout switch.
+  function resizeTable(table,fields,context=''){
+    const storageKey='icemen.analysis.table-sizes.v1',id=table.id+':'+context,all=readPreference(storageKey,{}),raw=all?.[id],sizes=raw&&typeof raw==='object'?raw:{};sizes.cols??={};sizes.rows??={};
+    table.classList.add('analysis-resizable-table');const cols=node('colgroup'),widths=fields.map(([key])=>Number.isFinite(sizes.cols[key])?Math.max(60,Math.min(1200,sizes.cols[key])):key==='name'?230:160);
+    fields.forEach(()=>cols.append(node('col')));table.prepend(cols);
+    const setWidths=()=>{widths.forEach((w,i)=>cols.children[i].style.width=w+'px');table.style.width=widths.reduce((a,b)=>a+b,0)+'px';};setWidths();
+    const persist=()=>{const latest=readPreference(storageKey,{});latest[id]=sizes;savePreference(storageKey,latest);};
+    const handle=(cell,axis,label,value,update,reset)=>{const grip=node('span','analysis-cell-resize analysis-cell-resize-'+axis);grip.tabIndex=0;grip.setAttribute('role','separator');grip.setAttribute('aria-orientation',axis==='col'?'vertical':'horizontal');grip.setAttribute('aria-label',label);grip.title=label+'；双击恢复默认；方向键微调';
+      const apply=v=>{const next=Math.round(Math.max(axis==='col'?60:28,Math.min(axis==='col'?1200:400,v)));update(next);grip.setAttribute('aria-valuenow',String(next));};grip.setAttribute('aria-valuenow',String(value()));grip.setAttribute('aria-valuemin',axis==='col'?'60':'28');grip.setAttribute('aria-valuemax',axis==='col'?'1200':'400');
+      grip.onpointerdown=e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();const start=axis==='col'?e.clientX:e.clientY,initial=value();grip.setPointerCapture(e.pointerId);table.classList.add('analysis-cell-resizing');const move=e=>apply(initial+(axis==='col'?e.clientX:e.clientY)-start),end=()=>{table.classList.remove('analysis-cell-resizing');grip.removeEventListener('pointermove',move);grip.removeEventListener('pointerup',end);grip.removeEventListener('pointercancel',end);persist();};grip.addEventListener('pointermove',move);grip.addEventListener('pointerup',end);grip.addEventListener('pointercancel',end);};
+      grip.onclick=e=>e.stopPropagation();grip.ondblclick=e=>{e.preventDefault();e.stopPropagation();reset();persist();};grip.onkeydown=e=>{const keys=axis==='col'?['ArrowLeft','ArrowRight']:['ArrowUp','ArrowDown'];if(!keys.includes(e.key))return;e.preventDefault();e.stopPropagation();apply(value()+(e.key===keys[1]?8:-8));persist();};cell.append(grip);
+    };
+    [...table.tHead.rows[0].cells].forEach((cell,i)=>handle(cell,'col','调整'+fields[i][1]+'列宽',()=>widths[i],v=>{widths[i]=v;sizes.cols[fields[i][0]]=v;setWidths();},()=>{delete sizes.cols[fields[i][0]];widths[i]=fields[i][0]==='name'?230:160;setWidths();}));
+    for(const row of [table.tHead.rows[0],...table.tBodies[0].rows]){if(!row.cells.length||row.cells[0].colSpan>1)continue;const key=row.parentElement.tagName==='THEAD'?'__header':row.dataset.rowKey;if(!key)continue;const saved=sizes.rows[key];if(Number.isFinite(saved))row.style.height=Math.max(28,Math.min(400,saved))+'px';handle(row.cells[0],'row','调整'+(key==='__header'?'表头':row.cells[0].textContent)+'行高',()=>row.getBoundingClientRect().height,v=>{row.style.height=v+'px';sizes.rows[key]=v;},()=>{delete sizes.rows[key];row.style.height='';});}
+  }
+  window.IcemenAnalysisUI={compare,header,tooltip,rankControls,readPreference,savePreference,choose,resizeTable};
 })();
