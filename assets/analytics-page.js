@@ -35,7 +35,7 @@
       const sharedOptions={request:(path,body)=>request(path,body),download:path=>request(path,undefined,true),announce,expire:()=>unavailable('此专属链接已失效，请使用新的专属链接。')};
       panel=new window.IcemenAnalytics({...sharedOptions,active:()=>!document.hidden&&activeReport==='finance'});
       orders=new window.IcemenOrders({...sharedOptions,active:()=>!document.hidden&&activeReport==='orders'});
-      for(const report of ['orders','finance'])$('tab-'+report).onclick=()=>{activeReport=report;$('orders-view').hidden=report!=='orders';$('finance-view').hidden=report!=='finance';for(const name of ['orders','finance'])$('tab-'+name).setAttribute('aria-pressed',String(report===name));if(report==='orders')orders.load();else if(!panel.range)panel.load();};
+      for(const report of ['orders','finance'])$('tab-'+report).onclick=()=>{activeReport=report;$('orders-view').hidden=report!=='orders';$('orders-meta').hidden=report!=='orders';$('finance-meta').hidden=report!=='finance';$('finance-view').hidden=report!=='finance';for(const name of ['orders','finance'])$('tab-'+name).setAttribute('aria-pressed',String(report===name));if(report==='orders')orders.load();else if(!panel.range)panel.load();};
       $('panel-access-message').hidden=true;$('analytics-view').hidden=false;await orders.load();
     }catch(error){unavailable(error.message||'数据面板暂时无法打开，请刷新重试。');}
   }

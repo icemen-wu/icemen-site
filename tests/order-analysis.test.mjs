@@ -16,6 +16,16 @@ assert.equal(result.detail.reduce((sum,row)=>sum+(row.orderAmount||0),0),200,'An
 assert.equal(analyzeOrders(rows,query).detail[0].localTime,'2026-12-08 00:00:00');
 result=analyzeOrders(rows,{...query,dimension:'market+brand+model',filters:{store:['店铺甲'],brand:['品牌甲'],model:['M1'],country:['DE']}});assert.equal(result.groups.length,1);assert.equal(result.groups[0].orderCount,2);
 assert.equal(analyzeOrders(rows,{...query,filters:{store:['不存在']}}).totals.orderCount,0);
+const matrix=analyzeOrders(rows,{...query,matrix:true,range:{from:'2026-12-08',to:'2026-12-09'}}).matrix;
+assert.deepEqual(matrix.dates,['2026-12-08','2026-12-09']);
+const channelA=matrix.rows.find(r=>r.total.values.channel_sku==='CH-A'),channelB=matrix.rows.find(r=>r.total.values.channel_sku==='CH-B');
+assert.equal(channelA.days['2026-12-08'].amount,null,'Missing amounts must remain missing in each date cell.');
+assert.equal(channelA.days['2026-12-08'].orderCount,2);
+assert.equal(channelA.days['2026-12-09'].amount,20,'Berlin midnight controls the matrix date too.');
+assert.equal(channelB.days['2026-12-08'].quantity,1);
+assert.equal(channelB.days['2026-12-09'],undefined,'A fully covered day with no matching group is distinct from a missing monetary field.');
+const wholeOrder=analyzeOrders(rows,{...query,matrix:true,dimension:'store',zone:'Asia/Shanghai'}).matrix.rows[0];
+assert.equal(wholeOrder.days['2026-12-08'].amount,200,'Multiple items cannot duplicate whole-order date cells.');
 const safe=normalizeOrders({status:'complete',receipt:{complete:true,total:1},rows:[{...rows[1],email:'never-persist',items:[{...rows[1].items[0],buyer:'never-persist'}]}]},'2026-12-08','pay_time',(s,c,m)=>{throw new Error(m);});
 assert.ok(!JSON.stringify(safe).includes('never-persist'));
 console.log('Real day boundaries, 23/25-hour DST days, channel-SKU filters, cross dimensions, distinct orders, null propagation and field allowlists verified.');

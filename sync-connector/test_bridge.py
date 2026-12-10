@@ -12,6 +12,33 @@ def packet(meta, rows):
 
 
 class BridgeTests(unittest.TestCase):
+    def test_financial_attributes_do_not_change_financial_measures(self):
+        rows=[{'group_name':'A','profit_gross':-12.34,'income_gross':100}, {'group_name':'未知','profit_gross':None}]
+        cache={'A':{'at':100,'model':'M','brand':'B','category':'C','market':'DE','developer':'D','grade':'A'}}
+        bridge.enrich_finance_products(object(),rows,cache,100)
+        self.assertEqual(rows[0]['model'],'M')
+        self.assertEqual(rows[0]['profit_gross'],-12.34)
+        self.assertIsNone(rows[1]['profit_gross'])
+
+    def test_sales_platform_is_from_exact_account_not_customer_source_id(self):
+        class Fake:
+            def call(self,name,args):
+                return packet({'total':'2','completeness':{'status':'complete','safe_for_aggregate':True},'query_context':{'filters':args['filters']}},[
+                    {'isa_id':'1','account':'测试店铺','platform_code':'平台甲'},
+                    {'isa_id':'2','account':'测试店铺-其他','platform_code':'平台乙'}])
+        rows=[{'store':'测试店铺','platform':'来源 #90'}]
+        bridge.enrich_order_platforms(Fake(),rows,{},100)
+        self.assertEqual(rows[0]['platform'],'平台甲')
+        self.assertEqual(rows[0]['source'],'90')
+        class Ambiguous:
+            def call(self,name,args):
+                return packet({'total':'2','completeness':{'status':'complete','safe_for_aggregate':True},'query_context':{'filters':args['filters']}},[
+                    {'isa_id':'1','account':'测试店铺','platform_code':'平台甲'},
+                    {'isa_id':'2','account':'测试店铺','platform_code':'平台乙'}])
+        unresolved=[{'store':'测试店铺','platform':'来源 #90'}]
+        bridge.enrich_order_platforms(Ambiguous(),unresolved,{},100)
+        self.assertEqual(unresolved[0]['platform'],'来源 #90')
+
     def test_manual_order_refresh_bypasses_local_cache(self):
         for force in (False,True):
             with tempfile.TemporaryDirectory() as directory:
@@ -53,6 +80,17 @@ class BridgeTests(unittest.TestCase):
         bridge.enrich_orders(Fake(),rows,{},100)
         self.assertEqual(rows[0]['items'][0]['brand'],'品牌')
         self.assertEqual(rows[0]['items'][0]['market'],'DE')
+
+    def test_catalog_ignores_erp_alias_matches_and_keeps_absent_attributes_unknown(self):
+        class Fake:
+            def call(self,name,args):
+                row=dict(sku='A-ALIAS',pc_name='wrong',sm_name='wrong',sb_name='wrong',developer_name='wrong',grade='wrong',country_code='wrong')
+                return packet({'total':1,'completeness':{'status':'complete','safe_for_aggregate':True}},[row])
+        rows=[{'items':[{'sku':'A','amount':10}]}];cache={}
+        bridge.enrich_orders(Fake(),rows,cache,100)
+        self.assertEqual(rows[0]['items'][0]['model'],'')
+        self.assertEqual(rows[0]['items'][0]['amount'],10)
+        self.assertNotIn('A-ALIAS',cache)
 
     def test_day_cache_avoids_requerying_complete_historical_days(self):
         dataset={'status':'complete','rows':[],'receipt':{'complete':True,'total':0}}

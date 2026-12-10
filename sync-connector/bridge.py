@@ -320,6 +320,10 @@ def merge_day_datasets(days):
             grouped = {}
             for row in rows:
                 target = grouped.setdefault(row['group_name'], {'group_name': row['group_name'], **{field: 0 for field in METRICS}})
+                if name == 'products':
+                    for field in ('category', 'brand', 'model', 'developer', 'market', 'grade'):
+                        if row.get(field):
+                            target[field] = row[field]
                 for field in METRICS:
                     raw = row[field]
                     try:
@@ -384,14 +388,27 @@ def process_job(cloud, mcp_config, job, cache_dir=None):
         end = dt.date.fromisoformat(job['range']['to'])
         dates = [(end-dt.timedelta(days=index)).isoformat() for index in range((end-start).days+1)]
         days = []
+        catalog_path = cache_dir.parent/'order-cache'/'catalog.json'
+        try:
+            catalog = json.loads(catalog_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            catalog = {}
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             for day in pool.map(lambda date: collect_cached_day(mcp, date, cache_dir), dates):
+                products = day['datasets']['products']
+                if products['status'] == 'complete':
+                    try:
+                        enrich_finance_products(mcp, products['rows'], catalog, time.time())
+                        catalog_path.parent.mkdir(parents=True, exist_ok=True)
+                        catalog_path.write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
+                    except SyncError:
+                        logging.warning('Financial product attributes unavailable; retaining original financial metrics')
                 days.append(day)
                 if day['datasets']['daily']['status'] == 'complete':
-                    cloud.post('day', {**job, 'day': day['day'], 'datasets': day['datasets'], 'fetchedAt': day['fetchedAt']})
+                    cloud.post('day', {**job, 'metadataVersion': 2, 'day': day['day'], 'datasets': day['datasets'], 'fetchedAt': day['fetchedAt']})
                 logging.info('Day cache synchronized: %s; progress: %s / %s', day['day'], len(days), len(dates))
         datasets = merge_day_datasets(days)
-        cloud.post('result', {**job, 'datasets': datasets})
+        cloud.post('result', {**job, 'metadataVersion': 2, 'datasets': datasets})
         logging.info('Sync completed: %s to %s; complete datasets: %s', job['range']['from'], job['range']['to'],
                      ','.join(name for name, value in datasets.items() if value['status'] == 'complete'))
     except (SyncError, ValueError, KeyError):
@@ -479,7 +496,7 @@ def collect_orders(mcp, day, basis):
                'originalAmount': amount, 'currency': str(row['currency']), 'store': str(row['account'] or ''),
                'platform': '来源 #'+str(row['order_source_id']), 'country': str(row['country_code'] or ''),
                'seller': str(row['sales_user_name'] or ''), 'department': str(row['sales_group_name'] or ''),
-               'paid': str(row['is_pay']), 'order_status': str(row['order_status']),
+               'source': str(row['order_source_id']), 'paid': str(row['is_pay']), 'order_status': str(row['order_status']),
                'shipping_status': str(row['order_state']), 'items': []}
         if not isinstance(row['product_list'], list):
             raise SyncError('订单商品明细不可用')
@@ -502,9 +519,15 @@ def enrich_orders(mcp, orders, cache, now):
             'filters': {'sku': ','.join(batch), 'sku_match': 'exact'}, 'fields': CATALOG_FIELDS,
             'page': 1, 'page_size': 200, 'apply_defaults': True}))
         c = meta.get('completeness', {})
-        if c.get('status')!='complete' or not c.get('safe_for_aggregate') or meta.get('missing_fields') or int(meta['total'])!=len(rows) or len({r['sku'] for r in rows})!=len(rows) or any(r['sku'] not in batch for r in rows):
+        if c.get('status')!='complete' or not c.get('safe_for_aggregate') or meta.get('missing_fields') or int(meta['total'])!=len(rows) or len({r['sku'] for r in rows})!=len(rows):
             raise SyncError('SKU 属性未完整返回')
+        # Some ERP SKU searches also return aliases. Join only literal requested SKUs.
+        # Cache absent attributes explicitly; never substitute an alias or invent metrics.
+        for sku in batch:
+            cache[sku] = {'at': now}
         for row in rows:
+            if row['sku'] not in batch:
+                continue
             cache[row['sku']] = {'at': now, 'category': row['pc_name'], 'brand': row['sb_name'],
                 'model': row['sm_name'], 'developer': row['developer_name'], 'grade': row['grade'], 'market': row['country_code']}
     for order in orders:
@@ -513,6 +536,40 @@ def enrich_orders(mcp, orders, cache, now):
             for field in ('category', 'brand', 'model', 'developer', 'grade', 'market'):
                 item[field] = str(meta.get(field) or item.get(field) or '')
     return orders
+
+
+def enrich_order_platforms(mcp, orders, cache, now):
+    module = '系统/基础数据/销售渠道管理'
+    for account in sorted({o['store'] for o in orders if o.get('store')}):
+        entry = cache.get(account)
+        if entry and 0 <= now-entry.get('at', 0) < 86400:
+            continue
+        filters = {'account': account, 'account_status': ''}
+        meta, rows = parse_result(mcp.call('query_module', {'module': module, 'filters': filters,
+            'fields': ['isa_id', 'account', 'platform_code'], 'page': 1, 'page_size': 200, 'apply_defaults': True}))
+        c = meta.get('completeness', {})
+        if c.get('status') != 'complete' or not c.get('safe_for_aggregate') or meta.get('missing_fields') or int(meta['total']) != len(rows) or any(meta.get('query_context', {}).get('filters', {}).get(k) != v for k, v in filters.items()):
+            raise SyncError('销售平台名称未通过完整性校验')
+        exact = {r['platform_code'] for r in rows if r.get('account') == account and r.get('platform_code')}
+        if len(exact) == 1:
+            cache[account] = {'at': now, 'platform': str(next(iter(exact)))}
+    for order in orders:
+        if not order.get('source') and str(order.get('platform', '')).startswith('来源 #'):
+            order['source'] = order['platform'][4:]
+        entry = cache.get(order.get('store'))
+        if entry and entry.get('platform'):
+            order['platform'] = entry['platform']
+    return orders
+
+
+def enrich_finance_products(mcp, rows, catalog, now):
+    # Financial measures retain their original SKU grain; only catalog attributes are joined.
+    valid = [row for row in rows if row.get('group_name') and row['group_name'] not in ('未知', '未提供')]
+    items = [{'sku': str(row['group_name'])} for row in valid]
+    enrich_orders(mcp, [{'items': items}], catalog, now)
+    for row, item in zip(valid, items):
+        for field in ('category', 'brand', 'model', 'developer', 'market', 'grade'):
+            row[field] = item.get(field, '')
 
 
 def process_orders_job(cloud, mcp_config, job, private):
@@ -532,6 +589,10 @@ def process_orders_job(cloud, mcp_config, job, private):
             catalog = json.loads((folder/'catalog.json').read_text(encoding='utf-8'))
         except (OSError, ValueError):
             catalog = {}
+        try:
+            platforms = json.loads((folder/'platforms.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            platforms = {}
         start, end = dt.date.fromisoformat(job['range']['from']), dt.date.fromisoformat(job['range']['to'])
         dates = [(end-dt.timedelta(days=n)).isoformat() for n in range((end-start).days+1)]
         for day in dates:
@@ -554,7 +615,15 @@ def process_orders_job(cloud, mcp_config, job, private):
                     tmp.write_text(json.dumps(cached, ensure_ascii=False), encoding='utf-8')
                     tmp.replace(path)
                     (folder/'catalog.json').write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
-                cloud.post('orders-day', {**job, 'day': day, 'basis': basis, 'orders': cached['orders'],
+                try:
+                    enrich_order_platforms(mcp, cached['orders']['rows'], platforms, now)
+                    (folder/'platforms.json').write_text(json.dumps(platforms, ensure_ascii=False), encoding='utf-8')
+                    tmp = path.with_suffix('.tmp')
+                    tmp.write_text(json.dumps(cached, ensure_ascii=False), encoding='utf-8')
+                    tmp.replace(path)
+                except SyncError:
+                    logging.warning('Sales platform labels unavailable; retaining ERP source codes')
+                cloud.post('orders-day', {**job, 'metadataVersion': 2, 'day': day, 'basis': basis, 'orders': cached['orders'],
                     'fetchedAt': dt.datetime.fromtimestamp(cached['at'], dt.timezone.utc).isoformat()})
             logging.info('Order day synchronized: %s; progress: %s / %s', day, dates.index(day)+1, len(dates))
         cloud.post('orders-result', job)

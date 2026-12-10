@@ -21,4 +21,16 @@ const r=await ok('/api/analytics/orders'+query,undefined,page);assert.equal(r.re
 const csv=await (await api('/api/analytics/orders/export'+query+'&kind=details',undefined,page)).text();assert.match(csv,/渠道SKU/);assert.match(csv,/channel/);assert.equal(csv.split('\r\n').length,2);
 assert.equal((await ok('/api/analytics/orders'+query+'&channel_sku=absent',undefined,page)).totals.orderCount,0);
 assert.equal((await api('/api/analytics/orders'+query.replace('store%2Bchannel_sku','unknown'),undefined,page)).status,400);
+const matrixResult=await ok('/api/analytics/orders'+query+'&matrix=1',undefined,page);
+assert.deepEqual(matrixResult.matrix.dates,['2026-12-08']);assert.equal(matrixResult.matrix.rows[0].days['2026-12-08'].amount,100);
+const matrixCSV=await (await api('/api/analytics/orders/export'+query+'&kind=matrix&matrixMetric=quantity',undefined,page)).text();
+assert.match(matrixCSV,/2026-12-08/);assert.match(matrixCSV,/区间合计/);assert.equal(matrixCSV.split('\r\n').length,2);
+await ok('/api/analytics/orders/sync',{from:'2026-12-08',to:'2026-12-08',zone:'Europe/Berlin',force:true},page);
+const job2=(await ok('/api/analytics/bridge/poll',{},key)).job;
+const many=Array.from({length:83},(_,i)=>({...make('2026-12-08','pay_time',i),id:'row-'+i,store:'店铺 '+String(i).padStart(3,'0')}));
+await ok('/api/analytics/bridge/orders-day',{...job2,day:'2026-12-08',basis:'pay_time',orders:{status:'complete',rows:many,receipt:{complete:true,total:many.length}}},key);
+const allQuery=query.replace('store%2Bchannel_sku','store');
+assert.equal((await ok('/api/analytics/orders'+allQuery,undefined,page)).groups.length,50);
+const all=await ok('/api/analytics/orders'+allQuery+'&all=1&metric=name&order=asc',undefined,page);
+assert.equal(all.groups.length,83);assert.equal(all.groups[0].name,'店铺 000');assert.equal(all.groups.at(-1).name,'店铺 082');
 console.log('Protected order endpoints, missing coverage, adjacent China day for Berlin, three bases, bridge scope, cross dimensions and CSV verified.');

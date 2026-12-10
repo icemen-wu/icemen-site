@@ -41,6 +41,7 @@ function normalizeSet(name,set,range,fail){
       if(!result.id||result.apply_time.slice(0,10)<range.from||result.apply_time.slice(0,10)>range.to)fail(400,'wrong_data_scope','退款数据日期或记录标识不符。');
     }else{
       result={group_name:text(row.group_name),...Object.fromEntries(METRICS.map(k=>[k,numeric(row[k])]))};
+      if(name==='products')for(const key of ['category','brand','model','developer','market','grade'])result[key]=text(row[key],100);
       if(!result.group_name||/汇总/.test(result.group_name))fail(400,'summary_in_details','同步明细中含有汇总行。');
       if(name==='daily'&&(!/^\d{4}-\d{2}-\d{2}$/.test(result.group_name)||result.group_name<range.from||result.group_name>range.to))fail(400,'wrong_data_scope','销售数据日期范围不符。');
     }
@@ -123,7 +124,7 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
     const body=await readJson(request);await storage.put(PREFIX+'connector',{lastSeen:Date.now()});
     if(path.endsWith('/poll')){
       const orderJob=await pollOrders(storage,body.refreshDefault===true);if(orderJob)return json({job:orderJob});
-      if(body.refreshDefault===true){const range=rangeOf(defaultRange(),fail),snapshot=await storage.get(PREFIX+'snapshot:'+range.key),old=await storage.get(PREFIX+'job:'+range.key);if((!snapshot||Date.now()-Date.parse(snapshot.updatedAt)>30*60000)&&(!old||old.status==='complete'||Date.now()-old.createdAt>30*60000))await queueJob(storage,range);}
+      if(body.refreshDefault===true){const range=rangeOf(defaultRange(),fail),snapshot=await storage.get(PREFIX+'snapshot:'+range.key),old=await storage.get(PREFIX+'job:'+range.key);if((!snapshot||snapshot.metadataVersion!==2||Date.now()-Date.parse(snapshot.updatedAt)>30*60000)&&(!old||old.status==='complete'||Date.now()-old.createdAt>30*60000))await queueJob(storage,range);}
       const jobs=[...(await storage.list({prefix:PREFIX+'job:'})).values()].sort((a,b)=>a.createdAt-b.createdAt);
       for(const job of jobs){
         if(job.status==='running'&&job.leaseUntil>Date.now())continue;
@@ -146,7 +147,7 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
       if(body.day<range.from||body.day>range.to)fail(400,'wrong_data_scope','逐日缓存超出任务日期。');
       const sets=Object.fromEntries(DATASETS.map(name=>[name,normalizeSet(name,body.datasets?.[name],dayRange,fail)]));
       if(sets.daily.status!=='complete')fail(400,'incomplete_dataset','当天销售未通过完整性校验。');
-      const snapshot=snapshotOf(crypto.randomUUID(),dayRange,{});
+      const snapshot=snapshotOf(crypto.randomUUID(),dayRange,{});snapshot.metadataVersion=body.metadataVersion===2?2:1;
       if(typeof body.fetchedAt==='string'&&Number.isFinite(Date.parse(body.fetchedAt))&&Date.parse(body.fetchedAt)<=Date.now()+300000)snapshot.updatedAt=new Date(body.fetchedAt).toISOString();
       for(const name of DATASETS){const {rows,...meta}=sets[name];snapshot.sets[name]={...meta,fetchedAt:snapshot.updatedAt,...(sets[name].status==='complete'?{chunks:await writeSet(storage,snapshot.id,name,rows)}:{})};}
       const old=await storage.get(PREFIX+'day:'+body.day);await storage.put(PREFIX+'day:'+body.day,snapshot);if(old)await removeSnapshot(storage,old);
@@ -159,7 +160,7 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
     if(body.error){job.status='failed';job.message='ERP 数据读取失败，已保留上次同步的数据。';await storage.put(PREFIX+'job:'+range.key,job);return json({ok:true});}
     const sets=Object.fromEntries(DATASETS.map(n=>[n,normalizeSet(n,body.datasets?.[n],range,fail)]));
     if(sets.daily.status!=='complete'){job.status='failed';job.message='经营周报未返回完整数据，已保留上次同步结果。';await storage.put(PREFIX+'job:'+range.key,job);return json({ok:true});}
-    const snapshot={id:job.id,range:{from:range.from,to:range.to},updatedAt:new Date().toISOString(),source:'ERP MCP · 数据经营周报(新)',currency:'ERP_REPORT',basis:'发货日期；库存类型 1、2；金额按 ERP 经营周报原值。退款订单按申请日期。',sets:{},totals:totals(sets.daily.rows),refundGroups:sets.refunds.status==='complete'?{status:groupRefunds(sets.refunds.rows,'audit_state_text'),cause:groupRefunds(sets.refunds.rows,'first_refund_cause'),account:groupRefunds(sets.refunds.rows,'sale_account')}:null};
+    const snapshot={id:job.id,metadataVersion:body.metadataVersion===2?2:1,range:{from:range.from,to:range.to},updatedAt:new Date().toISOString(),source:'ERP MCP · 数据经营周报(新)',currency:'ERP_REPORT',basis:'发货日期；库存类型 1、2；金额按 ERP 经营周报原值。退款订单按申请日期。',sets:{},totals:totals(sets.daily.rows),refundGroups:sets.refunds.status==='complete'?{status:groupRefunds(sets.refunds.rows,'audit_state_text'),cause:groupRefunds(sets.refunds.rows,'first_refund_cause'),account:groupRefunds(sets.refunds.rows,'sale_account')}:null};
     for(const name of DATASETS){const set=sets[name],{rows,...meta}=set;snapshot.sets[name]={...meta,...(set.status==='complete'?{chunks:await writeSet(storage,job.id,name,rows)}:{})};}
     const old=await storage.get(PREFIX+'snapshot:'+range.key);await storage.put(PREFIX+'snapshot:'+range.key,snapshot);job.status='complete';job.completedAt=Date.now();await storage.put(PREFIX+'job:'+range.key,job);
     if(old&&old.id!==snapshot.id)await removeSnapshot(storage,old);
@@ -184,11 +185,12 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
   const set=url.searchParams.get('set');if(!DATASETS.includes(set))fail(400,'invalid_dataset','请选择有效的数据明细。');
   if(snapshot.sets[set].status!=='complete')fail(409,'dataset_unavailable','该明细未通过完整性校验，请重新同步。');
   let rows=await readSet(storage,snapshot,set);const query=text(url.searchParams.get('q'),100).trim().toLocaleLowerCase();if(query)rows=rows.filter(row=>Object.values(row).some(v=>String(v??'').toLocaleLowerCase().includes(query)));
-  if(set==='products'||set==='platforms'){const metric=METRICS.includes(url.searchParams.get('sort'))?url.searchParams.get('sort'):'income_gross',ascending=url.searchParams.get('order')==='asc';rows.sort((a,b)=>a[metric]===null?b[metric]===null?0:1:b[metric]===null?-1:(ascending?1:-1)*(a[metric]-b[metric]));}
+  const allowedSort=set==='refunds'?[...REFUND_TEXT,'order_refund_price_rmb']:['group_name',...METRICS],sort=url.searchParams.get('sort'),metric=allowedSort.includes(sort)?sort:set==='refunds'?'apply_time':set==='daily'?'group_name':'income_gross',ascending=url.searchParams.get('order')==='asc';
+  rows.sort((a,b)=>a[metric]===null||a[metric]===undefined?b[metric]===null||b[metric]===undefined?0:1:b[metric]===null||b[metric]===undefined?-1:(ascending?1:-1)*(typeof a[metric]==='number'&&typeof b[metric]==='number'?a[metric]-b[metric]:String(a[metric]).localeCompare(String(b[metric]),'zh-CN',{numeric:true}))||String(a.group_name||a.id).localeCompare(String(b.group_name||b.id)));
   if(path==='/api/analytics/export'){
     const fields=set==='refunds'?[...REFUND_TEXT,'order_refund_price_rmb']:['group_name',...METRICS],csv='\ufeff'+[fields.map(f=>csvCell(csvLabels[f])).join(','),...rows.map(row=>fields.map(f=>csvCell(row[f])).join(','))].join('\r\n');
     const headers=new Headers(json({}).headers);headers.set('Content-Type','text/csv; charset=utf-8');headers.set('Content-Disposition','attachment; filename="erp-'+set+'-'+range.key+'.csv"');return new Response(csv,{headers});
   }
   const page=Math.max(1,Math.min(1000,Math.trunc(Number(url.searchParams.get('page')))||1)),size=50;
-  return json({rows:rows.slice((page-1)*size,page*size),total:rows.length,page,pageSize:size,fetchedAt:snapshot.sets[set].fetchedAt});
+  return json({rows:url.searchParams.get('all')==='1'?rows:rows.slice((page-1)*size,page*size),total:rows.length,page,pageSize:size,fetchedAt:snapshot.sets[set].fetchedAt});
 }

@@ -8,6 +8,7 @@ export function mergeRows(name,collections,metrics){
   for(const rows of collections)for(const row of rows){
     let result=grouped.get(row.group_name);if(!result){result={group_name:row.group_name,...Object.fromEntries(metrics.map(key=>[key,0]))};grouped.set(row.group_name,result);}
     for(const key of metrics)result[key]=result[key]===null||row[key]===null?null:result[key]+row[key];
+    if(name==='products')for(const key of ['category','brand','model','developer','market','grade'])if(row[key])result[key]=row[key];
   }
   return [...grouped.values()];
 }
