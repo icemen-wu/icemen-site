@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import {readFile} from 'node:fs/promises';
+import {financeAnalysisRows} from '../auth-service/src/finance-analysis.js';
+const context={window:{},Date};vm.runInNewContext(await readFile(new URL('../assets/finance-dimensions.js',import.meta.url),'utf8'),context);const d=context.window.IcemenFinanceDimensions;
+assert.equal(d.keysFor('product_days').length,19);assert.equal(d.keysFor('refunds').length,23);
+assert.equal(d.value({day:'2026-12-10'},'quarter','product_days'),'2026 Q4');assert.equal(d.value({day:'2026-12-10'},'weekday','product_days'),'星期四');assert.equal(d.value({day:'2026-01-01'},'week','product_days'),'2025-12-29');
+assert.equal(d.value({apply_time:'2026-12-01 12:00:00',refund_time:'2026-12-04 09:00:00'},'processing_days','refunds'),'1–3 天');assert.equal(d.value({apply_time:'2026-12-01 12:00:00'},'processing_days','refunds'),'未提供');assert.equal(d.value({profit_gross:null},'profit_sign','products'),'未提供');
+const g={profit_gross:20,income_sales_gross:100,income_gross:120,order_qty:4,advertising_fee_gross:-10,purchase_gross:-30,commission_gross:-5,head_way_ship_fee:-2,overseas_warehouse_ship:-3,refund_income_gross:-20};d.derive(g,'products',240,0);assert.equal(g.margin,20);assert.equal(g.adRate,10);assert.equal(g.fulfillmentRate,5);assert.equal(g.unitIncome,25);assert.equal(g.unitProfit,5);assert.equal(g.incomeShare,50);
+const nil={...g,order_qty:null,advertising_fee_gross:null,income_sales_gross:0};d.derive(nil,'products',null,0);assert.equal(nil.unitProfit,null);assert.equal(nil.adRate,null);assert.equal(nil.margin,null);assert.equal(nil.incomeShare,null);
+const metrics=['income_gross','profit_gross'],row=(income)=>({group_name:'SKU',model:'甲',income_gross:income,profit_gross:null});const snapshot={range:{from:'2026-12-01',to:'2026-12-02'},sets:{products:{status:'complete'},refunds:{status:'complete'},platforms:{status:'complete'}},rows:{products:[row(10)],refunds:[{id:'r',sku:'SKU',order_refund_price_rmb:3},{id:'u',sku:'unmatched',order_refund_price_rmb:null}],platforms:[]}};
+const days={'2026-12-01':{sets:snapshot.sets,rows:{products:[row(4)]}},'2026-12-02':{sets:snapshot.sets,rows:{products:[row(6)]}}};const fail=(status,code,message)=>{throw Object.assign(new Error(message),{status,code});};const deps={dates:Object.keys(days),getRows:async(s,set)=>structuredClone(s.rows[set]),getDay:async day=>days[day],metrics,fail};
+const result=await financeAnalysisRows(snapshot,'product_days',deps);assert.deepEqual(result.rows.map(r=>[r.day,r.income_gross,r.profit_gross]),[['2026-12-01',4,null],['2026-12-02',6,null]]);
+const refunds=await financeAnalysisRows(snapshot,'refunds',deps);assert.equal(refunds.rows[0].model,'甲');assert.equal(refunds.rows[0].order_refund_price_rmb,3);assert.equal(refunds.rows[1].model,'');assert.equal(refunds.rows[1].order_refund_price_rmb,null);assert.equal(snapshot.rows.refunds[0].model,undefined);
+await assert.rejects(financeAnalysisRows(snapshot,'product_days',{...deps,getDay:async()=>null}),{code:'daily_analysis_unavailable'});
+await assert.rejects(financeAnalysisRows({...snapshot,rows:{...snapshot.rows,products:[row(11)]}},'product_days',deps),{code:'analysis_version_mismatch'});
+console.log('Expanded financial dimensions, weighted ratios/nulls, date × SKU integrity and exact refund attribute joins verified.');

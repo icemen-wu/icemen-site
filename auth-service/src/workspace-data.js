@@ -2,6 +2,7 @@
 import {datesIn,mergeRows} from './analytics-cache.js';
 import {handleOrders,pollOrders,orderHeartbeat,ordersBridge} from './orders-data.js';
 import {parseFinanceFilters,financeView} from './finance-filters.js';
+import {financeAnalysisRows} from './finance-analysis.js';
 const PREFIX='erp-analytics:', PROFILE='workspace-profile-v1', CHUNK=60000;
 const DATASETS=['daily','platforms','products','refunds'];
 const ACCESS_KEY=PREFIX+'page-access-v1';
@@ -187,7 +188,12 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
     return json({snapshot:snapshot?{...publicSnapshot(snapshot),daily:view.rows.daily,platforms:view.rows.platforms}:null,filterOptions:view?.options||{},latestRange:latest?latest.range:null,job:job||null,connector:await connectorStatus(storage)});
   }
   if(!snapshot)fail(404,'snapshot_missing','这个日期区间还没有同步数据。');
-  const set=url.searchParams.get('set');if(!DATASETS.includes(set))fail(400,'invalid_dataset','请选择有效的数据明细。');
+  const set=url.searchParams.get('set');
+  if(path==='/api/analytics/data'&&url.searchParams.get('analysis')==='1'&&['refunds','product_days','platform_days'].includes(set)){
+    const analysis=await financeAnalysisRows(snapshot,set,{dates:datesIn(range),getRows:readSet.bind(null,storage),getDay:day=>storage.get(PREFIX+'day:'+day),metrics:METRICS,fail});
+    return json({...analysis,total:analysis.rows.length,fetchedAt:snapshot.updatedAt});
+  }
+  if(!DATASETS.includes(set))fail(400,'invalid_dataset','请选择有效的数据明细。');
   if(snapshot.sets[set].status!=='complete')fail(409,'dataset_unavailable',snapshot.sets[set].message||'该明细未通过完整性校验，请重新同步。');
   let rows=await readSet(storage,snapshot,set);const query=text(url.searchParams.get('q'),100).trim().toLocaleLowerCase();if(query)rows=rows.filter(row=>Object.values(row).some(v=>String(v??'').toLocaleLowerCase().includes(query)));
   const allowedSort=set==='refunds'?[...REFUND_TEXT,'order_refund_price_rmb']:['group_name',...METRICS],sort=url.searchParams.get('sort'),metric=allowedSort.includes(sort)?sort:set==='refunds'?'apply_time':set==='daily'?'group_name':'income_gross',ascending=url.searchParams.get('order')==='asc';

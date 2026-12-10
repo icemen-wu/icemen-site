@@ -10,7 +10,7 @@
   function svg(tag,attrs={},value){const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v]of Object.entries(attrs))n.setAttribute(k,v);if(value!==undefined)n.textContent=value;return n;}
   class Analytics {
     constructor(options){
-      Object.assign(this,options);this.filterUI=new window.IcemenFinanceFilters(()=>{clearTimeout(this.filterTimer);this.epoch++;this.detailEpoch++;this.flex?.invalidate();$('analytics-export').disabled=true;$('analytics-content').setAttribute('aria-busy','true');$('finance-filter-status').textContent='正在应用筛选…';this.filterTimer=setTimeout(()=>this.load(true,false,true),180);},this.announce);if(window.IcemenFinanceAnalysis&&$("finance-flex-source"))this.flex=new window.IcemenFinanceAnalysis({...options,financeParams:()=>this.filterUI.params()});this.epoch=0;this.detailEpoch=0;this.set='daily';this.page=1;this.sort='income_gross';this.order='desc';this.snapshot=null;this.columnGroup='sales';this.cache=new Map();this.zone='Asia/Shanghai';
+      Object.assign(this,options);if(window.IcemenFinanceAnalysis&&$("finance-flex-source"))this.flex=new window.IcemenFinanceAnalysis({...options,applyRange:async range=>{clearTimeout(this.dateTimer);$('analytics-from').value=range.from;$('analytics-to').value=range.to;await this.load(true);}});this.epoch=0;this.detailEpoch=0;this.set='daily';this.page=1;this.sort='income_gross';this.order='desc';this.snapshot=null;this.columnGroup='sales';this.cache=new Map();this.zone='Asia/Shanghai';
       const r=recent(10);$('analytics-from').value=r.from;$('analytics-to').value=r.to;
       $('analytics-range-form').onsubmit=e=>{e.preventDefault();clearTimeout(this.dateTimer);this.load(true,true);};
       for(const id of ['analytics-from','analytics-to'])$(id).onchange=()=>{clearTimeout(this.dateTimer);this.dateTimer=setTimeout(()=>this.load(true,true),250);};
@@ -27,25 +27,25 @@
       setInterval(()=>{if(this.active()&&['queued','running'].includes(this.job?.status)&&!this.loading)this.load();},15000);
       if(typeof ResizeObserver==='function')new ResizeObserver(entries=>{const width=Math.round(entries[0].contentRect.width);if(width&&width!==this.chartWidth){this.chartWidth=width;if(this.snapshot)this.renderChart();}}).observe($('analytics-chart'));
     }
-    reset(){clearTimeout(this.filterTimer);this.flex?.reset();this.cache?.clear();clearTimeout(this.dateTimer);this.epoch++;this.detailEpoch++;this.snapshot=null;this.job=null;this.loading=false;this.syncing=false;this.downloading=false;this.range=null;this.latestRange=null;$('analytics-latest').hidden=true;$('analytics-content').hidden=true;$('analytics-empty').hidden=false;$('analytics-empty').textContent='选择日期区间，查看已同步的经营数据。';for(const id of ['analytics-table','analytics-kpis','analytics-chart','analytics-platforms','analytics-refunds','analytics-insights','analytics-ratios','analytics-costs','analytics-operating-metrics'])$(id).replaceChildren();$('analytics-status').textContent='';$('analytics-sync').disabled=false;}
-    params(){return new URLSearchParams({from:this.range.from,to:this.range.to,...this.filterUI.params()}).toString();}
-    async load(reset=false,autoSync=false,keepContent=false){
+    reset(){this.flex?.reset();this.cache?.clear();clearTimeout(this.dateTimer);this.epoch++;this.detailEpoch++;this.snapshot=null;this.job=null;this.loading=false;this.syncing=false;this.downloading=false;this.range=null;this.latestRange=null;$('analytics-latest').hidden=true;$('analytics-content').hidden=true;$('analytics-empty').hidden=false;$('analytics-empty').textContent='选择日期区间，查看已同步的经营数据。';for(const id of ['analytics-table','analytics-kpis','analytics-chart','analytics-platforms','analytics-refunds','analytics-insights','analytics-ratios','analytics-costs','analytics-operating-metrics'])$(id).replaceChildren();$('analytics-status').textContent='';$('analytics-sync').disabled=false;}
+    params(){return new URLSearchParams({from:this.range.from,to:this.range.to}).toString();}
+    async load(reset=false,autoSync=false){
       if(this.loading&&!reset)return;
       const initial=!this.range;
-      if(reset||!this.range){const from=$('analytics-from').value,to=$('analytics-to').value;if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>89){this.announce('请选择不超过 90 天的有效日期区间。');return;}this.range={from,to};if(!keepContent)this.snapshot=null;this.page=1;this.detailEpoch++;if(!keepContent){$('analytics-content').hidden=true;$('analytics-empty').hidden=false;}$('analytics-empty').textContent='正在读取云端数据…';}
+      if(reset||!this.range){const from=$('analytics-from').value,to=$('analytics-to').value;if(!from||!to||from>to||(Date.parse(to)-Date.parse(from))/86400000>89){this.announce('请选择不超过 90 天的有效日期区间。');return;}this.range={from,to};this.snapshot=null;this.page=1;this.detailEpoch++;$('analytics-content').hidden=true;$('analytics-empty').hidden=false;$('analytics-empty').textContent='正在读取云端数据…';}
       const epoch=++this.epoch;this.loading=true;$('analytics-query').disabled=true;
-      const key=this.params(),cached=this.cache.get(key);if(cached){this.snapshot=cached.snapshot;this.filterUI.update(cached.filterOptions);$('analytics-empty').hidden=true;$('analytics-content').hidden=false;this.renderOverview();this.loadDetails();}
+      const key=this.params(),cached=this.cache.get(key);if(cached){this.snapshot=cached.snapshot;$('analytics-empty').hidden=true;$('analytics-content').hidden=false;this.renderOverview();this.loadDetails();}
       try{
         const r=await this.request('/api/analytics?'+this.params());if(epoch!==this.epoch)return;
-        const changed=r.snapshot?.id!==this.snapshot?.id;this.snapshot=r.snapshot;this.job=r.job;this.connector=r.connector;this.latestRange=r.latestRange;this.filterUI.update(r.filterOptions);$('analytics-latest').hidden=!!this.snapshot||!this.latestRange;this.renderStatus();
+        const changed=r.snapshot?.id!==this.snapshot?.id;this.snapshot=r.snapshot;this.job=r.job;this.connector=r.connector;this.latestRange=r.latestRange;$('analytics-latest').hidden=!!this.snapshot||!this.latestRange;this.renderStatus();
         if(this.snapshot){this.cache.set(key,r);if(this.cache.size>20)this.cache.delete(this.cache.keys().next().value);}
         $('analytics-empty').hidden=!!this.snapshot;$('analytics-content').hidden=!this.snapshot;
         if(this.snapshot){this.renderOverview();if(changed||reset)this.loadDetails();}
-        else{$('finance-filter-status').textContent='当前日期尚未缓存，暂无法应用财务筛选。';$('analytics-empty').textContent='该日期区间尚未缓存，正在等待内网连接器补齐数据。已缓存的日期可直接筛选，无需重新读取 ERP。';}
-        const needsData=!this.snapshot||(this.snapshot.syncNeeded??Object.values(this.snapshot.sets).some(set=>set.status!=='complete'));
+        else $('analytics-empty').textContent='该日期区间尚未缓存，正在等待内网连接器补齐数据。已缓存的日期可直接筛选，无需重新读取 ERP。';
+        const needsData=!this.snapshot||Object.values(this.snapshot.sets).some(set=>set.status!=='complete');
         if((initial||autoSync)&&needsData&&!['queued','running'].includes(this.job?.status))await this.queue(epoch);
-      }catch(e){if(epoch!==this.epoch)return;if(e.status===401)this.expire();else{$('analytics-status').textContent=e.message;if(keepContent)$('finance-filter-status').textContent='筛选未成功，当前保留上次结果，请重新筛选。'+e.message;if(!this.snapshot)$('analytics-empty').textContent='暂时无法读取云端数据，请重新查询。';}}
-      finally{if(epoch===this.epoch){this.loading=false;$('analytics-query').disabled=false;$('analytics-content').setAttribute('aria-busy','false');}}
+      }catch(e){if(epoch!==this.epoch)return;if(e.status===401)this.expire();else{$('analytics-status').textContent=e.message;if(!this.snapshot)$('analytics-empty').textContent='暂时无法读取云端数据，请重新查询。';}}
+      finally{if(epoch===this.epoch){this.loading=false;$('analytics-query').disabled=false;}}
     }
     renderStatus(){
       const connector=this.connector?.online?'内网连接器在线':'内网连接器离线';let job='';
@@ -73,12 +73,12 @@
     }
     renderOverview(){
       const s=this.snapshot,t=s.totals;
-      $('analytics-scope').textContent=s.range.from+' 至 '+s.range.to+' · 发货日期 · 金额按 ERP 报表原值'+(s.totalsBasis?' · '+s.totalsBasis:'');$('finance-filter-status').textContent=s.totalsMessage||s.filterMessages?.join(' ')|| (Object.keys(this.filterUI.filters).length?'已应用所选条件；退款账号、国家、状态及原因仅影响退款申请记录。':'');
+      $('analytics-scope').textContent=s.range.from+' 至 '+s.range.to+' · 发货日期 · 金额按 ERP 报表原值';
       const kpis=[['销售收入',t.income_gross,'income_gross','退款前的收入'],['净销售收入',t.income_sales_gross,'income_sales_gross','以 ERP 净收入字段为准'],['退款金额',t.refund_income_gross===null?null:Math.abs(t.refund_income_gross),'refund_income_gross','经营周报退款调整的绝对值'],['利润',t.profit_gross,'profit_gross','ERP 报表利润'],['广告费用',t.advertising_fee_gross===null?null:Math.abs(t.advertising_fee_gross),'advertising_fee_gross','费用取绝对值'],['销售件数',t.order_qty,'order_qty','件数不等于订单数']];
       $('analytics-kpis').replaceChildren(...kpis.map(([label,value,key,note],i)=>{const card=el('article','analytics-kpi');card.dataset.tone=['blue','teal','peach','lilac','rose','blue'][i];card.append(el('span','analytics-kpi-label',label),el('strong',value!==null&&value<0?'is-negative':'',compact(value)),el('small','',note));card.title=metrics[key]+': '+format(value,2);return card;}));
       const rates=[['退款收入占比',pct(t.refund_income_gross===null?null:Math.abs(t.refund_income_gross),t.income_gross)],['利润率',pct(t.profit_gross,t.income_sales_gross)],['整体广告费用率',pct(t.advertising_fee_gross===null?null:Math.abs(t.advertising_fee_gross),t.income_sales_gross)]];
       $('analytics-ratios').replaceChildren(...rates.map(([label,value])=>{const n=el('div');n.append(el('span','',label),el('strong',value!==null&&value<0?'is-negative':'',value===null?'—':format(value,2)+'%'));return n;}));
-      const unavailable=Object.entries(s.sets).filter(([,set])=>set.status!=='complete').map(([key])=>labels[key]);$('analytics-completeness').textContent=unavailable.length?unavailable.join('、')+'在当前条件下暂不可用；原因见对应模块提示。':'本次四类数据均已通过全量校验，页汇总已剔除。';
+      const unavailable=Object.entries(s.sets).filter(([,set])=>set.status!=='complete').map(([key])=>labels[key]);$('analytics-completeness').textContent=unavailable.length?'销售日报已完整校验；'+unavailable.join('、')+'暂不可用。':'本次四类数据均已通过全量校验，页汇总已剔除。';
       this.renderChart();this.renderPlatforms();this.renderRefunds();this.renderInsights();
       this.renderCosts();this.flex?.sync(this.range,this.snapshot.id);
     }
@@ -86,12 +86,12 @@
       const t=this.snapshot.totals,items=[['采购费用','purchase_gross'],['平台佣金','commission_gross'],['头程费用','head_way_ship_fee'],['海外仓发货','overseas_warehouse_ship'],['广告费用','advertising_fee_gross']],max=Math.max(1,...items.map(([,key])=>Math.abs(t[key]||0)));
       this.costSort??={key:'amount',order:'desc'};const ranked=items.map(([name,key])=>({name,key,amount:t[key]===null?null:Math.abs(t[key])})).sort((a,b)=>ui.compare(a,b,this.costSort.key,this.costSort.order));ui.rankControls($('analytics-costs'),[['name','费用项'],['amount','金额']],this.costSort,(key,order)=>{this.costSort={key,order};this.renderCosts();});
       $('analytics-costs').replaceChildren(...ranked.map(({name:label,key})=>{const row=el('div','analytics-rank-row'),heading=el('div');heading.append(el('span','',label),el('strong','',compact(t[key]===null?null:Math.abs(t[key]))));const bar=el('div','analytics-bar'),fill=el('span');fill.style.width=(t[key]===null?0:Math.abs(t[key])/max*100)+'%';bar.append(fill);row.append(heading,bar);return row;}));
-      const skuBasis=this.snapshot.totalsBasis?.startsWith('SKU');const values=[[skuBasis?'订单数（SKU 口径累加）':'订单数',t.order_count],[skuBasis?'净收入 / SKU 口径订单数':'净销售客单价',t.order_count&&t.income_sales_gross!==null?t.income_sales_gross/t.order_count:null],['销售利润',t.sales_profit_gross],['产品利润',t.product_profit_gross]];
+      const values=[['订单数',t.order_count],['净销售客单价',t.order_count&&t.income_sales_gross!==null?t.income_sales_gross/t.order_count:null],['销售利润',t.sales_profit_gross],['产品利润',t.product_profit_gross]];
       $('analytics-operating-metrics').replaceChildren(...values.map(([name,value])=>{const item=el('div','analytics-operating-metric');item.append(el('span','',name),el('strong',value!==null&&value<0?'is-negative':'',compact(value)));return item;}));
     }
     renderChart(){
       if(!this.snapshot)return;const field=$('analytics-chart-metric').value,rows=[...this.snapshot.daily].sort((a,b)=>a.group_name.localeCompare(b.group_name)),root=$('analytics-chart');root.replaceChildren();
-      if(this.snapshot.sets.daily.status!=='complete'){root.append(el('p','analytics-no-data',this.snapshot.sets.daily.message||'日期趋势暂不可用。'));return;}if(!rows.length){root.append(el('p','analytics-no-data','该区间没有日报明细。'));return;}
+      if(!rows.length){root.append(el('p','analytics-no-data','该区间没有日报明细。'));return;}
       const data=rows.map(r=>({date:r.group_name,value:r[field]===null?null:field==='refund_income_gross'?Math.abs(r[field]):r[field]})),values=data.map(r=>r.value).filter(v=>v!==null);
       if(!values.length){root.append(el('p','analytics-no-data','该指标未提供数值，不能按零绘图。'));return;}
       const W=Math.max(320,Math.min(900,root.clientWidth||900)),H=W<500?250:280,L=64,R=18,T=20,B=42,max=Math.max(0,...values)||1,min=Math.min(0,...values),span=max-min||1,x=i=>L+(W-L-R)*(data.length===1?.5:i/(data.length-1)),y=v=>T+(max-v)/span*(H-T-B);
@@ -104,7 +104,7 @@
       root.append(chart);ui.tooltip(root,chart,{rows:data,width:W,height:H,left:L,right:R,top:T,bottom:B,x,lines:r=>[r.date,metrics[field]+'：'+format(r.value,2)]});
     }
     renderPlatforms(){
-      const root=$('analytics-platforms');root.replaceChildren();if(this.snapshot.sets.platforms.status!=='complete'){root.append(el('p','analytics-no-data',this.snapshot.sets.platforms.message||'平台分析尚未取得完整数据。'));return;}
+      const root=$('analytics-platforms');root.replaceChildren();if(this.snapshot.sets.platforms.status!=='complete'){root.append(el('p','analytics-no-data','平台分析尚未取得完整数据。'));return;}
       const rows=[...this.snapshot.platforms].sort((a,b)=>(b.income_gross??-Infinity)-(a.income_gross??-Infinity)),max=Math.max(1,...rows.map(r=>r.income_gross??0));
       this.platformSort??={key:'income_gross',order:'desc'};rows.sort((a,b)=>ui.compare(a,b,this.platformSort.key,this.platformSort.order));ui.rankControls(root,[['group_name','平台'],['income_gross','销售收入']],this.platformSort,(key,order)=>{this.platformSort={key,order};this.renderPlatforms();});
       if(!rows.length)root.append(el('p','analytics-no-data','该区间没有平台明细。'));
@@ -112,7 +112,7 @@
     }
     renderRefunds(){
       const root=$('analytics-refunds');root.replaceChildren();$('analytics-refund-count').textContent='按申请日期统计，含不同处理状态';const groups=this.snapshot.refundGroups;
-      if(!groups){root.append(el('p','analytics-no-data',this.snapshot.sets.refunds.message||'退款订单未取得完整数据，请勿将其视为零。'));return;}
+      if(!groups){root.append(el('p','analytics-no-data','退款订单未取得完整数据，请勿将其视为零。'));return;}
       const rows=[...groups.cause],total=groups.cause.reduce((n,g)=>n+g.count,0);$('analytics-refund-count').textContent=format(total)+' 条退款申请记录';
       this.refundSort??={key:'count',order:'desc'};rows.sort((a,b)=>ui.compare(a,b,this.refundSort.key,this.refundSort.order));ui.rankControls(root,[['name','原因'],['count','申请记录数']],this.refundSort,(key,order)=>{this.refundSort={key,order};this.renderRefunds();});
       for(const row of rows){const n=el('div','analytics-reason-row');n.append(el('span','',row.name),el('strong','',format(row.count)+' 条'),el('small','',format(total?row.count/total*100:0,1)+'%'));root.append(n);}
@@ -132,7 +132,7 @@
       for(const b of document.querySelectorAll('[data-analytics-columns]')){b.setAttribute('aria-pressed',String(b.dataset.analyticsColumns===this.columnGroup));b.hidden=set==='refunds';}
       $('analytics-sort').hidden=set!=='products'&&set!=='platforms';$('analytics-sort').value=this.sort+':'+this.order;
       $('analytics-export').disabled=true;$('analytics-prev').disabled=true;$('analytics-next').disabled=true;$('analytics-page-label').textContent='正在读取明细…';
-      if(this.snapshot.sets[set].status!=='complete'){$('analytics-table').replaceChildren();$('analytics-page-label').textContent=this.snapshot.sets[set].message||'当前日期的该维度尚未缓存，补齐后会自动显示；销售汇总可先查看。';return;}
+      if(this.snapshot.sets[set].status!=='complete'){$('analytics-table').replaceChildren();$('analytics-page-label').textContent='当前日期的该维度尚未缓存，补齐后会自动显示；销售汇总可先查看。';return;}
       try{
         const r=await this.request('/api/analytics/data?'+this.params()+'&'+new URLSearchParams({set,page:String(this.page),q:query,sort:this.sort,order:this.order,all:'1'}));if(epoch!==this.detailEpoch)return;
         const columns=this.columnGroup==='costs'?[['income_sales_gross','净销售收入'],['purchase_gross','采购费用'],['commission_gross','平台佣金'],['head_way_ship_fee','头程费用'],['overseas_warehouse_ship','海外仓发货'],['advertising_fee_gross','广告费用']]:this.columnGroup==='profits'?[['income_gross','销售收入'],['income_sales_gross','净销售收入'],['product_profit_gross','产品利润'],['sales_profit_gross','销售利润'],['profit_gross','利润'],['order_count','订单数']]:[['income_gross','销售收入'],['income_sales_gross','净销售收入'],['refund_income_gross','退款收入调整'],['profit_gross','利润'],['advertising_fee_gross','广告费用'],['order_qty','件数'],['order_count','订单数']];
