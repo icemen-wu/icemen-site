@@ -13,13 +13,14 @@
       $('finance-flex-clear').onclick=()=>{this.filters={};$('finance-flex-min').value='';$('finance-flex-max').value='';$('finance-flex-sign').value='all';this.renderFilters();this.render();};
       $('finance-flex-export').onclick=()=>this.export();this.configure();
     }
+    invalidate(){this.epoch++;this.current=false;$('finance-flex-export').disabled=true;}
     reset(){this.epoch++;this.range=null;this.rows=null;this.cache.clear();$('finance-flex-table').replaceChildren();$('finance-flex-filters').replaceChildren();$('finance-flex-export').disabled=true;}
     configure(){const keys=keysFor(this.source);for(let i=1;i<=3;i++){const select=$('finance-flex-dim'+i);select.replaceChildren(...(i>1?[new Option('不组合','')]:[]),...keys.map(key=>new Option(nameFor(this.source,key),key)));if(i>1)select.value='';}
       const fields=this.source==='refunds'?refundMetrics:metrics;$('finance-flex-field').replaceChildren(...Object.entries(fields).map(([key,label])=>new Option(label,key)));$('finance-flex-field').value=this.source==='refunds'?'amount':'profit_gross';$('finance-flex-sign').closest('label').hidden=this.source==='refunds';
     }
-    sync(range,id){const key=range.from+'_'+range.to+'_'+id;if(this.rangeKey===key)return;this.rangeKey=key;this.range={...range};this.load();}
+    sync(range,id){const key=range.from+'_'+range.to+'_'+id;if(this.rangeKey===key&&this.current)return;this.rangeKey=key;this.range={...range};this.load();}
     async load(){if(!this.range)return;const epoch=++this.epoch,source=this.source,key=this.rangeKey+'_'+source;this.current=false;$('finance-flex-status').textContent='正在读取完整分析数据…';$('finance-flex-export').disabled=true;
-      try{let result=this.cache.get(key);if(!result){result=await this.request('/api/analytics/data?'+new URLSearchParams({...this.range,set:source,all:'1'}));this.cache.set(key,result);if(this.cache.size>12)this.cache.delete(this.cache.keys().next().value);}if(epoch!==this.epoch)return;this.rows=result.rows;this.current=true;this.renderFilters();this.render();}
+      try{let result=this.cache.get(key);if(!result){result=await this.request('/api/analytics/data?'+new URLSearchParams({...this.range,set:source,all:'1',...this.financeParams?.()}));this.cache.set(key,result);if(this.cache.size>12)this.cache.delete(this.cache.keys().next().value);}if(epoch!==this.epoch)return;this.rows=result.rows;this.current=true;this.renderFilters();this.render();}
       catch(e){if(epoch!==this.epoch)return;this.rows=null;$('finance-flex-table').replaceChildren();$('finance-flex-filters').replaceChildren();$('finance-flex-status').textContent=e.message;if(e.status===401)this.expire();}
     }
     renderFilters(){const keys=keysFor(this.source).filter(key=>!['day','week','month'].includes(key));$('finance-flex-filters').replaceChildren(...keys.map(key=>{const box=n('details','orders-filter'),summary=n('summary'),pop=n('div','orders-filter-popover'),search=n('input'),list=n('div','orders-filter-list'),clear=n('button','orders-filter-clear','清除此项');summary.textContent=nameFor(this.source,key)+(this.filters[key]?.length?' · 已选 '+this.filters[key].length:'');clear.type='button';search.type='search';search.placeholder='搜索'+nameFor(this.source,key);search.setAttribute('aria-label',search.placeholder);clear.onclick=()=>{delete this.filters[key];this.renderFilters();this.render();};

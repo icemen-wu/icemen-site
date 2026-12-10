@@ -1,6 +1,7 @@
 // Business snapshots stay in the authenticated Durable Object, never in Pages.
 import {datesIn,mergeRows} from './analytics-cache.js';
 import {handleOrders,pollOrders,orderHeartbeat,ordersBridge} from './orders-data.js';
+import {parseFinanceFilters,financeView} from './finance-filters.js';
 const PREFIX='erp-analytics:', PROFILE='workspace-profile-v1', CHUNK=60000;
 const DATASETS=['daily','platforms','products','refunds'];
 const ACCESS_KEY=PREFIX+'page-access-v1';
@@ -176,14 +177,18 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
     const jobs=[...(await storage.list({prefix:PREFIX+'job:'})).values()];if(jobs.filter(j=>['queued','running'].includes(j.status)&&Date.now()-j.createdAt<30*60000).length>=12&&!jobs.some(j=>j.key===range.key&&['queued','running'].includes(j.status)))fail(429,'queue_full','待同步区间较多，请稍后重试。');
     return json({job:await queueJob(storage,range),connector:await connectorStatus(storage)});
   }
-  const snapshot=await resolveSnapshot(storage,range),job=await storage.get(PREFIX+'job:'+range.key);
+  let snapshot=await resolveSnapshot(storage,range);const job=await storage.get(PREFIX+'job:'+range.key),filters=parseFinanceFilters(url.searchParams,fail);let view;
+  if(snapshot&&(path==='/api/analytics'||Object.keys(filters).length)){
+    const cache=new Map(),getRows=async(part,name)=>{const key=part.id+':'+name;if(!cache.has(key))cache.set(key,readSet(storage,part,name));return cache.get(key);};
+    view=await financeView(snapshot,filters,{getRows,getDay:day=>storage.get(PREFIX+'day:'+day),dates:datesIn(range),metrics:METRICS,includeOptions:path==='/api/analytics'});snapshot=view.snapshot;
+  }
   if(path==='/api/analytics'){
     const latest=!snapshot?[...(await storage.list({prefix:PREFIX+'snapshot:'})).values()].sort((a,b)=>Date.parse(b.updatedAt)-Date.parse(a.updatedAt))[0]:null;
-    return json({snapshot:snapshot?{...publicSnapshot(snapshot),daily:await readSet(storage,snapshot,'daily'),platforms:await readSet(storage,snapshot,'platforms')}:null,latestRange:latest?latest.range:null,job:job||null,connector:await connectorStatus(storage)});
+    return json({snapshot:snapshot?{...publicSnapshot(snapshot),daily:view.rows.daily,platforms:view.rows.platforms}:null,filterOptions:view?.options||{},latestRange:latest?latest.range:null,job:job||null,connector:await connectorStatus(storage)});
   }
   if(!snapshot)fail(404,'snapshot_missing','这个日期区间还没有同步数据。');
   const set=url.searchParams.get('set');if(!DATASETS.includes(set))fail(400,'invalid_dataset','请选择有效的数据明细。');
-  if(snapshot.sets[set].status!=='complete')fail(409,'dataset_unavailable','该明细未通过完整性校验，请重新同步。');
+  if(snapshot.sets[set].status!=='complete')fail(409,'dataset_unavailable',snapshot.sets[set].message||'该明细未通过完整性校验，请重新同步。');
   let rows=await readSet(storage,snapshot,set);const query=text(url.searchParams.get('q'),100).trim().toLocaleLowerCase();if(query)rows=rows.filter(row=>Object.values(row).some(v=>String(v??'').toLocaleLowerCase().includes(query)));
   const allowedSort=set==='refunds'?[...REFUND_TEXT,'order_refund_price_rmb']:['group_name',...METRICS],sort=url.searchParams.get('sort'),metric=allowedSort.includes(sort)?sort:set==='refunds'?'apply_time':set==='daily'?'group_name':'income_gross',ascending=url.searchParams.get('order')==='asc';
   rows.sort((a,b)=>a[metric]===null||a[metric]===undefined?b[metric]===null||b[metric]===undefined?0:1:b[metric]===null||b[metric]===undefined?-1:(ascending?1:-1)*(typeof a[metric]==='number'&&typeof b[metric]==='number'?a[metric]-b[metric]:String(a[metric]).localeCompare(String(b[metric]),'zh-CN',{numeric:true}))||String(a.group_name||a.id).localeCompare(String(b.group_name||b.id)));

@@ -103,4 +103,25 @@ const single=await ok('/api/analytics?from=2026-12-03&to=2026-12-03',undefined,p
 assert.match(await (await api('/api/analytics/export?from=2026-12-02&to=2026-12-03&set=products',undefined,pageToken)).text(),/SKU daily/);
 assert.equal((await api('/api/analytics/bridge/day',{...dayJob,day:smallRange.to,datasets:{daily:{status:'unavailable'}}},key)).status,400);
 assert.equal((await ok('/api/analytics?from=2026-12-03&to=2026-12-03',undefined,pageToken)).snapshot.totals.income_gross,7);
-console.log('Workspace data: session isolation, bridge scope, profile conflicts, full-data validation, chunk storage, exports and stale-snapshot preservation passed.');
+// Financial filters use the same predicates for overview, details and CSV.
+const financeRange='?from=2026-12-02&to=2026-12-03',filterQuery=filters=>'&filters='+encodeURIComponent(JSON.stringify(filters));
+assert.deepEqual(cached.filterOptions.model,['型号甲']);assert.ok(cached.filterOptions.sku.includes('SKU daily'));
+const productFiltered=await ok('/api/analytics'+financeRange+filterQuery({model:['型号甲'],brand:['品牌甲']}),undefined,pageToken);
+assert.equal(productFiltered.snapshot.totals.income_gross,10);assert.equal(productFiltered.snapshot.totals.order_count,null);
+assert.deepEqual(productFiltered.snapshot.daily.map(r=>r.income_gross),[3,7]);
+assert.equal(productFiltered.snapshot.sets.platforms.filterUnsupported,true);assert.equal(productFiltered.snapshot.syncNeeded,false);
+assert.equal(productFiltered.snapshot.rows,undefined);assert.equal(productFiltered.snapshot.sets.products.chunks,undefined);
+const financeProducts=await ok('/api/analytics/data'+financeRange+'&set=products&all=1'+filterQuery({model:['型号甲'],brand:['品牌甲']}),undefined,pageToken);
+assert.equal(financeProducts.total,1);assert.equal(financeProducts.rows[0].income_gross,10);
+const noMatch=await ok('/api/analytics'+financeRange+filterQuery({model:['不存在']}),undefined,pageToken);assert.equal(noMatch.snapshot.totals.income_gross,0);assert.deepEqual(noMatch.snapshot.daily.map(r=>r.income_gross),[0,0]);
+assert.equal((await ok('/api/analytics/data'+financeRange+'&set=products'+filterQuery({model:['不存在']}),undefined,pageToken)).total,0);
+const platformFiltered=await ok('/api/analytics'+financeRange+filterQuery({platform:['平台 A']}),undefined,pageToken);assert.equal(platformFiltered.snapshot.totals.income_gross,10);assert.equal(platformFiltered.snapshot.sets.products.filterUnsupported,true);assert.equal(platformFiltered.snapshot.refundGroups,null);
+const unsupported=await ok('/api/analytics'+financeRange+filterQuery({platform:['平台 A'],model:['型号甲']}),undefined,pageToken);assert.equal(unsupported.snapshot.totals.income_gross,null);assert.match(unsupported.snapshot.totalsMessage,/平台 × SKU/);
+assert.equal((await api('/api/analytics/export'+financeRange+'&set=products'+filterQuery({platform:['平台 A']}),undefined,pageToken)).status,409);
+const refundFiltered=await ok('/api/analytics'+suffix+filterQuery({audit_state_text:['已退款'],ship_country:['DE']}),undefined,pageToken);assert.equal(refundFiltered.snapshot.refundGroups.cause[0].count,1);assert.equal(refundFiltered.snapshot.totals.income_gross,30);
+assert.equal((await ok('/api/analytics/data'+suffix+'&set=refunds'+filterQuery({audit_state_text:['已退款'],ship_country:['DE']}),undefined,pageToken)).total,1);
+const financeCsv=await (await api('/api/analytics/export'+suffix+'&set=refunds'+filterQuery({audit_state_text:['已退款']}),undefined,pageToken)).text();assert.equal(financeCsv.split('\r\n').length,2);assert.doesNotMatch(financeCsv,/取消该申请/);
+assert.equal((await api('/api/analytics'+financeRange+'&filters=bad',undefined,pageToken)).status,400);
+assert.equal((await api('/api/analytics'+financeRange+filterQuery({unknown:['x']}),undefined,pageToken)).status,400);
+assert.equal((await api('/api/analytics'+financeRange+filterQuery({model:Array(101).fill('x')}),undefined,pageToken)).status,400);
+console.log('Workspace data: protected snapshots, precise finance filters, consistent exports, nulls, unsupported cross dimensions and stale-snapshot preservation passed.');
