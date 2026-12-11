@@ -321,7 +321,7 @@ def merge_day_datasets(days):
             for row in rows:
                 target = grouped.setdefault(row['group_name'], {'group_name': row['group_name'], **{field: 0 for field in METRICS}})
                 if name == 'products':
-                    for field in ('category', 'brand', 'model', 'developer', 'market', 'grade'):
+                    for field in ('category', 'category_l1', 'category_l2', 'category_l3', 'brand', 'model', 'developer', 'market', 'grade'):
                         if row.get(field):
                             target[field] = row[field]
                 for field in METRICS:
@@ -428,7 +428,7 @@ ORDER_BASES = ('pay_time', 'create_time', 'ship_time')
 ORDER_FIELDS = ['so_id', 'pay_time', 'create_time', 'ship_time', 'total_price', 'currency',
                 'exchange_rate_rmb', 'order_source_id', 'account', 'country_code',
                 'sales_user_name', 'sales_group_name', 'is_pay', 'order_status', 'order_state', 'product_list']
-CATALOG_FIELDS = ['sku', 'pc_name', 'sm_name', 'sb_name', 'developer_name', 'grade', 'country_code']
+CATALOG_FIELDS = ['sku', 'pc_name', 'pc_code', 'sm_name', 'sb_name', 'developer_name', 'grade', 'country_code']
 
 
 def order_number(value):
@@ -528,12 +528,13 @@ def enrich_orders(mcp, orders, cache, now):
         for row in rows:
             if row['sku'] not in batch:
                 continue
-            cache[row['sku']] = {'at': now, 'category': row['pc_name'], 'brand': row['sb_name'],
+            parts=[part for part in str(row.get('pc_code') or '').split('-') if part]
+            cache[row['sku']] = {'at': now, 'category': row['pc_name'], 'category_l1': parts[0] if len(parts)>0 else '', 'category_l2': parts[1] if len(parts)>1 else '', 'category_l3': parts[2] if len(parts)>2 else '', 'brand': row['sb_name'],
                 'model': row['sm_name'], 'developer': row['developer_name'], 'grade': row['grade'], 'market': row['country_code']}
     for order in orders:
         for item in order['items']:
             meta = cache.get(item['sku'], {})
-            for field in ('category', 'brand', 'model', 'developer', 'grade', 'market'):
+            for field in ('category', 'category_l1', 'category_l2', 'category_l3', 'brand', 'model', 'developer', 'grade', 'market'):
                 item[field] = str(meta.get(field) or item.get(field) or '')
     return orders
 
@@ -568,7 +569,7 @@ def enrich_finance_products(mcp, rows, catalog, now):
     items = [{'sku': str(row['group_name'])} for row in valid]
     enrich_orders(mcp, [{'items': items}], catalog, now)
     for row, item in zip(valid, items):
-        for field in ('category', 'brand', 'model', 'developer', 'market', 'grade'):
+        for field in ('category', 'category_l1', 'category_l2', 'category_l3', 'brand', 'model', 'developer', 'market', 'grade'):
             row[field] = item.get(field, '')
 
 

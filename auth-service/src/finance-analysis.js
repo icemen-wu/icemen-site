@@ -1,5 +1,5 @@
 import {mergeRows} from './analytics-cache.js';
-const attributes=['model','brand','category','developer','market','grade'];
+const attributes=['model','brand','category','category_l1','category_l2','category_l3','developer','market','grade'];
 export async function financeAnalysisRows(snapshot,set,{dates,getRows,getDay,metrics,fail}){
   if(set==='refunds'){
     if(snapshot.sets.refunds.status!=='complete')fail(409,'dataset_unavailable','当前日期的退款记录尚未完整缓存。');

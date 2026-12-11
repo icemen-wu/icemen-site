@@ -2,6 +2,13 @@ import {BASES,ZONES,DIMENSIONS,FILTERS,chinaDays,analyzeOrders,normalizeOrders,c
 import {rangeOf,defaultRange,csvCell} from './workspace-data.js';
 const P='erp-orders:',CHUNK=60000;
 async function readRows(storage,meta){const bytes=new Uint8Array(meta.bytes);let offset=0;for(let n=0;n<meta.chunks;n++){const part=await storage.get(P+'data:'+meta.id+':'+n);if(!(part instanceof Uint8Array))throw new Error('Missing order cache');bytes.set(part,offset);offset+=part.length;}return JSON.parse(new TextDecoder().decode(bytes));}
+export async function readCachedOrderRows(storage,range,fail){
+  const days=chinaDays(range,'Asia/Shanghai'),metas=await Promise.all(days.map(day=>storage.get(P+'day:ship_time:'+day)));
+  const missing=days.filter((_,i)=>!metas[i]);if(missing.length)fail(409,'orders_unavailable','缺少 '+missing.length+' 个发货日期的完整订单缓存，请先在订单明细分析中更新当前区间。');
+  const rows=(await Promise.all(metas.map(meta=>readRows(storage,meta)))).flat();
+  if(new Set(rows.map(row=>row.id)).size!==rows.length)fail(503,'duplicate_orders','发货订单缓存存在重复，请重新同步。');
+  return {rows,updatedAt:metas.map(meta=>meta.updatedAt).sort()[0]};
+}
 async function removeRows(storage,meta){for(let n=0;n<meta.chunks;n++)await storage.delete(P+'data:'+meta.id+':'+n);}
 const jobKey=range=>P+'job:'+range.from+'_'+range.to;
 async function queue(storage,range,force=false){const key=jobKey(range),old=await storage.get(key);if(old&&(old.status==='queued'||old.status==='running'&&old.leaseUntil>Date.now())){if(force&&old.status==='queued'){old.force=true;await storage.put(key,old);}return old;}

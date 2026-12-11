@@ -3,7 +3,7 @@ import vm from 'node:vm';
 import {readFile} from 'node:fs/promises';
 import {financeAnalysisRows} from '../auth-service/src/finance-analysis.js';
 const context={window:{},Date};vm.runInNewContext(await readFile(new URL('../assets/finance-dimensions.js',import.meta.url),'utf8'),context);const d=context.window.IcemenFinanceDimensions;
-assert.equal(d.keysFor('product_days').length,19);assert.equal(d.keysFor('refunds').length,23);
+assert.equal(d.keysFor('product_days').length,22);assert.equal(d.keysFor('refunds').length,26);
 assert.equal(d.value({day:'2026-12-10'},'quarter','product_days'),'2026 Q4');assert.equal(d.value({day:'2026-12-10'},'weekday','product_days'),'星期四');assert.equal(d.value({day:'2026-01-01'},'week','product_days'),'2025-12-29');
 assert.equal(d.value({apply_time:'2026-12-01 12:00:00',refund_time:'2026-12-04 09:00:00'},'processing_days','refunds'),'1–3 天');assert.equal(d.value({apply_time:'2026-12-01 12:00:00'},'processing_days','refunds'),'未提供');assert.equal(d.value({profit_gross:null},'profit_sign','products'),'未提供');
 const g={profit_gross:20,income_sales_gross:100,income_gross:120,order_qty:4,advertising_fee_gross:-10,purchase_gross:-30,commission_gross:-5,head_way_ship_fee:-2,overseas_warehouse_ship:-3,refund_income_gross:-20};d.derive(g,'products',240,0);assert.equal(g.margin,20);assert.equal(g.adRate,10);assert.equal(g.fulfillmentRate,5);assert.equal(g.unitIncome,25);assert.equal(g.unitProfit,5);assert.equal(g.incomeShare,50);

@@ -1,6 +1,6 @@
 // Business snapshots stay in the authenticated Durable Object, never in Pages.
 import {datesIn,mergeRows} from './analytics-cache.js';
-import {handleOrders,pollOrders,orderHeartbeat,ordersBridge} from './orders-data.js';
+import {handleOrders,pollOrders,orderHeartbeat,ordersBridge,readCachedOrderRows} from './orders-data.js';
 import {parseFinanceFilters,financeView} from './finance-filters.js';
 import {financeAnalysisRows} from './finance-analysis.js';
 const PREFIX='erp-analytics:', PROFILE='workspace-profile-v1', CHUNK=60000;
@@ -43,7 +43,7 @@ function normalizeSet(name,set,range,fail){
       if(!result.id||result.apply_time.slice(0,10)<range.from||result.apply_time.slice(0,10)>range.to)fail(400,'wrong_data_scope','退款数据日期或记录标识不符。');
     }else{
       result={group_name:text(row.group_name),...Object.fromEntries(METRICS.map(k=>[k,numeric(row[k])]))};
-      if(name==='products')for(const key of ['category','brand','model','developer','market','grade'])result[key]=text(row[key],100);
+      if(name==='products')for(const key of ['category','category_l1','category_l2','category_l3','brand','model','developer','market','grade'])result[key]=text(row[key],100);
       if(!result.group_name||/汇总/.test(result.group_name))fail(400,'summary_in_details','同步明细中含有汇总行。');
       if(name==='daily'&&(!/^\d{4}-\d{2}-\d{2}$/.test(result.group_name)||result.group_name<range.from||result.group_name>range.to))fail(400,'wrong_data_scope','销售数据日期范围不符。');
     }
@@ -189,6 +189,12 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
   }
   if(!snapshot)fail(404,'snapshot_missing','这个日期区间还没有同步数据。');
   const set=url.searchParams.get('set');
+  if(path==='/api/analytics/data'&&url.searchParams.get('analysis')==='1'&&set==='order_sales'){
+    const orders=await readCachedOrderRows(storage,range,fail),rows=[];
+    for(const order of orders.rows)for(const item of order.items||[]){rows.push({day:order.ship_time.slice(0,10),order_id:order.id,sale_account:order.store,platform:order.platform,source:order.source,country:order.country,seller:order.seller,department:order.department,order_status:order.order_status,shipping_status:order.shipping_status,paid:order.paid,sku:item.sku,channel_sku:item.channel_sku,model:item.model,brand:item.brand,category:item.category,category_l1:item.category_l1,category_l2:item.category_l2,category_l3:item.category_l3,developer:item.developer,market:item.market,grade:item.grade,income_gross:item.amount,order_qty:item.quantity});
+      if(rows.length>250000)fail(413,'analysis_too_large','发货订单商品超过 25 万条，请缩小日期范围。');}
+    return json({rows,analysisNote:'按中国自然日的发货订单商品明细统计，金额为 RMB；订单数按内部订单 ID 去重。利润、费用和退款不作推算。与按付款日期的订单分析口径不同。',total:rows.length,fetchedAt:orders.updatedAt});
+  }
   if(path==='/api/analytics/data'&&url.searchParams.get('analysis')==='1'&&['refunds','product_days','platform_days'].includes(set)){
     const analysis=await financeAnalysisRows(snapshot,set,{dates:datesIn(range),getRows:readSet.bind(null,storage),getDay:day=>storage.get(PREFIX+'day:'+day),metrics:METRICS,fail});
     return json({...analysis,total:analysis.rows.length,fetchedAt:snapshot.updatedAt});
