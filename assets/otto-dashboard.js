@@ -97,7 +97,7 @@
       source.textContent = '页面来源：OTTO Market API · 已完成授权连接测试';
       document.querySelector('.status-dot')?.style.setProperty('background', '#5ab188');
     } catch (error) {
-      state.textContent = error.message; sync.textContent = '连接测试失败';
+      state.textContent = error.message || 'OTTO 授权失败'; sync.textContent = '连接测试失败，请查看授权提示';
     } finally { button.disabled = false; button.textContent = '测试 OTTO 连接'; }
   });
   load();

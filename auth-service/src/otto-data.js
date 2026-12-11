@@ -46,6 +46,13 @@ async function readResponse(response) {
   try { return text ? JSON.parse(text) : null; } catch (_) { return { raw: text.slice(0, 2000) }; }
 }
 
+function oauthErrorHint(result) {
+  const code = typeof result?.error === 'string' ? result.error : '';
+  const description = typeof result?.error_description === 'string' ? result.error_description : '';
+  const clean = value => value.replace(/[^a-zA-Z0-9_. -]/g, '').slice(0, 100).trim();
+  return clean([code, description].filter(Boolean).join(': '));
+}
+
 async function accessToken(env, storage) {
   if (!env.OTTO_CLIENT_ID || !env.OTTO_CLIENT_SECRET) {
     throw new OttoError(503, 'otto_credentials_missing', 'OTTO Live 应用尚未配置完整。');
@@ -54,30 +61,39 @@ async function accessToken(env, storage) {
   if (cached?.accessToken && Number.isSafeInteger(cached.expiresAt) && cached.expiresAt > Date.now() + 60000) {
     return cached.accessToken;
   }
-  const body = new URLSearchParams({
-    grant_type: 'client_credentials',
-    client_id: env.OTTO_CLIENT_ID,
-    client_secret: env.OTTO_CLIENT_SECRET,
-    scope: env.OTTO_SCOPES || DEFAULT_SCOPE,
-  });
-  let response;
-  try {
-    response = await fetch(BASE_URL + '/v1/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-      body,
+  const requestedScope = env.OTTO_SCOPES || DEFAULT_SCOPE;
+  const scopes = env.OTTO_SCOPES ? [requestedScope] : [requestedScope, 'advertising-services', 'orders', 'products'];
+  let lastHint = '';
+  for (const scope of scopes) {
+    const body = new URLSearchParams({
+      grant_type: 'client_credentials',
+      client_id: env.OTTO_CLIENT_ID,
+      client_secret: env.OTTO_CLIENT_SECRET,
+      scope,
     });
-  } catch (_) {
-    throw new OttoError(502, 'otto_unreachable', '无法连接 OTTO 授权服务。');
+    let response;
+    try {
+      response = await fetch(BASE_URL + '/v1/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+        body,
+      });
+    } catch (_) {
+      throw new OttoError(502, 'otto_unreachable', '无法连接 OTTO 授权服务。');
+    }
+    const result = await readResponse(response);
+    if (response.ok && typeof result?.access_token === 'string') {
+      const expiresIn = Number(result.expires_in);
+      const expiresAt = Date.now() + (Number.isFinite(expiresIn) && expiresIn > 60 ? expiresIn * 1000 : 1800 * 1000);
+      await storage.put(TOKEN_KEY, { accessToken: result.access_token, expiresAt, scope });
+      await remember(storage, { scope, lastError: null });
+      return result.access_token;
+    }
+    lastHint = oauthErrorHint(result);
+    if (env.OTTO_SCOPES || !/invalid_scope/i.test(lastHint)) break;
   }
-  const result = await readResponse(response);
-  if (!response.ok || typeof result?.access_token !== 'string') {
-    throw new OttoError(response.status === 401 ? 502 : 502, 'otto_auth_failed', 'OTTO 授权失败，请检查 Live 应用权限和凭据。');
-  }
-  const expiresIn = Number(result.expires_in);
-  const expiresAt = Date.now() + (Number.isFinite(expiresIn) && expiresIn > 60 ? expiresIn * 1000 : 1800 * 1000);
-  await storage.put(TOKEN_KEY, { accessToken: result.access_token, expiresAt });
-  return result.access_token;
+  const suffix = lastHint ? `（OTTO 返回：${lastHint}）` : '';
+  throw new OttoError(502, 'otto_auth_failed', `OTTO 授权失败，请检查 Live 应用权限和凭据${suffix}。`);
 }
 
 async function ottoFetch(env, storage, path, options = {}) {
