@@ -96,7 +96,7 @@
       if (typeof item.name !== 'string' || !item.name.trim() || typeof item.path !== 'string' || !item.path.trim()) throw new Error('模块需要填写 name 和 path。');
       const url = new URL(item.path, location.href);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('模块路径必须为网页地址或文件相对路径。');
-      ids.add(item.id); return {id:item.id, name:item.name, path:item.path, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : []};
+      ids.add(item.id); return {id:item.id, name:item.name, path:item.path, view:item.view === 'otto' ? 'otto' : undefined, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : []};
     });
     return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'./data-panel.html',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款']}];
   }

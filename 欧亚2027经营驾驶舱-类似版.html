@@ -6,7 +6,7 @@
   <title>欧亚2027经营驾驶舱</title>
   <style>
     :root{--bg:#f3f6fa;--card:#fff;--ink:#172033;--muted:#6e7b8f;--line:#dfe6ef;--nav:#101b33;--blue:#315efb;--green:#159a72;--amber:#d99122;--red:#d84c59;--soft:#f8faff;--shadow:0 3px 14px rgba(23,32,51,.07)}
-    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,"Microsoft YaHei",Arial,sans-serif;letter-spacing:0}
+    *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 Inter,"Microsoft YaHei",Arial,sans-serif;letter-spacing:0}.source-note{margin-top:6px;color:var(--muted);font-size:12px}
     button,input,select{font:inherit;letter-spacing:0}button{cursor:pointer}header{background:var(--nav);color:#fff;border-bottom:3px solid var(--blue)}
     .header-inner,main{max-width:1600px;margin:0 auto}.header-inner{min-height:102px;padding:20px 26px;display:flex;align-items:center;justify-content:space-between;gap:20px}
     h1{font-size:23px;margin:0 0 5px}.subtitle{color:#aebbd2;font-size:12px}.actions{display:flex;gap:8px;align-items:center;justify-content:flex-end;flex-wrap:wrap}.status{width:100%;text-align:right;color:#b8c5d9;font-size:11px}
@@ -53,7 +53,7 @@
   </style>
 </head>
 <body>
-  <header><div class="header-inner"><div><h1>欧亚 2027 · 经营驾驶舱</h1><div class="subtitle">部门、平台、人员、品类与型号的预算经营分析</div></div><div class="actions"><div class="status" id="dataStatus">当前载入：内置预算数据</div><input id="fileInput" type="file" accept=".xlsx,.xls,.xlsm" hidden><button class="btn btn-primary" id="dashboardSaveBtn" type="button">保存并发布</button><button class="btn btn-download" id="downloadHtmlBtn" type="button">下载 HTML</button><button class="btn btn-light" id="uploadBtn" type="button">导入更新 Excel</button><button class="btn" id="resetDataBtn" type="button">恢复内置数据</button><button class="btn btn-primary" id="exportBtn" type="button">导出 Excel</button></div></div><div class="local-notice" id="localNotice" role="status">Excel 导入导出 · 下载 HTML 可保留完整数据与当前筛选 · 支持云端同步</div></header>
+  <header><div class="header-inner"><div><h1>欧亚 2027 · 经营驾驶舱</h1><div class="subtitle">部门、平台、人员、品类与型号的预算经营分析</div><div class="source-note">页面来源：数据中台 · 经营预算数据由当前工作台同步的中台数据提供</div></div><div class="actions"><div class="status" id="dataStatus">当前载入：内置预算数据</div><input id="fileInput" type="file" accept=".xlsx,.xls,.xlsm" hidden><button class="btn btn-primary" id="dashboardSaveBtn" type="button">保存并发布</button><button class="btn btn-download" id="downloadHtmlBtn" type="button">下载 HTML</button><button class="btn btn-light" id="uploadBtn" type="button">导入更新 Excel</button><button class="btn" id="resetDataBtn" type="button">恢复内置数据</button><button class="btn btn-primary" id="exportBtn" type="button">导出 Excel</button></div></div><div class="local-notice" id="localNotice" role="status">Excel 导入导出 · 下载 HTML 可保留完整数据与当前筛选 · 支持云端同步</div></header>
   <main>
     <section class="filter-card"><div class="filter-top"><h2>筛选条件</h2><div class="filter-header-actions"><span class="filter-count" id="filterCount"></span><button type="button" class="filter-reset" id="clearFiltersBtn">清除全部筛选</button></div></div><div class="filter-help">下拉后勾选，可同时选择多项；同一条件内满足任一选项，不同条件之间同时满足。未勾选表示不限。</div><div class="filters">
       <div class="filter"><label for="year">年度</label><select id="year"></select></div><div class="filter"><label for="month">月份</label><select id="month"></select></div>

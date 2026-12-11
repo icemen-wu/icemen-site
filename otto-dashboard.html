@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>OTTO 店铺分析 · ICEMEN</title>
+  <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261211-1">
+  <script src="./assets/otto-dashboard.js?v=20261211-1" defer></script>
+</head>
+<body>
+  <header class="otto-topbar">
+    <a class="otto-brand" href="./"><span class="otto-logo">O</span><span>ICEMEN <small>OTTO 店铺分析</small></span></a>
+    <a class="otto-back" href="./">返回工作台</a>
+  </header>
+  <main class="otto-main">
+    <section class="otto-hero">
+      <div><span class="otto-eyebrow">OTTO MARKET ANALYTICS</span><h1>OTTO 店铺分析</h1><p>保留原有数据中台面板，新增一个独立的 OTTO 店铺数据空间。</p></div>
+      <div class="otto-status"><span class="status-dot"></span><strong id="otto-connection">等待配置 OTTO Live 应用</strong><small id="otto-source">页面来源：OTTO Market API · 当前尚未读取店铺数据</small></div>
+    </section>
+    <section class="otto-notice" aria-label="接入状态"><strong>接入准备</strong><span>当前页面和五个分析模块已准备好；完成 OTTO Live 应用凭据配置后，才会显示真实数据。</span><button id="otto-test" type="button">测试 OTTO 连接</button><a href="./docs/otto-api-integration.md">查看接入说明</a></section>
+    <section class="otto-grid" aria-label="OTTO 分析模块">
+      <article class="otto-card otto-card-wide"><div class="card-kicker">01 · OVERVIEW</div><h2>运营总览</h2><p>订单销售额、订单数、销量、广告花费与趋势，按数据来源分别展示。</p><div class="otto-empty"><strong>等待首轮同步</strong><span>连接 OTTO 后显示近 90 天可用指标。</span></div></article>
+      <article class="otto-card"><div class="card-kicker">02 · SPONSORED ADS</div><h2>SPA 广告分析</h2><p>活动与商品的曝光、点击、CTR、CPC、ROAS 与 ACOS。</p><div class="otto-empty"><strong>尚未接入</strong><span>需要 advertising-services 权限。</span></div></article>
+      <article class="otto-card"><div class="card-kicker">03 · SEARCH TERMS</div><h2>关键词与搜索词</h2><p>关键词、实际搜索词、匹配方式、花费与归因销售额。</p><div class="otto-empty"><strong>尚未接入</strong><span>详细报表使用异步 CSV 任务生成。</span></div></article>
+      <article class="otto-card"><div class="card-kicker">04 · SKU PERFORMANCE</div><h2>SKU 销售分析</h2><p>SKU 销售排行、广告归因、趋势与库存接口的扩展位置。</p><div class="otto-empty"><strong>尚未接入</strong><span>需要 products、orders 权限。</span></div></article>
+      <article class="otto-card"><div class="card-kicker">05 · SYNC CENTER</div><h2>数据同步中心</h2><p>店铺连接状态、同步范围、最近更新时间和异常记录。</p><div class="sync-list"><div><span>店铺</span><b>1 个 OTTO 店铺</b></div><div><span>环境</span><b>Live</b></div><div><span>状态</span><b id="otto-sync-state">等待服务端配置</b></div></div></article>
+    </section>
+    <section class="otto-method"><h2>数据口径说明</h2><p>原有“经营驾驶舱”和“销售统计看板”继续使用数据中台来源，页面会保留来源标注和原有数据逻辑。本页只展示 OTTO Market API 数据，广告点击与自然流量、广告归因销售额与订单销售额不会混为同一指标。</p><p>OTTO SPA 报表官方可提供最近 90 天且不含当天的数据；详细关键词报表需要提交任务、轮询状态后下载。接入后会在服务端保存历史快照，不把 Client Secret 写入网页或仓库。</p></section>
+  </main>
+</body>
+</html>

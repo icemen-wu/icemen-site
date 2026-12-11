@@ -3,6 +3,7 @@ import { handlePriceData } from './cloud-documents.js';
 import { handleDashboardData } from './dashboard-documents.js';
 import { handleCards, cleanupCards } from './cards.js';
 import { handleWorkspaceData,hasAnalyticsAccess } from './workspace-data.js';
+import { handleOtto, isOttoError } from './otto-data.js';
 
 const ALLOWED_ORIGINS = new Set([
   'https://icemen.bond',
@@ -41,7 +42,7 @@ function jsonResponse(request, data, status = 200, extraHeaders = {}) {
 }
 
 function errorResponse(request, error) {
-  if (error instanceof ApiError || error instanceof GitHubError) {
+  if (error instanceof ApiError || error instanceof GitHubError || isOttoError(error)) {
     return jsonResponse(request, { error: error.code, message: error.message }, error.status, error.headers);
   }
   // Never include request data, stored credentials, or exception details.
@@ -112,6 +113,14 @@ function route(request) {
     '/api/analytics/orders/export': 'GET',
     '/api/analytics/bridge/orders-day': 'POST',
     '/api/analytics/bridge/orders-result': 'POST',
+    '/api/otto/status': 'GET',
+    '/api/otto/test': 'GET',
+    '/api/otto/sync': ['GET', 'POST'],
+    '/api/otto/ads/campaigns': 'GET',
+    '/api/otto/ads/campaign-performance': 'GET',
+    '/api/otto/ads/product-performance': 'GET',
+    '/api/otto/ads/report': 'POST',
+    '/api/otto/ads/report-status': 'GET',
   };
   const method = methods[pathname];
   if (!method) throw new ApiError(404, 'not_found', '接口不存在。');
@@ -334,10 +343,19 @@ export class AuthState {
 
   async handle(request) {
     const pathname = route(request);
-    if (pathname === '/api/workspace/profile' || pathname === '/api/analytics' || pathname.startsWith('/api/analytics/')) {
+    if (pathname === '/api/workspace/profile' || pathname === '/api/analytics' || pathname.startsWith('/api/analytics/') || pathname === '/api/otto/status' || pathname === '/api/otto/test' || pathname === '/api/otto/sync' || pathname.startsWith('/api/otto/ads/')) {
       if (!pathname.startsWith('/api/analytics/bridge/')) {
-        const pageRoute=['/api/analytics','/api/analytics/data','/api/analytics/export','/api/analytics/sync','/api/analytics/orders','/api/analytics/orders/sync','/api/analytics/orders/export'].includes(pathname);
-        if(!pageRoute||!await hasAnalyticsAccess(request,this.ctx.storage))await this.session(request);
+        const pageRoute=['/api/analytics','/api/analytics/data','/api/analytics/export','/api/analytics/sync','/api/analytics/orders','/api/analytics/orders/sync','/api/analytics/orders/export','/api/otto/status','/api/otto/test','/api/otto/sync','/api/otto/ads/campaigns','/api/otto/ads/campaign-performance','/api/otto/ads/product-performance','/api/otto/ads/report','/api/otto/ads/report-status'].includes(pathname);
+        const ottoWrite=pathname==='/api/otto/sync'||pathname==='/api/otto/ads/report';
+        if(ottoWrite||!pageRoute||!await hasAnalyticsAccess(request,this.ctx.storage))await this.session(request);
+      }
+      if (pathname === '/api/otto/status' || pathname === '/api/otto/test' || pathname === '/api/otto/sync' || pathname.startsWith('/api/otto/ads/')) {
+        return handleOtto(request, this.ctx, {
+          readJson:value=>readJson(value, 64*1024),
+          fail:(status,code,message)=>{throw new ApiError(status,code,message);},
+          json:(data,status=200)=>jsonResponse(request,data,status),
+          env:this.env,
+        });
       }
       return handleWorkspaceData(request,this.ctx,{
         readJson:value=>readJson(value,24*1024*1024),env:this.env,

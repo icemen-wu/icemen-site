@@ -1,0 +1,208 @@
+const PREFIX = 'otto-market:';
+const TOKEN_KEY = PREFIX + 'access-token';
+const META_KEY = PREFIX + 'meta';
+const BASE_URL = 'https://api.otto.market';
+const DEFAULT_SCOPE = 'advertising-services orders products';
+const MAX_BODY_BYTES = 64 * 1024;
+
+class OttoError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+function validDate(value) {
+  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value + 'T00:00:00Z'));
+}
+
+function dateRange(value) {
+  const now = new Date();
+  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1));
+  const fallbackTo = end.toISOString().slice(0, 10);
+  const fallbackFrom = new Date(end.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+  const from = value?.from || fallbackFrom;
+  const to = value?.to || fallbackTo;
+  if (!validDate(from) || !validDate(to) || from > to || (Date.parse(to) - Date.parse(from)) / 86400000 > 89) {
+    throw new OttoError(400, 'invalid_range', '日期范围必须有效，且不超过 90 天。');
+  }
+  return { from, to };
+}
+
+function jsonHeaders() {
+  return { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' };
+}
+
+function safeJson(value) {
+  if (value && typeof value === 'object') return value;
+  return { value: value ?? null };
+}
+
+async function readResponse(response) {
+  const text = await response.text();
+  if (text.length > MAX_BODY_BYTES) throw new OttoError(502, 'otto_response_too_large', 'OTTO 返回内容过大。');
+  try { return text ? JSON.parse(text) : null; } catch (_) { return { raw: text.slice(0, 2000) }; }
+}
+
+async function accessToken(env, storage) {
+  if (!env.OTTO_CLIENT_ID || !env.OTTO_CLIENT_SECRET) {
+    throw new OttoError(503, 'otto_credentials_missing', 'OTTO Live 应用尚未配置完整。');
+  }
+  const cached = await storage.get(TOKEN_KEY);
+  if (cached?.accessToken && Number.isSafeInteger(cached.expiresAt) && cached.expiresAt > Date.now() + 60000) {
+    return cached.accessToken;
+  }
+  const body = new URLSearchParams({
+    grant_type: 'client_credentials',
+    client_id: env.OTTO_CLIENT_ID,
+    client_secret: env.OTTO_CLIENT_SECRET,
+    scope: env.OTTO_SCOPES || DEFAULT_SCOPE,
+  });
+  let response;
+  try {
+    response = await fetch(BASE_URL + '/v1/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body,
+    });
+  } catch (_) {
+    throw new OttoError(502, 'otto_unreachable', '无法连接 OTTO 授权服务。');
+  }
+  const result = await readResponse(response);
+  if (!response.ok || typeof result?.access_token !== 'string') {
+    throw new OttoError(response.status === 401 ? 502 : 502, 'otto_auth_failed', 'OTTO 授权失败，请检查 Live 应用权限和凭据。');
+  }
+  const expiresIn = Number(result.expires_in);
+  const expiresAt = Date.now() + (Number.isFinite(expiresIn) && expiresIn > 60 ? expiresIn * 1000 : 1800 * 1000);
+  await storage.put(TOKEN_KEY, { accessToken: result.access_token, expiresAt });
+  return result.access_token;
+}
+
+async function ottoFetch(env, storage, path, options = {}) {
+  const token = await accessToken(env, storage);
+  const headers = new Headers(options.headers || {});
+  headers.set('Authorization', 'Bearer ' + token);
+  headers.set('Accept', headers.get('Accept') || 'application/json');
+  headers.set('X-Request-Timestamp', new Date().toISOString());
+  let response;
+  try {
+    response = await fetch(BASE_URL + path, { ...options, headers });
+  } catch (_) {
+    throw new OttoError(502, 'otto_unreachable', '无法连接 OTTO API。');
+  }
+  if (response.status === 401) {
+    await storage.delete(TOKEN_KEY);
+    throw new OttoError(502, 'otto_token_expired', 'OTTO 访问令牌已失效，请稍后重试。');
+  }
+  const result = await readResponse(response);
+  if (!response.ok) {
+    if (response.status === 429) throw new OttoError(429, 'otto_rate_limited', 'OTTO API 当前限流，请稍后再试。');
+    if (response.status === 403) throw new OttoError(403, 'otto_scope_denied', '当前 OTTO 应用没有此接口所需权限。');
+    throw new OttoError(502, 'otto_api_error', 'OTTO API 返回错误，未读取到数据。');
+  }
+  return result;
+}
+
+function query(params) {
+  const result = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) if (value !== undefined && value !== '') result.set(key, value);
+  return result.toString();
+}
+
+function reportPath(type) {
+  if (!['campaign', 'product', 'keyword'].includes(type)) throw new OttoError(400, 'invalid_report_type', '不支持的 OTTO 报表类型。');
+  return '/v1/spa-reporting/' + type + '-performance';
+}
+
+async function meta(storage) {
+  const value = await storage.get(META_KEY);
+  return value || { configuredAt: null, lastSuccessAt: null, lastError: null, scope: null };
+}
+
+async function remember(storage, update) {
+  const current = await meta(storage);
+  await storage.put(META_KEY, { ...current, ...update });
+}
+
+function publicStatus(env, value) {
+  return {
+    configured: Boolean(env.OTTO_CLIENT_ID && env.OTTO_CLIENT_SECRET),
+    environment: 'production',
+    storeCount: 1,
+    source: 'OTTO Market API',
+    ...value,
+  };
+}
+
+export async function handleOtto(request, ctx, { readJson, fail, json, env }) {
+  const storage = ctx.storage;
+  const url = new URL(request.url);
+  const path = url.pathname;
+  if (path === '/api/otto/status') {
+    const value = await meta(storage);
+    return json(publicStatus(env, value));
+  }
+  if (path === '/api/otto/test') {
+    try {
+      await accessToken(env, storage);
+      const updated = { lastSuccessAt: new Date().toISOString(), lastError: null, scope: env.OTTO_SCOPES || DEFAULT_SCOPE };
+      await remember(storage, updated);
+      return json(publicStatus(env, updated));
+    } catch (error) {
+      await remember(storage, { lastError: error.code || 'otto_error' });
+      throw error;
+    }
+  }
+  if (path === '/api/otto/ads/campaigns') {
+    const params = query({
+      limit: url.searchParams.get('limit') || undefined,
+      page: url.searchParams.get('page') || undefined,
+      status: url.searchParams.get('status') || undefined,
+    });
+    const result = await ottoFetch(env, storage, '/v1/sponsored-product-ads/campaigns' + (params ? '?' + params : ''));
+    await remember(storage, { lastSuccessAt: new Date().toISOString(), lastError: null, scope: env.OTTO_SCOPES || DEFAULT_SCOPE });
+    return json({ source: 'OTTO Market API', data: safeJson(result) });
+  }
+  if (path === '/api/otto/ads/campaign-performance' || path === '/api/otto/ads/product-performance') {
+    const range = dateRange(Object.fromEntries(url.searchParams));
+    const params = { fromDate: range.from, toDate: range.to };
+    if (path.endsWith('campaign-performance')) params.campaignId = url.searchParams.get('campaignId') || undefined;
+    else { params.campaignId = url.searchParams.get('campaignId') || undefined; params.sku = url.searchParams.get('sku') || undefined; }
+    const apiPath = path.endsWith('campaign-performance') ? '/v1/spa-reporting/campaign-performance' : '/v1/spa-reporting/product-performance';
+    const result = await ottoFetch(env, storage, apiPath + '?' + query(params));
+    await remember(storage, { lastSuccessAt: new Date().toISOString(), lastError: null, scope: env.OTTO_SCOPES || DEFAULT_SCOPE });
+    return json({ source: 'OTTO Market API', range, data: safeJson(result) });
+  }
+  if (path === '/api/otto/ads/report') {
+    const body = await readJson(request, MAX_BODY_BYTES);
+    const type = body?.type;
+    const range = dateRange(body);
+    if (!body?.configuration || typeof body.configuration !== 'object') fail(400, 'invalid_report', '请提供 OTTO 报表配置。');
+    const result = await ottoFetch(env, storage, reportPath(type), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: String(body.name || 'ICEMEN OTTO Report').slice(0, 120), fromDate: range.from, toDate: range.to, configuration: body.configuration }),
+    });
+    await remember(storage, { lastSuccessAt: new Date().toISOString(), lastError: null, scope: env.OTTO_SCOPES || DEFAULT_SCOPE });
+    return json({ source: 'OTTO Market API', range, data: safeJson(result) }, 202);
+  }
+  if (path === '/api/otto/ads/report-status') {
+    const type = url.searchParams.get('type');
+    const reportId = url.searchParams.get('reportId');
+    if (!reportId || reportId.length > 200) fail(400, 'invalid_report_id', '报表编号无效。');
+    const result = await ottoFetch(env, storage, reportPath(type) + '/status?reportId=' + encodeURIComponent(reportId));
+    return json({ source: 'OTTO Market API', data: safeJson(result) });
+  }
+  if (path === '/api/otto/sync') {
+    const body = request.method === 'POST' ? await readJson(request, MAX_BODY_BYTES) : Object.fromEntries(url.searchParams);
+    const range = dateRange(body);
+    const result = { range, status: 'ready', message: 'OTTO 接口已配置；请使用广告活动或报表配置开始同步。', source: 'OTTO Market API' };
+    await remember(storage, { lastSuccessAt: new Date().toISOString(), lastError: null, scope: env.OTTO_SCOPES || DEFAULT_SCOPE });
+    return json(result);
+  }
+  fail(404, 'not_found', 'OTTO 接口不存在。');
+}
+
+export function isOttoError(error) { return error instanceof OttoError; }

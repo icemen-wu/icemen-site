@@ -51,6 +51,24 @@ Cloudflare Workers 为 GitHub Pages 工作台提供统一口令、网站内文�
 
 ## 部署与存储
 
+### OTTO Live 凭据
+
+OTTO 的 Client ID 和 Client Secret 通过 Cloudflare Worker Secrets 注入，不写入仓库或前端页面。Worker 使用以下名称读取：
+
+- `OTTO_CLIENT_ID`
+- `OTTO_CLIENT_SECRET`
+
+可选的 `OTTO_SCOPES` 用于覆盖默认的 `advertising-services orders products` scope。配置 Secret 后重新发布 Worker：
+
+```powershell
+cd auth-service
+npx wrangler deploy
+```
+
+从工作台打开“OTTO 店铺分析”并点击“测试 OTTO 连接”。只显示配置状态和错误类型，不会返回任何凭据。
+
+当前 OTTO 接口：`/api/otto/status`、`/api/otto/test`、`/api/otto/ads/campaigns`、`/api/otto/ads/campaign-performance`、`/api/otto/ads/product-performance`、`/api/otto/ads/report`、`/api/otto/ads/report-status`。报表创建和同步接口要求工作台登录会话，页面共享访问链接只能读取状态和数据。
+
 ```powershell
 cd auth-service
 npm install
