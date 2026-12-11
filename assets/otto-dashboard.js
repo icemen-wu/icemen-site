@@ -4,9 +4,27 @@
   const source = document.getElementById('otto-source');
   const overview = document.getElementById('otto-overview-data');
   const ads = document.getElementById('otto-ads-data');
-  const access = new URLSearchParams(location.hash.slice(1)).get('access') || '';
+  let access = new URLSearchParams(location.hash.slice(1)).get('access') || '';
   const apiBase = 'https://api.icemen.bond';
+  async function resolveAccess() {
+    if (/^analytics_[a-f0-9]{64}$/.test(access)) return access;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem('icemen.navigation.access') || 'null');
+      if (!saved?.token || !Number.isFinite(saved.until) || saved.until <= Date.now()) return '';
+      const response = await fetch(apiBase + '/api/analytics/access', {
+        method: 'POST',
+        headers: {'Authorization': 'Bearer ' + saved.token, 'Content-Type': 'application/json'},
+        body: '{}', cache: 'no-store', credentials: 'omit'
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !/^analytics_[a-f0-9]{64}$/.test(result.token || '')) return '';
+      access = result.token;
+      history.replaceState(null, '', location.pathname + '#access=' + encodeURIComponent(access));
+      return access;
+    } catch (_) { return ''; }
+  }
   const request = async path => {
+    await resolveAccess();
     const headers = access ? { Authorization: 'Bearer ' + access } : {};
     const response = await fetch(apiBase + path, { headers, cache: 'no-store', credentials: 'omit' });
     const result = await response.json().catch(() => ({}));
@@ -40,6 +58,7 @@
     ads.innerHTML = `<strong>${text(first.name || first.campaignName || '首个广告活动')}</strong><span>活动 ID：${text(campaignId || '未返回')} · 共 ${campaigns.length} 个活动</span>${metrics.length ? '<div class="otto-metrics">' + metrics.map(([key,value]) => `<span><b>${text(key)}</b><em>${text(value)}</em></span>`).join('') + '</div>' : '<span>近 7 天表现暂未返回，可稍后重试。</span>'}`;
   }
   async function load() {
+    await resolveAccess();
     if (!access) {
       state.textContent = '请从 ICEMEN 工作台打开此页面';
       sync.textContent = '缺少专属访问链接';
@@ -59,7 +78,13 @@
   }
   document.getElementById('otto-test')?.addEventListener('click', async event => {
     const button = event.currentTarget;
-    if (!access) { state.textContent = '请从 ICEMEN 工作台打开此页面'; return; }
+    await resolveAccess();
+    if (!access) {
+      state.textContent = '请先登录 ICEMEN 工作台';
+      sync.textContent = '正在打开工作台…';
+      setTimeout(() => { location.href = './#tools'; }, 350);
+      return;
+    }
     button.disabled = true; button.textContent = '测试中…';
     try {
       const result = await request('/api/otto/test');
