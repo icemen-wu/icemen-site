@@ -2,6 +2,8 @@
   const state = document.getElementById('otto-connection');
   const sync = document.getElementById('otto-sync-state');
   const source = document.getElementById('otto-source');
+  const overview = document.getElementById('otto-overview-data');
+  const ads = document.getElementById('otto-ads-data');
   const access = new URLSearchParams(location.hash.slice(1)).get('access') || '';
   const apiBase = 'https://api.icemen.bond';
   const request = async path => {
@@ -11,6 +13,32 @@
     if (!response.ok) throw new Error(result.message || 'OTTO 服务暂不可用。');
     return result;
   };
+  const text = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[ch]));
+  const recentRange = () => {
+    const end = new Date(); end.setUTCHours(0,0,0,0); end.setUTCDate(end.getUTCDate() - 1);
+    const start = new Date(end); start.setUTCDate(start.getUTCDate() - 6);
+    return {from:start.toISOString().slice(0,10), to:end.toISOString().slice(0,10)};
+  };
+  async function loadCampaignData() {
+    const result = await request('/api/otto/ads/campaigns?limit=50');
+    const raw = result.data || {};
+    const campaigns = Array.isArray(raw) ? raw : (raw.resources || raw.items || raw.content || raw.data || []);
+    if (!Array.isArray(campaigns) || campaigns.length === 0) {
+      overview.innerHTML = '<strong>OTTO 未返回广告活动</strong><span>请确认 Live 应用已开通广告权限，或当前店铺还没有广告活动。</span>';
+      ads.innerHTML = '<strong>暂无广告活动</strong><span>活动列表为空。</span>';
+      return;
+    }
+    overview.innerHTML = `<strong>已读取 ${campaigns.length.toLocaleString()} 个广告活动</strong><span>页面来源：OTTO Market API · 活动列表已更新</span>`;
+    const first = campaigns[0] || {};
+    const campaignId = first.campaignId || first.id || first.campaign?.id;
+    let performance = null;
+    if (campaignId) {
+      const range = recentRange();
+      try { performance = (await request('/api/otto/ads/campaign-performance?campaignId=' + encodeURIComponent(campaignId) + '&from=' + range.from + '&to=' + range.to)).data; } catch (_) { /* list data remains useful */ }
+    }
+    const metrics = performance && typeof performance === 'object' ? Object.entries(performance).filter(([key]) => /totalViews|totalClicks|totalCosts|clickThroughRate|costPerClick|returnOnAdSpend|totalSales/i.test(key)).slice(0,6) : [];
+    ads.innerHTML = `<strong>${text(first.name || first.campaignName || '首个广告活动')}</strong><span>活动 ID：${text(campaignId || '未返回')} · 共 ${campaigns.length} 个活动</span>${metrics.length ? '<div class="otto-metrics">' + metrics.map(([key,value]) => `<span><b>${text(key)}</b><em>${text(value)}</em></span>`).join('') + '</div>' : '<span>近 7 天表现暂未返回，可稍后重试。</span>'}`;
+  }
   async function load() {
     if (!access) {
       state.textContent = '请从 ICEMEN 工作台打开此页面';
@@ -23,6 +51,7 @@
       sync.textContent = result.configured ? '服务端凭据已就绪' : '等待服务端配置';
       source.textContent = result.lastSuccessAt ? '页面来源：OTTO Market API · 最近检查：' + new Date(result.lastSuccessAt).toLocaleString('zh-CN') : '页面来源：OTTO Market API · 尚未完成连接测试';
       document.querySelector('.status-dot')?.style.setProperty('background', result.configured ? '#5ab188' : '#e3a35b');
+      if (result.configured) await loadCampaignData();
     } catch (error) {
       state.textContent = error.message;
       sync.textContent = '连接检查失败';
