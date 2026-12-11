@@ -9,6 +9,10 @@
   async function resolveAccess() {
     if (/^analytics_[a-f0-9]{64}$/.test(access)) return access;
     try {
+      const cached = localStorage.getItem('icemen.analytics.page.access.v1') || '';
+      if (/^analytics_[a-f0-9]{64}$/.test(cached)) { access = cached; return access; }
+    } catch (_) { /* continue with the tab session */ }
+    try {
       const saved = JSON.parse(sessionStorage.getItem('icemen.navigation.access') || 'null');
       if (!saved?.token || !Number.isFinite(saved.until) || saved.until <= Date.now()) return '';
       const response = await fetch(apiBase + '/api/analytics/access', {
