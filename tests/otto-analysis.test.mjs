@@ -1,0 +1,69 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {parseCsv,normalizeReport,normalizeBusiness,berlinStart,reportConfig,handleOttoAnalysis} from '../auth-service/src/otto-analysis.js';
+import '../assets/otto-analysis-core.js';
+const C=globalThis.OttoAnalysisCore;
+
+test('CSV accepts quotes, escaped delimiters, CRLF and preserves missing metrics',()=>{
+ const csv='\ufeffKEYWORD,SEARCHTERM,TOTAL_VIEWS,TOTAL_CLICKS,TOTAL_COSTS,TOTAL_SALES\r\n"a,b","say ""hello""",100,3,2.5,\r\n';
+ const rows=normalizeReport(parseCsv(csv));assert.equal(rows[0].keyword,'a,b');assert.equal(rows[0].searchTerm,'say "hello"');assert.equal(rows[0].cost,2.5);assert.equal(rows[0].sales,null);
+ assert.throws(()=>parseCsv('a,b\n"unfinished'),e=>e.code==='invalid_csv');assert.throws(()=>normalizeReport([{TOTAL_VIEWS:'2'}]),e=>e.code==='report_columns_missing');
+});
+test('report configs group daily search terms including automatic campaigns without invalid grouping',()=>{
+ const c=reportConfig('keyword');assert(c.columns.includes('CAMPAIGN_TYPE'));assert(c.groupBy.includes('SEARCHTERM'));assert(c.groupBy.includes('EVENT_DATE_CET'));assert(!c.groupBy.includes('CAMPAIGN_TYPE'));assert(!c.groupBy.includes('CAMPAIGN_ID'));
+});
+test('German midnight follows winter and summer offsets',()=>{
+ assert.equal(berlinStart('2026-12-07'),'2026-12-06T23:00:00.000Z');assert.equal(berlinStart('2026-07-01'),'2026-06-30T22:00:00.000Z');
+ assert.equal(Date.parse(berlinStart('2026-03-30'))-Date.parse(berlinStart('2026-03-29')),23*3600000);
+});
+test('orders are physical items, use reduced prices, and never persist personal details',()=>{
+ const source=[{salesOrderId:'order',orderDate:'2026-12-07T23:30:00Z',deliveryAddress:{firstName:'PRIVATE',street:'PRIVATE',countryCode:'DEU'},positionItems:[{positionItemId:'item',fulfillmentStatus:'SENT',product:{sku:'sku'},itemValueGrossPrice:{amount:100,currency:'EUR'},itemValueReducedGrossPrice:{amount:90,currency:'EUR'}}]}];
+ const rows=normalizeBusiness('orders',source);assert.equal(rows[0].quantity,1);assert.equal(rows[0].sales,90);assert.equal(rows[0].date,'2026-12-08');assert(!JSON.stringify(rows).includes('PRIVATE'));
+});
+test('receipts and price reductions retain separate financial amounts without repeating item totals',()=>{
+ const receipts=normalizeBusiness('receipts',[{receiptNumber:'r',amountDue:{amount:119,currency:'EUR'},totals:[{gross:{amount:119},net:{amount:100},tax:{amount:19}}]}]);
+ assert.equal(receipts[0].amount,119);assert.equal(receipts[0].netAmount,100);assert.equal(receipts[0].taxAmount,19);
+ const changes=normalizeBusiness('reductions',[{positionItemId:'i',totalPriceReduction:{amount:30},priceReductions:[{priceReduction:{amount:10}},{priceReduction:{amount:20}}]}]);assert.equal(C.sum(changes,'amount'),30);
+});
+test('grouped rates use total numerators, order counts deduplicate, and missing values stay missing',()=>{
+ const rows=[{sku:'A',orderId:'1',views:100,clicks:10,cost:5,sales:10,quantity:1},{sku:'A',orderId:'1',views:900,clicks:9,cost:15,sales:50,quantity:1}];
+ const group=C.aggregate(rows,['sku'],['views','clicks','cost','sales','quantity'])[0];assert.equal(group.ctr,19/1000);assert.equal(group.cpc,20/19);assert.equal(group.roas,3);assert.equal(group.orderCount,1);
+ assert.equal(C.sum([{cost:1},{cost:null}],'cost'),null);assert.equal(C.ratio(0,0),null);
+ const selected=C.filterRows(rows,{sku:['A']});assert.equal(selected.length,2);assert.equal(C.filterMetrics([group],{cost:{min:21,max:''}}).length,0);
+});
+test('matrix only zeros absent combinations, downloads guard spreadsheet formulas',()=>{
+ const rows=[{date:'2026-12-01',sku:'A',sales:null},{date:'2026-12-02',sku:'B',sales:2}];const matrix=C.matrix(rows,['sku'],'sales');assert.equal(matrix.rows[0]['2026-12-01'],null);assert.equal(matrix.rows[0]['2026-12-02'],0);
+ assert(C.csv([{name:'=DANGEROUS()',sales:1}],[{key:'name',label:'名称'},{key:'sales',label:'金额'}]).includes("'=DANGEROUS()"));
+});
+test('stock coverage uses grouped demand rather than summing coverage days',()=>{
+ const rows=[{brand:'A',quantity:10,demandQuantity:7,periodDays:7},{brand:'A',quantity:20,demandQuantity:14,periodDays:7}];
+ const group=C.aggregate(rows,['brand'],['quantity','demandQuantity'])[0];assert.equal(group.dailyDemand,3);assert.equal(group.coverageDays,10);
+ assert.equal(C.rates({quantity:10,demandQuantity:0,periodDays:7}).coverageDays,null);
+ assert.equal(C.aggregate([{x:'a'},{x:'a'}],['x'],['records'])[0].records,2);
+});
+test('invalid sources and future dates are rejected before requesting external services',async()=>{
+ const map=new Map(),storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),list:async()=>new Map()},deps={json:Response.json,env:{},readJson:r=>r.json()};
+ await assert.rejects(handleOttoAnalysis(new Request('https://x/api/otto/analysis?type=unknown'),{storage},deps),e=>e.code==='invalid_source');
+ await assert.rejects(handleOttoAnalysis(new Request('https://x/api/otto/analysis?type=orders&from=2099-01-01&to=2099-01-02'),{storage},deps),e=>e.code==='invalid_range');
+});
+
+test('report sync submits once, waits for READY, then publishes a complete chunked cache',async()=>{
+ const original=globalThis.fetch,map=new Map();let submitted=0;
+ const storage={get:async k=>structuredClone(map.get(k)),put:async(k,v)=>map.set(k,structuredClone(v)),delete:async k=>map.delete(k),list:async({prefix})=>new Map([...map].filter(([k])=>k.startsWith(prefix)))};
+ const deps={json:Response.json,env:{OTTO_CLIENT_ID:'id',OTTO_CLIENT_SECRET:'private'},readJson:r=>r.json()};
+ globalThis.fetch=async(url,init)=>{
+  if(String(url).endsWith('/v1/token'))return Response.json({access_token:'private-token',expires_in:1800,scope:'advertising-services'});
+  if(init.method==='POST'){submitted++;return Response.json({reportId:'report-1',status:'IN_PROGRESS'},{status:202});}
+  if(String(url).includes('/status?'))return Response.json({status:'READY'});
+  return new Response('EVENT_DATE_CET,CAMPAIGN_ID,KEYWORD,SEARCHTERM,MATCH_TYPE,CAMPAIGN_TYPE,TOTAL_VIEWS,TOTAL_CLICKS,TOTAL_COSTS,TOTAL_SALES,TOTAL_ORDERED_SKUS\n2026-12-07,campaign,,search,,AUTOMATIC,10,2,1,3,1\n');
+ };
+ try{
+  const to=new Date(Date.now()-86400000).toISOString().slice(0,10),input={type:'keyword',from:to,to};
+  const req=()=>new Request('https://api.icemen.bond/api/otto/analysis',{method:'POST',body:JSON.stringify(input)});
+  const first=await(await handleOttoAnalysis(req(),{storage},deps)).json();assert.equal(first.job.status,'running');
+  await handleOttoAnalysis(req(),{storage},deps);assert.equal(submitted,1);
+  for(const [k,v]of map)if(k.includes('job:'))map.set(k,{...v,checkedAt:0});
+  const complete=await(await handleOttoAnalysis(new Request('https://api.icemen.bond/api/otto/analysis?'+new URLSearchParams(input)),{storage},deps)).json();
+  assert.equal(complete.snapshot.complete,true);assert.equal(complete.snapshot.total,1);assert.equal(complete.snapshot.rows[0].searchTerm,'search');assert.equal(submitted,1);assert(!JSON.stringify(complete).includes('private'));
+ }finally{globalThis.fetch=original;}
+});

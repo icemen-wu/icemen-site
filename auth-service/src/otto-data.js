@@ -5,6 +5,20 @@ const BASE_URL = 'https://api.otto.market';
 const DEFAULT_SCOPE = 'advertising-services orders products';
 const MAX_BODY_BYTES = 64 * 1024;
 
+async function fetchOtto(path, options) {
+  let target=new URL(path,BASE_URL),init={...options,redirect:'manual'};
+  for(let i=0;i<4;i++){
+    const response=await fetch(target.href,init);
+    if(![301,302,303,307,308].includes(response.status))return response;
+    const href=response.headers.get('Location');if(!href)throw new Error('invalid_redirect');
+    const next=new URL(href,target);
+    if(next.origin!==BASE_URL||next.username||next.password)throw new Error('invalid_redirect');
+    if(response.status===303){init={...init,method:'GET',body:undefined};}
+    target=next;
+  }
+  throw new Error('too_many_redirects');
+}
+
 class OttoError extends Error {
   constructor(status, code, message) {
     super(message);
@@ -42,7 +56,7 @@ function safeJson(value) {
 
 async function readResponse(response) {
   const text = await response.text();
-  if (text.length > MAX_BODY_BYTES) throw new OttoError(502, 'otto_response_too_large', 'OTTO 返回内容过大。');
+  if (text.length > 8*1024*1024) throw new OttoError(502, 'otto_response_too_large', 'OTTO 返回内容过大。');
   try { return text ? JSON.parse(text) : null; } catch (_) { return { raw: text.slice(0, 2000) }; }
 }
 
@@ -59,16 +73,17 @@ function apiErrorHint(result) {
   return String(value).replace(/[^a-zA-Z0-9_. -]/g, '').slice(0, 100).trim();
 }
 
-async function accessToken(env, storage) {
+async function accessToken(env, storage, requiredScope) {
   if (!env.OTTO_CLIENT_ID || !env.OTTO_CLIENT_SECRET) {
     throw new OttoError(503, 'otto_credentials_missing', 'OTTO Live 应用尚未配置完整。');
   }
-  const cached = await storage.get(TOKEN_KEY);
+  const tokenKey = requiredScope ? TOKEN_KEY + ':' + requiredScope : TOKEN_KEY;
+  const cached = await storage.get(tokenKey);
   if (cached?.accessToken && Number.isSafeInteger(cached.expiresAt) && cached.expiresAt > Date.now() + 60000) {
     return cached.accessToken;
   }
-  const requestedScope = env.OTTO_SCOPES || DEFAULT_SCOPE;
-  const scopes = env.OTTO_SCOPES ? [requestedScope] : [requestedScope, 'advertising-services', 'orders', 'products'];
+  const requestedScope = requiredScope || env.OTTO_SCOPES || DEFAULT_SCOPE;
+  const scopes = requiredScope || env.OTTO_SCOPES ? [requestedScope] : [requestedScope, 'advertising-services', 'orders', 'products'];
   let lastHint = '';
   for (const scope of scopes) {
     const body = new URLSearchParams({
@@ -79,31 +94,38 @@ async function accessToken(env, storage) {
     });
     let response;
     try {
-      response = await fetch(BASE_URL + '/v1/token', {
+      response = await fetchOtto('/v1/token', {
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
-        body,
+        body, signal: AbortSignal.timeout(20000),
       });
-    } catch (_) {
-      throw new OttoError(502, 'otto_unreachable', '无法连接 OTTO 授权服务。');
+    } catch (error) {
+      const kind = ['TimeoutError','AbortError','TypeError'].includes(error.name) ? error.name : 'network';
+      throw new OttoError(502, 'otto_unreachable', `无法连接 OTTO 授权服务（${kind}）。`);
     }
     const result = await readResponse(response);
     if (response.ok && typeof result?.access_token === 'string') {
       const expiresIn = Number(result.expires_in);
       const expiresAt = Date.now() + (Number.isFinite(expiresIn) && expiresIn > 60 ? expiresIn * 1000 : 1800 * 1000);
-      await storage.put(TOKEN_KEY, { accessToken: result.access_token, expiresAt, scope });
+      const granted = typeof result.scope === 'string' ? result.scope : scope;
+      if (requiredScope && !granted.split(/\s+/).includes(requiredScope)) throw new OttoError(403, 'otto_scope_denied', `OTTO 未授予 ${requiredScope} 权限。`);
+      await storage.put(tokenKey, { accessToken: result.access_token, expiresAt, scope: granted });
       await remember(storage, { scope, lastError: null });
       return result.access_token;
     }
     lastHint = oauthErrorHint(result);
-    if (env.OTTO_SCOPES || !/invalid_scope/i.test(lastHint)) break;
+    if (requiredScope && /invalid_scope/i.test(lastHint)) throw new OttoError(403, 'otto_scope_denied', `请在 OPC Live 应用开通 ${requiredScope} 权限。`);
+    if (requiredScope || env.OTTO_SCOPES || !/invalid_scope/i.test(lastHint)) break;
   }
   const suffix = lastHint ? `（OTTO 返回：${lastHint}）` : '';
   throw new OttoError(502, 'otto_auth_failed', `OTTO 授权失败，请检查 Live 应用权限和凭据${suffix}。`);
 }
 
-async function ottoFetch(env, storage, path, options = {}) {
-  const token = await accessToken(env, storage);
+export async function checkOttoScope(env,storage,scope){await accessToken(env,storage,scope);return true;}
+
+export async function ottoFetch(env, storage, path, options = {}, requiredScope, asText = false) {
+  if (!path.startsWith('/v') || path.startsWith('//')) throw new OttoError(400, 'invalid_api_path', '接口路径无效。');
+  const token = await accessToken(env, storage, requiredScope);
   const headers = new Headers(options.headers || {});
   headers.set('Authorization', 'Bearer ' + token);
   // Some OTTO endpoints negotiate HAL JSON and reject application/json.
@@ -111,20 +133,27 @@ async function ottoFetch(env, storage, path, options = {}) {
   headers.set('X-Request-Timestamp', new Date().toISOString());
   let response;
   try {
-    response = await fetch(BASE_URL + path, { ...options, headers });
+    response = await fetchOtto(path, { ...options, headers, signal: AbortSignal.timeout(25000) });
   } catch (_) {
     throw new OttoError(502, 'otto_unreachable', '无法连接 OTTO API。');
   }
   if (response.status === 401) {
     await storage.delete(TOKEN_KEY);
+    if (requiredScope) await storage.delete(TOKEN_KEY + ':' + requiredScope);
     throw new OttoError(502, 'otto_token_expired', 'OTTO 访问令牌已失效，请稍后重试。');
+  }
+  if (response.ok && asText) {
+    const chunks = [], reader = response.body.getReader(); let size = 0;
+    while (true) { const {done,value} = await reader.read(); if(done) break; size += value.length; if(size > 30*1024*1024){await reader.cancel();throw new OttoError(502,'otto_response_too_large','报表超过 30 MiB，请缩小日期范围。');} chunks.push(value); }
+    const bytes = new Uint8Array(size); let at=0; for(const chunk of chunks){bytes.set(chunk,at);at+=chunk.length;} return new TextDecoder().decode(bytes);
   }
   const result = await readResponse(response);
   if (!response.ok) {
     if (response.status === 429) throw new OttoError(429, 'otto_rate_limited', 'OTTO API 当前限流，请稍后再试。');
     if (response.status === 403) {
       await storage.delete(TOKEN_KEY);
-      throw new OttoError(403, 'otto_scope_denied', '当前 OTTO 应用没有此接口所需权限。');
+      if (requiredScope) await storage.delete(TOKEN_KEY + ':' + requiredScope);
+      throw new OttoError(403, 'otto_scope_denied', `当前 OTTO 应用没有 ${requiredScope || '此接口'} 所需权限。`);
     }
     const hint = apiErrorHint(result);
     throw new OttoError(502, 'otto_api_error', `OTTO API 返回 HTTP ${response.status}${hint ? `：${hint}` : ''}。`);

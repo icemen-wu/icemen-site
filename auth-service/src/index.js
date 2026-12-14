@@ -4,6 +4,7 @@ import { handleDashboardData } from './dashboard-documents.js';
 import { handleCards, cleanupCards } from './cards.js';
 import { handleWorkspaceData,hasAnalyticsAccess } from './workspace-data.js';
 import { handleOtto, isOttoError } from './otto-data.js';
+import { handleOttoAnalysis } from './otto-analysis.js';
 
 const ALLOWED_ORIGINS = new Set([
   'https://icemen.bond',
@@ -114,6 +115,7 @@ function route(request) {
     '/api/analytics/bridge/orders-day': 'POST',
     '/api/analytics/bridge/orders-result': 'POST',
     '/api/otto/status': 'GET',
+    '/api/otto/analysis': ['GET', 'POST'],
     '/api/otto/test': 'GET',
     '/api/otto/sync': ['GET', 'POST'],
     '/api/otto/ads/campaigns': 'GET',
@@ -343,6 +345,18 @@ export class AuthState {
 
   async handle(request) {
     const pathname = route(request);
+    if (pathname === '/api/otto/analysis') {
+      if (!await hasAnalyticsAccess(request,this.ctx.storage)) await this.session(request);
+      try {
+        return await handleOttoAnalysis(request,this.ctx,{
+          readJson:value=>readJson(value,4096),env:this.env,
+          json:(data,status=200)=>jsonResponse(request,data,status),
+        });
+      } catch(error) {
+        if (typeof error.code==='string' && Number.isInteger(error.status)) throw new ApiError(error.status,error.code,error.message);
+        throw error;
+      }
+    }
     if (pathname === '/api/workspace/profile' || pathname === '/api/analytics' || pathname.startsWith('/api/analytics/') || pathname === '/api/otto/status' || pathname === '/api/otto/test' || pathname === '/api/otto/sync' || pathname.startsWith('/api/otto/ads/')) {
       if (!pathname.startsWith('/api/analytics/bridge/')) {
         const pageRoute=['/api/analytics','/api/analytics/data','/api/analytics/export','/api/analytics/sync','/api/analytics/orders','/api/analytics/orders/sync','/api/analytics/orders/export','/api/otto/status','/api/otto/test','/api/otto/sync','/api/otto/ads/campaigns','/api/otto/ads/campaign-performance','/api/otto/ads/product-performance','/api/otto/ads/report','/api/otto/ads/report-status'].includes(pathname);

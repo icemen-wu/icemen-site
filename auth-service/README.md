@@ -69,6 +69,8 @@ npx wrangler deploy
 
 当前 OTTO 接口：`/api/otto/status`、`/api/otto/test`、`/api/otto/ads/campaigns`、`/api/otto/ads/campaign-performance`、`/api/otto/ads/product-performance`、`/api/otto/ads/report`、`/api/otto/ads/report-status`。报表创建和同步接口要求工作台登录会话，页面共享访问链接只能读取状态和数据。
 
+完整运营分析使用 `GET/POST /api/otto/analysis`，支持既有工作台会话及分析专属链接。该接口只接受固定的只读业务数据源，POST 用于创建或继续数据同步，不提供任意后台业务修改。详见 [OTTO 分析实施说明](../docs/otto-api-integration.md)。每个来源按对应 scope 单独申请 Token，广告、订单、收据、库存、退货、物流与仓库相互独立。没有配置全天候定时同步；页面打开时推进任务、关闭后再次打开可继续。
+
 ```powershell
 cd auth-service
 npm install
