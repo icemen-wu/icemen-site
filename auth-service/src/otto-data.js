@@ -115,7 +115,10 @@ async function ottoFetch(env, storage, path, options = {}) {
   const result = await readResponse(response);
   if (!response.ok) {
     if (response.status === 429) throw new OttoError(429, 'otto_rate_limited', 'OTTO API 当前限流，请稍后再试。');
-    if (response.status === 403) throw new OttoError(403, 'otto_scope_denied', '当前 OTTO 应用没有此接口所需权限。');
+    if (response.status === 403) {
+      await storage.delete(TOKEN_KEY);
+      throw new OttoError(403, 'otto_scope_denied', '当前 OTTO 应用没有此接口所需权限。');
+    }
     throw new OttoError(502, 'otto_api_error', 'OTTO API 返回错误，未读取到数据。');
   }
   return result;
@@ -162,6 +165,7 @@ export async function handleOtto(request, ctx, { readJson, fail, json, env }) {
   }
   if (path === '/api/otto/test') {
     try {
+      await storage.delete(TOKEN_KEY);
       await accessToken(env, storage);
       const updated = { lastSuccessAt: new Date().toISOString(), lastError: null, scope: env.OTTO_SCOPES || DEFAULT_SCOPE };
       await remember(storage, updated);
