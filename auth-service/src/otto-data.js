@@ -53,6 +53,12 @@ function oauthErrorHint(result) {
   return clean([code, description].filter(Boolean).join(': '));
 }
 
+function apiErrorHint(result) {
+  const first = Array.isArray(result?.errors) ? result.errors[0] : null;
+  const value = result?.error || result?.title || result?.message || first?.code || first?.title || first?.message || '';
+  return String(value).replace(/[^a-zA-Z0-9_. -]/g, '').slice(0, 100).trim();
+}
+
 async function accessToken(env, storage) {
   if (!env.OTTO_CLIENT_ID || !env.OTTO_CLIENT_SECRET) {
     throw new OttoError(503, 'otto_credentials_missing', 'OTTO Live 应用尚未配置完整。');
@@ -119,7 +125,8 @@ async function ottoFetch(env, storage, path, options = {}) {
       await storage.delete(TOKEN_KEY);
       throw new OttoError(403, 'otto_scope_denied', '当前 OTTO 应用没有此接口所需权限。');
     }
-    throw new OttoError(502, 'otto_api_error', 'OTTO API 返回错误，未读取到数据。');
+    const hint = apiErrorHint(result);
+    throw new OttoError(502, 'otto_api_error', `OTTO API 返回 HTTP ${response.status}${hint ? `：${hint}` : ''}。`);
   }
   return result;
 }

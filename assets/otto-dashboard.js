@@ -44,7 +44,8 @@
   async function loadCampaignData() {
     const result = await request('/api/otto/ads/campaigns?limit=50');
     const raw = result.data || {};
-    const campaigns = Array.isArray(raw) ? raw : (raw.resources || raw.items || raw.content || raw.data || []);
+    const embedded = raw && typeof raw === 'object' ? (raw._embedded || raw.embedded || {}) : {};
+    const campaigns = Array.isArray(raw) ? raw : (raw.resources || raw.items || raw.content || raw.data || embedded.campaigns || embedded.resources || []);
     if (!Array.isArray(campaigns) || campaigns.length === 0) {
       overview.innerHTML = '<strong>OTTO 未返回广告活动</strong><span>请确认 Live 应用已开通广告权限，或当前店铺还没有广告活动。</span>';
       ads.innerHTML = '<strong>暂无广告活动</strong><span>活动列表为空。</span>';
