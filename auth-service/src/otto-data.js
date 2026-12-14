@@ -106,7 +106,8 @@ async function ottoFetch(env, storage, path, options = {}) {
   const token = await accessToken(env, storage);
   const headers = new Headers(options.headers || {});
   headers.set('Authorization', 'Bearer ' + token);
-  headers.set('Accept', headers.get('Accept') || 'application/json');
+  // Some OTTO endpoints negotiate HAL JSON and reject application/json.
+  headers.set('Accept', headers.get('Accept') || '*/*');
   headers.set('X-Request-Timestamp', new Date().toISOString());
   let response;
   try {
@@ -188,7 +189,30 @@ export async function handleOtto(request, ctx, { readJson, fail, json, env }) {
       page: url.searchParams.get('page') || undefined,
       status: url.searchParams.get('status') || undefined,
     });
-    const result = await ottoFetch(env, storage, '/v1/sponsored-product-ads/campaigns' + (params ? '?' + params : ''));
+    const basePath = '/v1/sponsored-product-ads/campaigns';
+    let next = basePath + (params ? '?' + params : '');
+    const campaigns = [], seen = new Set(), ids = new Set();
+    let pages = 0;
+    while (next) {
+      if (seen.has(next) || pages >= 100) throw new OttoError(502, 'otto_pagination_incomplete', '广告活动分页未完成，请稍后重试。');
+      seen.add(next);
+      const page = await ottoFetch(env, storage, next);
+      if (!Array.isArray(page?.campaigns)) throw new OttoError(502, 'otto_invalid_campaigns', 'OTTO 广告活动返回格式不符，未作为空数据处理。');
+      for (const campaign of page.campaigns) {
+        if (!campaign.campaignId || ids.has(campaign.campaignId)) throw new OttoError(502, 'otto_pagination_incomplete', '广告活动列表重复或缺少标识，请重新读取。');
+        ids.add(campaign.campaignId); campaigns.push(campaign);
+      }
+      pages++;
+      const href = page._links?.next?.href;
+      if (href) {
+        const target = new URL(href, BASE_URL);
+        if (target.origin !== BASE_URL || target.pathname !== basePath || target.username || target.password) throw new OttoError(502, 'otto_invalid_next', 'OTTO 分页链接无效。');
+        next = target.pathname + target.search;
+      } else if (page.nextCursor) {
+        next = basePath + '?' + query({limit: url.searchParams.get('limit') || '50', cursor: page.nextCursor});
+      } else next = null;
+    }
+    const result = {campaigns, total: campaigns.length, pages, complete: true};
     await remember(storage, { lastSuccessAt: new Date().toISOString(), lastError: null, scope: env.OTTO_SCOPES || DEFAULT_SCOPE });
     return json({ source: 'OTTO Market API', data: safeJson(result) });
   }

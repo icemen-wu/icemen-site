@@ -45,22 +45,27 @@
     const result = await request('/api/otto/ads/campaigns?limit=50');
     const raw = result.data || {};
     const embedded = raw && typeof raw === 'object' ? (raw._embedded || raw.embedded || {}) : {};
-    const campaigns = Array.isArray(raw) ? raw : (raw.resources || raw.items || raw.content || raw.data || embedded.campaigns || embedded.resources || []);
+    const campaigns = Array.isArray(raw) ? raw : (raw.campaigns || raw.resources || raw.items || raw.content || raw.data || embedded.campaigns || embedded.resources || []);
     if (!Array.isArray(campaigns) || campaigns.length === 0) {
       overview.innerHTML = '<strong>OTTO 未返回广告活动</strong><span>请确认 Live 应用已开通广告权限，或当前店铺还没有广告活动。</span>';
       ads.innerHTML = '<strong>暂无广告活动</strong><span>活动列表为空。</span>';
       return;
     }
     overview.innerHTML = `<strong>已读取 ${campaigns.length.toLocaleString()} 个广告活动</strong><span>页面来源：OTTO Market API · 活动列表已更新</span>`;
-    const first = campaigns[0] || {};
+    const first = campaigns.find(c => c.status === 'ACTIVE') || campaigns[0] || {};
     const campaignId = first.campaignId || first.id || first.campaign?.id;
-    let performance = null;
+    let performance = null, performanceError = '';
     if (campaignId) {
       const range = recentRange();
-      try { performance = (await request('/api/otto/ads/campaign-performance?campaignId=' + encodeURIComponent(campaignId) + '&from=' + range.from + '&to=' + range.to)).data; } catch (_) { /* list data remains useful */ }
+      try { performance = (await request('/api/otto/ads/campaign-performance?campaignId=' + encodeURIComponent(campaignId) + '&from=' + range.from + '&to=' + range.to)).data; } catch (error) { performanceError = error.message; }
     }
-    const metrics = performance && typeof performance === 'object' ? Object.entries(performance).filter(([key]) => /totalViews|totalClicks|totalCosts|clickThroughRate|costPerClick|returnOnAdSpend|totalSales/i.test(key)).slice(0,6) : [];
-    ads.innerHTML = `<strong>${text(first.name || first.campaignName || '首个广告活动')}</strong><span>活动 ID：${text(campaignId || '未返回')} · 共 ${campaigns.length} 个活动</span>${metrics.length ? '<div class="otto-metrics">' + metrics.map(([key,value]) => `<span><b>${text(key)}</b><em>${text(value)}</em></span>`).join('') + '</div>' : '<span>近 7 天表现暂未返回，可稍后重试。</span>'}`;
+    const metricValues = performance?.metrics || performance;
+    const labels = {totalViews:'曝光',totalClicks:'广告点击',totalCosts:'广告花费（EUR）',clickThroughRate:'点击率',costPerClick:'CPC（EUR）',returnOnAdSpend:'ROAS',totalSales:'广告归因销售额（EUR）'};
+    const metrics = metricValues && typeof metricValues === 'object' ? Object.entries(metricValues).filter(([key]) => Object.hasOwn(labels, key)) : [];
+    ads.innerHTML = `<strong>${text(first.name || first.campaignName || '首个广告活动')}</strong><span>单个活动近 7 天表现 · 共 ${campaigns.length} 个活动</span>${metrics.length ? '<div class="otto-metrics">' + metrics.map(([key,value]) => `<span><b>${text(labels[key])}</b><em>${text(value)}</em></span>`).join('') + '</div>' : `<span>近 7 天表现：${text(performanceError || '未返回可用指标')}</span>`}`;
+    const table = document.createElement('div'); table.className = 'otto-campaign-list';
+    table.innerHTML = '<table><thead><tr><th>活动名称</th><th>状态</th><th>类型</th><th>预算</th></tr></thead><tbody>' + campaigns.map(c => `<tr><td>${text(c.name)}</td><td>${text(c.status)}</td><td>${text(c.campaignType)}</td><td>${text(c.budget?.amount ?? '—')} ${text(c.budget?.currency || '')}</td></tr>`).join('') + '</tbody></table>';
+    overview.append(table);
   }
   async function load() {
     await resolveAccess();
