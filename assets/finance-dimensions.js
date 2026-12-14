@@ -9,11 +9,20 @@
   const orderMetrics={income_gross:'商品销售额（RMB）',order_qty:'销量',order_count:'去重订单数'},orderKeys=['sale_account','platform','country','seller','department','sku','channel_sku',...attributes,'order_status','shipping_status','paid','source'];
   const sources=['products','product_days','platform_days','refunds','daily','platforms','order_sales'];
   const isProduct=s=>s==='products'||s==='product_days',isPlatform=s=>s==='platforms'||s==='platform_days';
-  function keysFor(source){return source==='order_sales'?[...new Set([...orderKeys,...calendar])]:source==='refunds'?['sale_account','sku',...attributes,'ship_country','audit_state_text','first_refund_cause','second_refund_cause',...calendar,'refund_hour','processing_day','processing_month','processing_days','refund_band']:source==='daily'?[...calendar,...financial]:[...(isProduct(source)?['group_name',...attributes]:['group_name']),...(source.endsWith('_days')?calendar:[]),...financial];}
+  function keysFor(source){return source==='order_sales'?[...new Set([...orderKeys,...calendar])]:source==='refunds'?['sale_account','sku',...attributes,'ship_country','audit_state_text','first_refund_cause','second_refund_cause',...calendar,'refund_hour','processing_day','processing_month','processing_days','refund_band']:source==='daily'?[...calendar,'sku','platform',...attributes,...financial]:[...(isProduct(source)?['group_name',...attributes]:['group_name']),...(source.endsWith('_days')?calendar:[]),...financial];}
+  const canonicalFilter=(key,source)=>key==='group_name'?(isPlatform(source)?'platform':'sku'):key==='ship_country'?'country':key;
+  const filterKeysFor=source=>[...new Set(keysFor(source).map(key=>canonicalFilter(key,source)))];
+  const filterKeys=[...new Set([...orderKeys,...calendar,...financial,...keysFor('refunds')].map(key=>canonicalFilter(key,'refunds')))];
+  const defaultFilters=['sale_account','platform','country','seller','department','model','sku','channel_sku','category_l1','category_l2','category_l3','brand','developer','market','grade','order_status','shipping_status','paid','audit_state_text','first_refund_cause','second_refund_cause','day','week','month','year'];
+  const sourceNames={products:'SKU 财务与产品属性',order_sales:'发货订单销售明细',product_days:'日期 × SKU 财务',platform_days:'日期 × 平台财务',refunds:'退款申请分析',daily:'财务日期分析',platforms:'财务平台分析'};
+  const metricsFor=source=>source==='refunds'?refundMetrics:source==='order_sales'?orderMetrics:metrics;
   const nameFor=(source,key)=>key==='group_name'&&isPlatform(source)?'销售平台':source==='refunds'&&calendar.includes(key)?'申请'+names[key]:names[key];
   const number=v=>typeof v==='number'&&Number.isFinite(v)?v:null,ratio=(a,b)=>number(a)!==null&&number(b)!==null&&b!==0?a/b*100:null;
-  function datePart(row,source){return source==='refunds'?(row.apply_time||'').slice(0,10):source==='daily'?row.group_name:row.day;}
+  function datePart(row,source){return source==='refunds'?(row.apply_time||'').slice(0,10):source==='daily'?(row.day||row.group_name):row.day;}
   function value(row,key,source){
+    if(key==='sku'&&isProduct(source))return String(row.group_name||'未提供');
+    if(key==='platform'&&isPlatform(source))return String(row.group_name||'未提供');
+    if(key==='country'&&source==='refunds')return String(row.ship_country||'未提供');
     if(calendar.includes(key)){const day=datePart(row,source);if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))return '未提供';const date=new Date(day+'T00:00:00Z');if(key==='day')return day;if(key==='month')return day.slice(0,7);if(key==='year')return day.slice(0,4);if(key==='quarter')return day.slice(0,4)+' Q'+Math.ceil(Number(day.slice(5,7))/3);if(key==='weekday')return ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'][date.getUTCDay()];date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);return date.toISOString().slice(0,10);}
     // ERP pc1/pc2/pc3 groups use the full path up to that level; a product
     // assigned to a parent remains in that parent path at deeper levels.
@@ -42,5 +51,5 @@
   }
   const groups=[['时间',calendar],['销售与订单',['sale_account','platform','country','ship_country','seller','department','source','order_status','shipping_status','paid']],['产品品类',['category_l1','category_l2','category_l3']],['产品资料',['group_name','sku','channel_sku',...attributes]],['财务区间',financial],['退款处理',['audit_state_text','first_refund_cause','second_refund_cause','refund_hour','processing_day','processing_month','processing_days','refund_band']]];
   function dimensionGroups(source){const remaining=new Set(keysFor(source));return groups.map(([label,list])=>({label,keys:list.filter(key=>{if(!remaining.has(key))return false;remaining.delete(key);return true;})})).filter(group=>group.keys.length);}
-  window.IcemenFinanceDimensions={baseMetrics,metrics,refundMetrics,orderMetrics,names,attributes,calendar,sources,keysFor,nameFor,value,derive,isProduct,dimensionGroups};
+  window.IcemenFinanceDimensions={baseMetrics,metrics,refundMetrics,orderMetrics,metricsFor,names,attributes,calendar,sources,keysFor,nameFor,value,derive,isProduct,dimensionGroups,isPlatform,canonicalFilter,filterKeysFor,filterKeys,defaultFilters,sourceNames};
 })();

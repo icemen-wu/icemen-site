@@ -26,3 +26,23 @@ assert.deepEqual(Array.from(d.dimensionGroups('products').find(g=>g.label==='产
 assert.equal(result.rows[0].category_l1,'一级');assert.equal(refunds.rows[0].category_l3,'三级');
 const merged=mergeRows('products',[[row(4)],[row(6)]],metrics);assert.equal(merged[0].category_l2,'二级');assert.equal(merged[0].income_gross,10);
 const normalized=normalizeOrders({status:'complete',rows:[{id:'one',ship_time:'2026-12-01 12:00:00',items:[{sku:'SKU',category_l1:'一级',category_l2:'二级',category_l3:'三级'}]}],receipt:{complete:true,total:1}},'2026-12-01','ship_time',fail);assert.equal(normalized[0].items[0].category_l3,'三级');
+
+// Source switches share canonical filter keys, but must never invent financial joins.
+vm.runInNewContext(await readFile(new URL('../assets/finance-analysis.js',import.meta.url),'utf8'),context);
+const plan=context.window.IcemenFinanceAnalysis.prototype.plan;
+const analysis={source:'daily',rows:[{group_name:'2026-12-01'}],filters:{sku:['SKU']},dayDetails:{product_days:result,platform_days:{rows:[{day:'2026-12-01',group_name:'OTTO'}]}}};
+assert.equal(plan.call(analysis,['day']).source,'product_days');
+assert.equal(plan.call(analysis,['month']).rows,result.rows);
+assert.match(plan.call({...analysis,filters:{sku:['SKU'],platform:['OTTO']}},['day']).error,/平台 × SKU/);
+assert.match(plan.call({...analysis,source:'platforms'},['group_name']).error,/系统 SKU/);
+assert.equal(plan.call({...analysis,filters:{platform:['OTTO']}},['day']).source,'platform_days');
+assert.match(plan.call({...analysis,dayDetails:{product_days:{error:'逐日缓存未完整返回'}}},['day']).error,/未完整返回/);
+assert.equal(d.value({group_name:'SKU'},'sku','products'),'SKU');
+assert.equal(d.value({ship_country:'DE'},'country','refunds'),'DE');
+assert.equal(d.value({platform:'来源 #90'},'platform','order_sales'),'OTTO平台');
+assert.equal(d.value({shipping_status:'0'},'shipping_status','order_sales'),'已发货');
+assert.equal(d.value({shipping_status:'2'},'shipping_status','order_sales'),'未发货');
+assert.deepEqual(Object.keys(d.metricsFor('order_sales')),['income_gross','order_qty','order_count']);
+assert.equal(d.filterKeys.includes('group_name'),false);
+assert.equal(d.filterKeys.includes('ship_country'),false);
+assert.ok(['sale_account','seller','department','channel_sku','category_l1','category_l2','category_l3'].every(key=>d.defaultFilters.includes(key)));
