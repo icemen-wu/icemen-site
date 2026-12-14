@@ -23,6 +23,7 @@
   ['profiles','配送模板',['shippingProfiles','delivery'],'查看配送方式、处理时间、运输时长与工作日配置。'],
  ];
  const LABELS={name:'分析分组',records:'记录数',date:'日期',week:'周起始日',month:'月份',quarter:'季度',year:'年份',weekday:'星期',campaignId:'活动 ID',campaignName:'活动名称',campaignType:'活动类型',campaignStatus:'活动当前状态',budgetType:'预算周期',keyword:'投放关键词',searchTerm:'顾客搜索词',matchType:'匹配方式',sku:'SKU',title:'产品线 / 名称',brand:'品牌',category:'品类',ean:'EAN',productReference:'产品引用',moin:'MOIN',status:'业务状态',condition:'退货成色',reason:'退货原因',carrier:'承运商',country:'国家',city:'城市',warehouseType:'仓库类型',type:'收据类型',paymentMethod:'支付方式',refundType:'退款类型',deliveryType:'配送类型',processingTime:'处理时间',shippingProfileId:'配送模板 ID',currency:'币种',views:'广告曝光',clicks:'广告点击',cost:'广告花费（EUR）',sales:'金额（EUR）',orderedSkus:'归因 SKU 指标',brandSales:'品牌归因金额（EUR）',ctr:'CTR',cpc:'CPC（EUR）',roas:'ROAS',acos:'ACOS',costShare:'花费占比',salesShare:'金额占比',quantity:'件数 / 可售数量',orderCount:'去重订单数',skuCount:'去重 SKU 数',campaignCount:'去重活动数',averageItem:'单件金额（EUR）',grossSales:'商品原始含税金额',discount:'商品折扣金额',amount:'金额（原币）',netAmount:'不含税金额',grossAmount:'含税合计',taxAmount:'税额',salesPrice:'标准价',salePrice:'促销价',saleStart:'促销开始',saleEnd:'促销结束',attributeCount:'属性数量',active:'当前激活',errorCode:'上架错误',errorCount:'上架错误数',id:'记录编号',orderId:'订单 ID',itemId:'商品件 ID',orderedAt:'下单时间',sentDate:'发货时间',processableDate:'可发货时间',expectedDelivery:'预计送达',cancelReason:'取消原因',vat:'税率',itemCount:'商品件数',createdAt:'创建时间',updatedAt:'更新时间',lastStateAt:'物流更新',invoiceAmount:'原发票金额',totalReduction:'该商品件累计减价',receiptNumber:'关联收据',shipmentId:'包裹 ID',linkedReceipt:'原收据',carrierCount:'承运商数量',carriers:'承运商配置',deliveryTime:'运输时长',cutoff:'截单时间',workingDays:'工作日',capability:'能力',scope:'所需权限',enabled:'授权状态',mode:'操作模式',stockBand:'库存分层',performanceBand:'广告表现分层',demandQuantity:'区间非取消下单件数',dailyDemand:'日均下单件数',coverageDays:'预估可售天数',coverageBand:'预估可售天数分层',dispatchBand:'处理时长分层',processingHours:'处理时长（小时）'};
+ Object.assign(LABELS,{promotionBand:'促销价格配置',ageDays:'距物流更新天数',ageBand:'物流更新时效',periodDays:'需求区间天数'});
  const TIME=['date','week','month','quarter','year','weekday'],AD=['views','clicks','cost','sales','orderedSkus'],RATIOS=['ctr','cpc','roas','acos','costShare','salesShare'];
  const DIMENSIONS={campaign:['campaignName','campaignId','campaignType','campaignStatus','budgetType',...TIME],keyword:['searchTerm','keyword','matchType','campaignName','campaignId','campaignType','campaignStatus',...TIME],product:['sku','title','brand','category','campaignName','campaignId','campaignType','campaignStatus',...TIME],orders:['sku','title','brand','category','status','country','paymentMethod','deliveryType','currency','cancelReason','dispatchBand',...TIME],catalog:['sku','title','brand','category','ean','currency','productReference','moin'],marketplace:['sku','brand','category','status','errorCode'],inventory:['sku','title','brand','category','stockBand','coverageBand'],delivery:['sku','title','brand','category','shippingProfileId','processingTime'],shipments:['carrier','status',...TIME],returns:['sku','brand','category','status','condition','reason',...TIME],returnShipments:['carrier','status',...TIME],receipts:['type','currency','paymentMethod','refundType','orderId',...TIME],reductions:['sku','brand','category','status','currency',...TIME],warehouses:['warehouseType','country','city','carriers','id'],warehouseWrite:['capability','scope','enabled','mode'],shippingProfiles:['deliveryType','name','processingTime','deliveryTime','cutoff']};
  const METRICS={campaign:AD,keyword:AD,product:[...AD,'brandSales'],orders:['quantity','sales','grossSales','discount'],catalog:[],marketplace:['errorCount'],inventory:['quantity','demandQuantity'],delivery:[],shipments:['itemCount'],returns:[],returnShipments:['itemCount'],receipts:['amount','netAmount','taxAmount','grossAmount'],reductions:['amount'],warehouses:['carrierCount'],warehouseWrite:[],shippingProfiles:[]};
@@ -30,7 +31,8 @@
  const defaultDims={campaign:['campaignName'],keyword:['searchTerm'],product:['sku'],orders:['sku'],inventory:['sku'],receipts:['type'],returns:['status'],shipments:['carrier'],returnShipments:['carrier'],reductions:['status'],warehouses:['warehouseType']};
  const jobs=new Map(),inflight=new Map(),configs=new Map(),campaigns=new Map();let current='overview',sourceType='',generation=0,pageIndex=1,currentRows=[],filtered=[],grouped=[],allColumns=[],selectedColumns=[],matrixData=null,renderTimer=null;
  let access=new URLSearchParams(location.hash.slice(1)).get('access')||'',campaignsPromise;
- const range=()=>({from:$('date-from').value,to:$('date-to').value});
+ let appliedRange=null,summaryTotals={},hasSnapshot=false,matrixPage=1,matrixSort={key:'name',direction:'asc'},syncSort={key:'label',direction:'asc'};
+ const range=()=>({...appliedRange});
  const snapshotTypes=new Set(['catalog','marketplace','inventory','delivery','returns','reductions','warehouses','warehouseWrite','shippingProfiles']);
  const cacheKey=t=>t+':'+(snapshotTypes.has(t)?'current':range().from+'_'+range().to);
  const stateOf=t=>{if(!configs.has(t))configs.set(t,{dims:defaultDims[t]||[],filters:{},rules:{},q:'',sort:{key:(METRICS[t]||[])[0]||'name',direction:'desc'},hidden:[],hiddenFilters:[]});return configs.get(t);};
@@ -86,7 +88,14 @@
    }
    if(t==='orders'){
     out.processingHours=r.sentDate&&r.processableDate?(Date.parse(r.sentDate)-Date.parse(r.processableDate))/3600000:null;
+    if(!Number.isFinite(out.processingHours)||out.processingHours<0)out.processingHours=null;
     out.dispatchBand=out.processingHours===null?'未发货 / 缺少时间':out.processingHours<=24?'24 小时以内':out.processingHours<=48?'24–48 小时':'超过 48 小时';
+   }
+   if(t==='catalog')out.promotionBand=r.salePrice===null?'未提供促销价':r.salesPrice!==null&&r.salePrice<r.salesPrice?'促销价低于标准价':'促销价未低于标准价';
+   if(t==='shipments'||t==='returnShipments'){
+    out.ageDays=r.lastStateAt?Math.max(0,(Date.now()-Date.parse(r.lastStateAt))/86400000):null;
+    if(!Number.isFinite(out.ageDays))out.ageDays=null;
+    out.ageBand=out.ageDays===null?'缺少物流更新时间':out.ageDays<3?'近 3 天有更新':out.ageDays<7?'3–7 天未更新':'7 天以上未更新';
    }
    if(AD.some(k=>Object.hasOwn(r,k)))out.performanceBand=r.cost===null||r.sales===null?'指标缺失':r.cost>0&&r.sales===0?'有花费无归因销售':r.sales>0?'有归因销售':'无花费无销售';
    return C.dates(C.rates(out));
@@ -103,7 +112,8 @@
   $('data-source').replaceChildren(...m[2].map(t=>new Option(SOURCE[t],t)));sourceType=m[2][0];selectSource(sourceType);
  }
  function selectSource(t){sourceType=t;pageIndex=1;currentSnapshot=jobs.get(cacheKey(t))?.snapshot||null;buildAnalysis();ensure(t);if(['orders','product','inventory','delivery','marketplace','returns','reductions'].includes(t))ensure('catalog').then(()=>{if(sourceType===t)buildAnalysis();});if(['inventory','returns','reductions'].includes(t))ensure('orders').then(()=>{if(sourceType===t)buildAnalysis();});}
- function listDims(t){return [...(DIMENSIONS[t]||[]),...(['campaign','keyword','product'].includes(t)?['performanceBand']:[])];}
+ function sourceFields(t){const keys=new Set();for(const row of jobs.get(cacheKey(t))?.snapshot?.rows||[])for(const key of Object.keys(row))keys.add(key);return [...keys];}
+ function listDims(t){return [...new Set([...(DIMENSIONS[t]||[]),...(['campaign','keyword','product'].includes(t)?['performanceBand']:[]),...sourceFields(t).filter(k=>currentRows.some(r=>typeof r[k]==='string'||typeof r[k]==='boolean')),...(t==='catalog'?['active','promotionBand']:[]),...(t==='shipments'||t==='returnShipments'?['ageBand']:[])])];}
  function buildAnalysis(){
   const t=sourceType;if(!t)return;currentRows=joined(t);renderStatus(jobs.get(cacheKey(t)));
   const cfg=stateOf(t),dims=listDims(t),hasDate=currentRows.some(r=>r.date);
@@ -116,10 +126,10 @@
   $('filter-visibility').innerHTML=dims.map(d=>`<label><input type="checkbox" data-filter-visible="${d}" ${!cfg.hiddenFilters.includes(d)?'checked':''}>${esc(LABELS[d]||d)}</label>`).join('');
   $('filter-visibility').querySelectorAll('input').forEach(i=>i.onchange=()=>{cfg.hiddenFilters=i.checked?cfg.hiddenFilters.filter(k=>k!==i.dataset.filterVisible):[...cfg.hiddenFilters,i.dataset.filterVisible];buildFilters();});
   buildFilters();
-  const metricKeys=[...(METRICS[t]||[]),...(['campaign','keyword','product'].includes(t)?['ctr','cpc','roas','acos']:[]),...(t==='orders'?['orderCount']:[]),...(t==='inventory'?['dailyDemand','coverageDays']:[])];
+  const metricKeys=[...(METRICS[t]||[]),'records',...(['campaign','keyword','product'].includes(t)?['ctr','cpc','roas','acos']:[]),...(t==='orders'?['orderCount','skuCount','averageItem']:[]),...(t==='inventory'?['dailyDemand','coverageDays']:[]),...(!cfg.dims.length?sourceFields(t).filter(k=>currentRows.some(r=>typeof r[k]==='number')):[])];
   $('metric-ranges').innerHTML=[...new Set(metricKeys)].map(k=>{const v=cfg.rules[k]||{min:'',max:''};return `<label>${esc(LABELS[k]||k)}<span><input type="number" step="any" data-rule="${k}" data-bound="min" placeholder="最小值" value="${esc(v.min)}"><input type="number" step="any" data-rule="${k}" data-bound="max" placeholder="最大值" value="${esc(v.max)}"></span></label>`;}).join('');
   $('metric-ranges').querySelectorAll('input').forEach(i=>i.onchange=()=>{cfg.rules[i.dataset.rule]||={min:'',max:''};cfg.rules[i.dataset.rule][i.dataset.bound]=i.value;pageIndex=1;renderAnalysis();});
-  const charts=[...(METRICS[t]||[]),...(t==='orders'?['orderCount']:[]),'records'];
+  const charts=[...(METRICS[t]||[]),...(['campaign','keyword','product'].includes(t)?['ctr','cpc','roas','acos']:[]),...(t==='orders'?['orderCount','averageItem']:[]),...(t==='inventory'?['dailyDemand','coverageDays']:[]),'records'];
   for(const id of ['chart-metric','matrix-metric']){$(id).replaceChildren(...charts.map(k=>new Option(LABELS[k]||k,k)));$(id).value=charts.includes(cfg.chartMetric)?cfg.chartMetric:charts[0];}
   $('matrix-card').hidden=!hasDate;
   listPresets();renderAnalysis();
@@ -128,11 +138,20 @@
   const t=sourceType,cfg=stateOf(t),dims=listDims(t),box=$('filters');box.replaceChildren();
   for(const key of dims){
    if(cfg.hiddenFilters.includes(key))continue;
-   const values=[...new Set(currentRows.map(r=>r[key]===null||r[key]===undefined||r[key]===''?'未提供':String(r[key])))].sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));
-   const detail=document.createElement('details');detail.className='filter-box';
-   const summary=document.createElement('summary');summary.textContent=(LABELS[key]||key)+' · '+((cfg.filters[key]?.length||0)?'已选 '+cfg.filters[key].length:'全部');detail.append(summary);
-   detail.addEventListener('toggle',()=>{if(!detail.open||detail.dataset.loaded)return;detail.dataset.loaded='true';const search=document.createElement('input');search.type='search';search.placeholder='搜索可选值';search.setAttribute('aria-label','搜索'+(LABELS[key]||key));detail.append(search);const list=document.createElement('div');list.className='filter-options';detail.append(list);
-    function options(){const shown=values.filter(v=>v.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()));list.replaceChildren();for(const v of shown){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=(cfg.filters[key]||[]).includes(v);input.onchange=()=>{const set=new Set(cfg.filters[key]||[]);if(input.checked)set.add(v);else set.delete(v);cfg.filters[key]=[...set];summary.textContent=(LABELS[key]||key)+' · '+(set.size?'已选 '+set.size:'全部');pageIndex=1;renderAnalysis();};label.append(input,document.createTextNode(v));list.append(label);}}
+   const detail=document.createElement('details');detail.className='filter-box';detail.dataset.field=key;
+   const summary=document.createElement('summary');const title=()=>summary.textContent=(LABELS[key]||key)+((cfg.filters[key]?.length||0)?' · 已选 '+cfg.filters[key].length:'');title();detail.append(summary);
+   detail.addEventListener('toggle',()=>{if(!detail.open)return;detail.querySelectorAll(':scope > :not(summary)').forEach(el=>el.remove());
+    const search=document.createElement('input');search.type='search';search.placeholder='搜索可选值';search.setAttribute('aria-label','搜索'+(LABELS[key]||key));detail.append(search);
+    const actions=document.createElement('div');actions.className='filter-actions';actions.innerHTML='<button type="button">选中搜索结果</button><button type="button">清除此项</button>';detail.append(actions);
+    const list=document.createElement('div');list.className='filter-options';detail.append(list);
+    let shown=[];
+    function options(){const facets=C.filterRows(currentRows,{...cfg.filters,[key]:[]},cfg.q),counts=new Map();for(const r of facets){const v=r[key]===null||r[key]===undefined||r[key]===''?'未提供':String(r[key]);counts.set(v,(counts.get(v)||0)+1);}for(const v of cfg.filters[key]||[])if(!counts.has(v))counts.set(v,0);
+     shown=[...counts.keys()].filter(v=>v.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())).sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));list.replaceChildren();
+     for(const v of shown){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=(cfg.filters[key]||[]).includes(v);input.disabled=!counts.get(v)&&!input.checked;input.onchange=()=>{const set=new Set(cfg.filters[key]||[]);if(input.checked)set.add(v);else set.delete(v);cfg.filters[key]=[...set];changed();};label.append(input,document.createTextNode(v+' ('+counts.get(v)+')'));list.append(label);}
+     if(!shown.length)list.textContent='当前条件下无可选值';
+    }
+    function changed(){title();pageIndex=1;matrixPage=1;renderAnalysis();options();}
+    actions.children[0].onclick=()=>{cfg.filters[key]=[...new Set([...(cfg.filters[key]||[]),...shown])];changed();};actions.children[1].onclick=()=>{delete cfg.filters[key];changed();};
     search.oninput=options;options();
    });box.append(detail);
   }
@@ -142,12 +161,12 @@
  function kpi(label,value,key){return `<article class="kpi"><span>${esc(label)}</span><strong>${esc(format(value,key))}</strong></article>`;}
  function renderAnalysis(){
   if(!sourceType)return;const t=sourceType,cfg=stateOf(t),metrics=METRICS[t]||[];
-  filtered=C.filterRows(currentRows,cfg.filters,cfg.q);
-  let groupDims=[...cfg.dims];const currencies=new Set(filtered.map(r=>r.currency).filter(Boolean));if(currencies.size>1&&groupDims.length&&!groupDims.includes('currency'))groupDims.push('currency');
-  grouped=groupDims.length?C.aggregate(filtered,groupDims,metrics):filtered;
+  hasSnapshot=!!jobs.get(cacheKey(t))?.snapshot;
+  const matching=C.filterRows(currentRows,cfg.filters,cfg.q);
+  let groupDims=[...cfg.dims];const currencyGroups=new Set(matching.map(r=>r.currency||'未提供'));if(currencyGroups.size>1&&groupDims.length&&matching.some(r=>r.currency)&&!groupDims.includes('currency'))groupDims.push('currency');
   const rules=Object.fromEntries(Object.entries(cfg.rules).map(([k,v])=>[k,{min:v.min===''?'':Number(v.min)/(['ctr','acos'].includes(k)?100:1),max:v.max===''?'':Number(v.max)/(['ctr','acos'].includes(k)?100:1)}]));
-  grouped=C.sortRows(C.filterMetrics(grouped,rules),cfg.sort.key,cfg.sort.direction);
-  const totals=C.aggregate(filtered,[],metrics)[0];
+  const analysis=C.analyze(matching,groupDims,metrics,rules);filtered=analysis.rows;grouped=C.sortRows(analysis.groups,cfg.sort.key,cfg.sort.direction);summaryTotals=analysis.totals;
+  const totals=summaryTotals,currencies=new Set(filtered.map(r=>r.currency||'未提供'));
   $('filter-chips').innerHTML=Object.entries(cfg.filters).filter(([,v])=>v.length).map(([k,v])=>`<button type="button" data-clear="${k}">${esc(LABELS[k]||k)}：${esc(v.join('、'))} ×</button>`).join('');
   $('filter-chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{delete cfg.filters[b.dataset.clear];pageIndex=1;buildAnalysis();});
   let cards=kpi('筛选明细行数',filtered.length,'records')+kpi('分组结果数',grouped.length,'records');
@@ -158,35 +177,85 @@
    cards+=kpi('采购收据金额',currencies.size>1?null:receiptTotals.PURCHASE,'amount')+kpi('退款收据金额',currencies.size>1?null:receiptTotals.REFUND,'amount')+kpi('部分退款收据金额',currencies.size>1?null:receiptTotals.PARTIAL_REFUND,'amount');
    const vals=Object.values(receiptTotals);cards+=kpi('收据净额（非结算 / 利润）',currencies.size>1||vals.some(v=>v===null)?null:receiptTotals.PURCHASE-receiptTotals.REFUND-receiptTotals.PARTIAL_REFUND,'amount');
   }else for(const key of metrics)cards+=kpi(LABELS[key],currencies.size>1?null:totals[key],key);
-  if(t==='inventory')cards+=kpi('零库存 SKU 数',filtered.filter(r=>r.quantity===0).length,'records')+kpi('低库存 SKU 数（1–10）',filtered.filter(r=>r.quantity>0&&r.quantity<=10).length,'records');
-  $('analysis-kpis').innerHTML=cards;
+  if(t==='inventory')cards+=kpi('零库存 SKU 数',filtered.filter(r=>r.quantity===0).length,'records')+kpi('低库存 SKU 数（1–10）',filtered.filter(r=>r.quantity>0&&r.quantity<=10).length,'records')+kpi('预估可售不足 7 天 SKU',filtered.filter(r=>r.coverageDays!==null&&r.coverageDays<7).length,'records');
+  if(t==='catalog')cards+=kpi('品牌数',new Set(filtered.map(r=>r.brand).filter(Boolean)).size,'records')+kpi('品类数',new Set(filtered.map(r=>r.category).filter(Boolean)).size,'records')+kpi('有促销价格 SKU',filtered.filter(r=>r.salePrice!==null).length,'records')+kpi('缺少 EAN 的 SKU',filtered.filter(r=>!r.ean).length,'records');
+  if(t==='marketplace')cards+=kpi('有上架错误 SKU',filtered.filter(r=>r.errorCount>0).length,'records')+kpi('缺少 MOIN 的 SKU',filtered.filter(r=>!r.moin).length,'records');
+  if(t==='returns')cards+=kpi('涉及订单数',totals.orderCount,'orderCount')+kpi('已匹配 SKU 数',totals.skuCount,'skuCount')+kpi('未关联 SKU 的记录',filtered.filter(r=>!r.sku).length,'records');
+  if(t==='shipments'||t==='returnShipments')cards+=kpi('承运商数',new Set(filtered.map(r=>r.carrier).filter(Boolean)).size,'records')+kpi('缺少物流状态包裹',filtered.filter(r=>!r.status).length,'records')+kpi('7 天以上未更新记录',filtered.filter(r=>r.ageDays>=7).length,'records');
+  if(t==='reductions')cards+=kpi('涉及订单数',totals.orderCount,'orderCount')+kpi('已关联收据记录',filtered.filter(r=>r.receiptNumber).length,'records');
+  if(t==='delivery')cards+=kpi('涉及 SKU 数',totals.skuCount,'skuCount')+kpi('配送模板数',new Set(filtered.map(r=>r.shippingProfileId).filter(Boolean)).size,'records')+kpi('未分配模板 SKU',filtered.filter(r=>!r.shippingProfileId).length,'records');
+  if(t==='warehouses')cards+=kpi('覆盖国家数',new Set(filtered.map(r=>r.country).filter(Boolean)).size,'records');
+  if(t==='shippingProfiles')cards+=kpi('配送类型数',new Set(filtered.map(r=>r.deliveryType).filter(Boolean)).size,'records')+kpi('缺少工作日配置模板',filtered.filter(r=>!r.workingDays).length,'records');
+  if(t==='warehouseWrite')cards+=kpi('已授权能力',filtered.filter(r=>String(r.enabled)==='true').length,'records');
+  $('analysis-kpis').innerHTML=hasSnapshot?cards:'<p class="empty-note">尚无完整数据，指标暂不计算。请等待同步，或点击“重新同步当前数据”重试。</p>';
   const extra=['campaign','keyword','product'].includes(t)?[...RATIOS,'skuCount','campaignCount']:t==='orders'?['orderCount','skuCount','averageItem']:t==='inventory'?['dailyDemand','coverageDays']:[];
-  allColumns=(groupDims.length?['name','records',...metrics,...extra]:DETAILS[t]||Object.keys(filtered[0]||{})).map(key=>({key,label:LABELS[key]||key}));
+  allColumns=[...new Set(groupDims.length?['name',...groupDims,'records',...metrics,...extra]:[...(DETAILS[t]||[]),...sourceFields(t),...(t==='catalog'?['promotionBand']:[]),...(t==='shipments'||t==='returnShipments'?['ageDays','ageBand']:[])])].map(key=>({key,label:LABELS[key]||key}));
   $('columns').innerHTML=allColumns.map(c=>`<label><input type="checkbox" data-column="${c.key}" ${cfg.hidden.includes(c.key)?'':'checked'}>${esc(c.label)}</label>`).join('');
-  $('columns').querySelectorAll('input').forEach(i=>i.onchange=()=>{if(!i.checked&&allColumns.length-cfg.hidden.length<=1){i.checked=true;return;}cfg.hidden=i.checked?cfg.hidden.filter(k=>k!==i.dataset.column):[...cfg.hidden,i.dataset.column];renderTable();});
-  $('table-caption').textContent=`汇总和图表基于明细条件筛选后的 ${filtered.length.toLocaleString()} 行；数值范围只作用于分组结果，共 ${grouped.length.toLocaleString()} 组。CSV 下载包含当前分析全部行、全部字段。${currencies.size>1?'混合币种已分组，未合计金额。':''}`;
+  $('columns').querySelectorAll('input').forEach(i=>i.onchange=()=>{if(!i.checked&&allColumns.filter(c=>!cfg.hidden.includes(c.key)).length<=1){i.checked=true;return;}cfg.hidden=i.checked?cfg.hidden.filter(k=>k!==i.dataset.column):[...cfg.hidden,i.dataset.column];renderTable();});
+  $('table-caption').textContent=hasSnapshot?`所有筛选后 ${filtered.length.toLocaleString()} 行明细，${grouped.length.toLocaleString()} 行分析结果。表头下的汇总覆盖全部结果；卡片、图表、交叉表与导出同步联动。CSV 包含全部结果、全部字段。${currencies.size>1?'混合币种按币种拆分，汇总金额不混加。':''}`:'尚无完整数据；不会把未加载状态统计为 0。';
+  $('download').disabled=!hasSnapshot;$('download-matrix').disabled=!hasSnapshot;
   renderTable();renderCharts();renderMatrix();
   $('methodology').textContent=`当前来源：${jobs.get(cacheKey(t))?.snapshot?.source||SOURCE[t]}。${jobs.get(cacheKey(t))?.snapshot?.basis||''}。当前属性来自产品资料的精确 SKU 关联，未匹配显示未提供。各日/各 SKU 去重订单数不可直接相加。`;
  }
  function renderTable(){
-  const cfg=stateOf(sourceType),size=+$('page-size').value,total=grouped.length,max=Math.max(1,Math.ceil(total/size));pageIndex=Math.max(1,Math.min(max,pageIndex));selectedColumns=allColumns.filter(c=>!cfg.hidden.includes(c.key));
-  $('analysis-table').innerHTML='<thead><tr>'+selectedColumns.map(c=>`<th aria-sort="${cfg.sort.key===c.key?(cfg.sort.direction==='asc'?'ascending':'descending'):'none'}"><button type="button" data-sort="${c.key}">${esc(c.label)}${cfg.sort.key===c.key?(cfg.sort.direction==='asc'?' ↑':' ↓'):''}</button></th>`).join('')+'</tr></thead><tbody>'+grouped.slice((pageIndex-1)*size,pageIndex*size).map(row=>'<tr>'+selectedColumns.map(c=>`<td title="${esc(format(row[c.key],c.key))}">${esc(format(row[c.key],c.key))}</td>`).join('')+'</tr>').join('')+'</tbody>';
-  $('analysis-table').querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{cfg.sort={key:b.dataset.sort,direction:cfg.sort.key===b.dataset.sort&&cfg.sort.direction==='desc'?'asc':'desc'};renderAnalysis();});
+  const cfg=stateOf(sourceType),total=grouped.length,size=$('page-size').value==='all'?Math.max(1,total):+$('page-size').value,max=Math.max(1,Math.ceil(total/size));pageIndex=Math.max(1,Math.min(max,pageIndex));selectedColumns=allColumns.filter(c=>!cfg.hidden.includes(c.key));
+  const summary=hasSnapshot?'<tr class="summary-row">'+selectedColumns.map((c,i)=>{const v=summaryTotals[c.key],value=c.key==='name'?'全部筛选结果':format(v,c.key);return `<td data-summary="${c.key}" title="全部筛选结果汇总；去重计数及比率重新计算">${i===0?'<strong>汇总</strong> ':''}${esc(value)}</td>`;}).join('')+'</tr>':'';
+  $('analysis-table').innerHTML='<thead><tr>'+selectedColumns.map(c=>sortHead(c.key,c.label,cfg.sort,'data-sort')).join('')+'</tr>'+summary+'</thead><tbody>'+grouped.slice((pageIndex-1)*size,pageIndex*size).map(row=>'<tr>'+selectedColumns.map(c=>`<td title="${esc(format(row[c.key],c.key))}">${esc(format(row[c.key],c.key))}</td>`).join('')+'</tr>').join('')+(!total?`<tr><td colspan="${selectedColumns.length}" class="empty-note">${hasSnapshot?'完整数据中没有符合当前条件的记录；可清空条件或调整日期。':'尚无完整数据，请等待同步结果。'}</td></tr>`:'')+'</tbody>';
+  $('analysis-table').querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{cfg.sort={key:b.dataset.sort,direction:cfg.sort.key===b.dataset.sort&&cfg.sort.direction==='desc'?'asc':'desc'};pageIndex=1;renderAnalysis();});
   $('table-count').textContent=`第 ${pageIndex} / ${max} 页 · 共 ${total.toLocaleString()} 行`;$('prev-page').disabled=pageIndex<=1;$('next-page').disabled=pageIndex>=max;
  }
- function bars(target,rows,key){
-  const valid=rows.filter(r=>typeof r[key]==='number'),max=Math.max(1,...valid.map(r=>Math.abs(r[key])));
-  $(target).innerHTML=valid.length?valid.map(r=>`<div class="bar-row" title="${esc(r.name+' · '+format(r[key],key))}"><span>${esc(r.name)}</span><div><i style="width:${Math.abs(r[key])/max*100}%"></i></div><b>${esc(format(r[key],key))}</b></div>`).join(''):'<p class="empty-note">当前来源没有这个日期或指标；缺失数据未按零统计。</p>';
+ function sortHead(key,label,sort,attr){const active=sort.key===key;return `<th aria-sort="${active?(sort.direction==='asc'?'ascending':'descending'):'none'}"><button type="button" ${attr}="${esc(key)}" aria-label="${esc(label)}，点击${active&&sort.direction==='desc'?'升序':'降序'}排列">${esc(label)} <span class="sort-arrows" aria-hidden="true"><i class="${active&&sort.direction==='asc'?'active':''}">▲</i><i class="${active&&sort.direction==='desc'?'active':''}">▼</i></span></button></th>`;}
+ function bars(target,rows,key,onSelect){
+  const box=typeof target==='string'?$(target):target,valid=rows.filter(r=>typeof r[key]==='number'&&Number.isFinite(r[key])),max=valid.reduce((n,r)=>Math.max(n,Math.abs(r[key])),1);
+  box.replaceChildren();box.dataset.total=String(rows.length);box.dataset.valid=String(valid.length);
+  if(!hasSnapshot){box.innerHTML='<p class="empty-note">尚无完整数据，暂不生成分析。</p>';return;}
+  if(!valid.length){box.innerHTML='<p class="empty-note">没有符合条件的记录，或该指标未提供；缺失值不按零统计。</p>';return;}
+  const note=document.createElement('p');note.className='help';note.textContent=`共 ${rows.length.toLocaleString()} 项 · 有效指标 ${valid.length.toLocaleString()} 项 · 滚动查看全部${onSelect?' · 点击条目联动筛选':''}`;box.append(note);
+  const viewport=document.createElement('div');viewport.className='bar-viewport';viewport.tabIndex=0;viewport.setAttribute('aria-label','完整排行，滚动查看所有条目');viewport.style.height=Math.min(340,valid.length*40)+'px';
+  const track=document.createElement('div');track.className='bar-track';track.style.height=valid.length*40+'px';viewport.append(track);box.append(viewport);
+  function paint(){const first=Math.max(0,Math.floor(viewport.scrollTop/40)-3),last=Math.min(valid.length,first+Math.ceil((viewport.clientHeight||340)/40)+7);track.innerHTML=valid.slice(first,last).map((r,i)=>`<${onSelect?'button type="button"':'div'} class="bar-row${onSelect?' actionable':''}" data-bar="${first+i}" style="top:${(first+i)*40}px" title="${esc((r.name||r.sku||r.id||'明细 '+(first+i+1))+' · '+format(r[key],key))}"><span>${esc(r.name||r.sku||r.id||'明细 '+(first+i+1))}</span><div><i style="width:${Math.abs(r[key])/max*100}%;${r[key]<0?'background:#cc8998':''}"></i></div><b>${esc(format(r[key],key))}</b></${onSelect?'button':'div'}>`).join('');if(onSelect)track.querySelectorAll('[data-bar]').forEach(b=>b.onclick=()=>onSelect(valid[+b.dataset.bar]));}
+  viewport.onscroll=paint;paint();
+ }
+ function chartGroups(rows,dims,metric){
+  const money=['sales','amount','netAmount','grossAmount','taxAmount','discount','grossSales','averageItem'];
+  if(money.includes(metric)&&new Set(rows.map(r=>r.currency||'未提供')).size>1&&rows.some(r=>r.currency)&&!dims.includes('currency'))dims=[...dims,'currency'];
+  return C.aggregate(rows,dims,[...new Set([...(METRICS[sourceType]||[]),metric])]);
  }
  function renderCharts(){
-  const metric=$('chart-metric').value,period=$('trend-period').value;bars('ranking-chart',C.sortRows(grouped,metric).slice(0,12),metric);
-  const rows=filtered.filter(r=>r[period]);const trend=C.aggregate(rows,[period],METRICS[sourceType]||[]).sort((a,b)=>a.name.localeCompare(b.name));bars('trend-chart',trend.slice(-90),metric);
+  const metric=$('chart-metric').value,period=$('trend-period').value,t=sourceType;
+  bars('ranking-chart',C.sortRows(grouped,metric),metric);
+  $('ranking-title').textContent='当前组合完整排行 · '+(LABELS[metric]||metric);
+  const hasDate=currentRows.some(r=>r.date);$('trend-card').hidden=!hasDate;$('trend-period').hidden=!hasDate;
+  const rows=filtered.filter(r=>r[period]);bars('trend-chart',chartGroups(rows,[period],metric).sort((a,b)=>a.name.localeCompare(b.name)),metric);
+  const specs={
+   campaign:[['花费分布与无归因销售诊断','performanceBand','cost'],['活动类型的归因销售','campaignType','sales'],['活动状态与预算使用','campaignStatus','cost']],
+   keyword:[['搜索词投放表现诊断','performanceBand','cost'],['匹配方式花费分布','matchType','cost'],['自动 / 手动活动归因销售','campaignType','sales']],
+   product:[['SKU 广告花费表现诊断','performanceBand','cost'],['品类广告归因销售','category','sales'],['品牌广告投入','brand','cost']],
+   orders:[['订单履约状态 · 商品件数','status','quantity'],['从可发货到发货的处理时长','dispatchBand','quantity'],['取消原因 · 商品件记录','cancelReason','records']],
+   receipts:[['采购 / 退款 / 部分退款金额','type','amount'],['支付方式金额分布','paymentMethod','amount'],['退款类型 · 收据数量','refundType','records']],
+   catalog:[['产品品类结构','category','records'],['产品品牌结构','brand','records'],['商品促销价格配置','promotionBand','records']],
+   marketplace:[['上架状态结构','status','records'],['上架错误排查','errorCode','records']],
+   inventory:[['可售库存分层 · SKU 数','stockBand','records'],['预计库存覆盖天数 · SKU 数','coverageBand','records'],['品类可售库存数量','category','quantity']],
+   delivery:[['配送模板覆盖 · SKU 数','shippingProfileId','records'],['SKU 处理时间配置','processingTime','records']],
+   shipments:[['承运商发货包裹数','carrier','records'],['发货物流状态分布','status','records'],['物流更新时效（非逾期判定）','ageBand','records']],
+   returnShipments:[['退件承运商包裹数','carrier','records'],['退件物流状态','status','records'],['退件物流更新时效','ageBand','records']],
+   returns:[['退货处理状态','status','records'],['退货原因分析','reason','records'],['退货商品成色','condition','records']],
+   reductions:[['售后减价处理状态 · 金额','status','amount'],['售后减价品类分布','category','amount']],
+   warehouses:[['退货仓库国家覆盖','country','records'],['退货仓库类型','warehouseType','records'],['承运商配置覆盖','carriers','records']],
+   warehouseWrite:[['写入能力的授权结果','enabled','records'],['授权范围覆盖','scope','records']],
+   shippingProfiles:[['配送方式配置','deliveryType','records'],['模板默认处理时间','processingTime','records'],['工作日配置分布','workingDays','records']],
+  }[t]||[];
+  $('business-cards').innerHTML=specs.map(([title,,key],i)=>`<article class="analysis-card"><h3>${esc(title)}</h3><p class="help">${esc(LABELS[key]||key)} · 当前筛选结果</p><div id="business-chart-${i}"></div></article>`).join('');
+  specs.forEach(([,dim,key],i)=>bars('business-chart-'+i,C.sortRows(chartGroups(filtered,[dim],key),key),key,r=>{stateOf(t).filters[dim]=[r[dim]];if(r.currency&&dim!=='currency')stateOf(t).filters.currency=[r.currency];pageIndex=1;matrixPage=1;buildAnalysis();}));
  }
  function renderMatrix(){
   const dims=stateOf(sourceType).dims.filter(k=>!TIME.includes(k)),metric=$('matrix-metric').value,period=$('matrix-period').value,rows=filtered.filter(r=>r[period]);
-  matrixData=C.matrix(rows,dims,metric,period);const columns=['name',...matrixData.dates],shown=matrixData.rows.slice(0,200);
-  $('matrix-table').innerHTML='<thead><tr>'+columns.map(k=>'<th>'+esc(k==='name'?'组合维度':k)+'</th>').join('')+'</tr></thead><tbody>'+shown.map(r=>'<tr>'+columns.map(k=>'<td>'+esc(k==='name'?r[k]:format(r[k],metric))+'</td>').join('')+'</tr>').join('')+'</tbody>';
-  $('matrix-caption').textContent=`共 ${matrixData.rows.length.toLocaleString()} 个组合、${matrixData.dates.length} 个日期列。${matrixData.rows.length>200?'页面预览前 200 行，下载包含全部组合。':''}`;
+  if(['amount','sales','netAmount','grossAmount','taxAmount','discount','grossSales','averageItem'].includes(metric)&&new Set(rows.map(r=>r.currency||'未提供')).size>1&&rows.some(r=>r.currency)&&!dims.includes('currency'))dims.push('currency');
+  matrixData=C.matrix(rows,dims,metric,period,METRICS[sourceType]||[]);matrixData.rows=C.sortRows(matrixData.rows,matrixSort.key,matrixSort.direction);const columns=['name',...matrixData.dates],size=$('matrix-size').value==='all'?Math.max(1,matrixData.rows.length):+$('matrix-size').value,max=Math.max(1,Math.ceil(matrixData.rows.length/size));matrixPage=Math.min(max,Math.max(1,matrixPage));const shown=matrixData.rows.slice((matrixPage-1)*size,matrixPage*size);
+  const summary=new Map(chartGroups(rows,[period],metric).map(r=>[r[period],r[metric]])),mixedMoney=new Set(rows.map(r=>r.currency||'未提供')).size>1&&['amount','sales','netAmount','grossAmount','taxAmount','discount','grossSales','averageItem'].includes(metric);
+  $('matrix-table').innerHTML='<thead><tr>'+columns.map(k=>sortHead(k,k==='name'?'组合维度':k,matrixSort,'data-matrix-sort')).join('')+'</tr>'+(hasSnapshot?'<tr class="summary-row">'+columns.map(k=>'<td>'+esc(k==='name'?'全部筛选结果汇总':format(mixedMoney?null:summary.get(k),metric))+'</td>').join('')+'</tr>':'')+'</thead><tbody>'+shown.map(r=>'<tr>'+columns.map(k=>'<td>'+esc(k==='name'?r[k]:format(r[k],metric))+'</td>').join('')+'</tr>').join('')+'</tbody>';
+  $('matrix-table').querySelectorAll('[data-matrix-sort]').forEach(b=>b.onclick=()=>{matrixSort={key:b.dataset.matrixSort,direction:matrixSort.key===b.dataset.matrixSort&&matrixSort.direction==='desc'?'asc':'desc'};matrixPage=1;renderMatrix();});
+  $('matrix-caption').textContent=`共 ${matrixData.rows.length.toLocaleString()} 个组合、${matrixData.dates.length} 个日期列。所有组合均可翻页查看或导出。`;$('matrix-count').textContent=`第 ${matrixPage} / ${max} 页`;$('matrix-prev').disabled=matrixPage<=1;$('matrix-next').disabled=matrixPage>=max;
  }
  function renderOverview(){
   const ads=jobs.get(cacheKey('campaign')),orders=jobs.get(cacheKey('orders')),stock=jobs.get(cacheKey('inventory'));
@@ -199,16 +268,22 @@
   $('overview-content').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>setTab(b.dataset.go));
  }
  function renderSync(){
-  $('sync-content').innerHTML='<article class="analysis-card"><div class="control-heading"><h3>同步与权限</h3><button id="sync-all" type="button">更新全部业务来源</button></div><p class="help">每个来源独立同步。广告报表三类合计共享 200 次 / 24 小时创建额度；30 分钟内优先复用完整缓存。切换筛选不请求 OTTO。页面打开期间轮询推进任务，关闭后重新进入可继续。</p><div class="table-scroll"><table><thead><tr><th>业务来源</th><th>状态 / 完整性</th><th>当前缓存</th><th>操作</th></tr></thead><tbody>'+Object.entries(SOURCE).map(([t,label])=>{const d=jobs.get(cacheKey(t));return `<tr><td>${esc(label)}</td><td>${esc(statusText(d))}</td><td>${d?.snapshot?esc(d.snapshot.total+' 行 · '+(d.snapshot.range?d.snapshot.range.from+' 至 '+d.snapshot.range.to:'当前快照')):'—'}</td><td><button type="button" data-sync="${t}" ${inflight.has(cacheKey(t))?'disabled':''}>${d?.job?.status==='running'?'继续读取':'更新 / 重试'}</button></td></tr>`;}).join('')+'</tbody></table></div></article>';
+  $('sync-content').innerHTML='<article class="analysis-card"><div class="control-heading"><h3>同步与权限</h3><button id="sync-all" type="button">更新全部业务来源</button></div><p class="help">每个来源独立同步。广告报表三类合计共享 200 次 / 24 小时创建额度；30 分钟内优先复用完整缓存。切换筛选不请求 OTTO。页面打开期间轮询推进任务，关闭后重新进入可继续。</p><div class="table-scroll"><table><thead><tr>'+[['label','业务来源'],['status','状态 / 完整性'],['total','当前缓存']].map(([key,label])=>sortHead(key,label,syncSort,'data-sync-sort')).join('')+'<th>操作</th></tr></thead><tbody>'+C.sortRows(Object.entries(SOURCE).map(([t,label])=>({t,label,status:statusText(jobs.get(cacheKey(t))),total:jobs.get(cacheKey(t))?.snapshot?.total})),syncSort.key,syncSort.direction).map(({t,label})=>{const d=jobs.get(cacheKey(t));return `<tr><td>${esc(label)}</td><td>${esc(statusText(d))}</td><td>${d?.snapshot?esc(d.snapshot.total+' 行 · '+(d.snapshot.range?d.snapshot.range.from+' 至 '+d.snapshot.range.to:'当前快照')):'—'}</td><td><button type="button" data-sync="${t}" ${inflight.has(cacheKey(t))?'disabled':''}>${d?.job?.status==='running'?'继续读取':'更新 / 重试'}</button></td></tr>`;}).join('')+'</tbody></table></div></article>';
+  $('sync-content').querySelectorAll('[data-sync-sort]').forEach(b=>b.onclick=()=>{syncSort={key:b.dataset.syncSort,direction:syncSort.key===b.dataset.syncSort&&syncSort.direction==='desc'?'asc':'desc'};renderSync();});
   $('sync-all').onclick=async()=>{for(const t of Object.keys(SOURCE))ensure(t);toast('各业务模块已开始读取，请查看进度。');};
   $('sync-content').querySelectorAll('[data-sync]').forEach(b=>b.onclick=()=>ensure(b.dataset.sync,true));
  }
  function storedPresets(){try{return JSON.parse(localStorage.getItem('icemen.otto.presets.v1')||'[]');}catch(_){return [];}}
  function listPresets(){const rows=storedPresets().filter(p=>p.type===sourceType);$('presets').replaceChildren(new Option('选择分析方案',''),...rows.map(p=>new Option(p.name,p.id)));}
  function download(rows,cols,name){const blob=new Blob([C.csv(rows,cols)],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- function setRange(days){const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()),end=new Date(Date.parse(today)-86400000);$('date-to').value=end.toISOString().slice(0,10);$('date-from').value=days==='month'?today.slice(0,7)+'-01':new Date(end.getTime()-(+days-1)*86400000).toISOString().slice(0,10);if($('date-from').value>$('date-to').value)$('date-from').value=$('date-to').value;}
+ function constrainDates(){const b=C.availableRange();$('date-from').min=b.min;$('date-from').max=$('date-to').value&&$('date-to').value<b.max?$('date-to').value:b.max;$('date-to').max=b.max;$('date-to').min=$('date-from').value&&$('date-from').value>b.min?$('date-from').value:b.min;$('range-help').textContent=`可选区间 ${b.min} 至 ${b.max}（德国自然日，不含今天）。产品、库存、仓库和配送模板为当前快照。`;
+  for(const id of ['date-from','date-to'])$(id).setCustomValidity('');
+ }
+ function applyRange(){constrainDates();const next={from:$('date-from').value,to:$('date-to').value};if(!C.validRange(next)){$('date-to').setCustomValidity('请选择可用区间内的有效日期，结束日期不能早于开始日期。');$('range-form').reportValidity();return false;}appliedRange=next;matrixPage=1;if(sourceType)selectSource(sourceType);else setTab(current);return true;}
+ function setRange(days){const b=C.availableRange();$('date-to').value=b.max;$('date-from').value=days==='month'?b.today.slice(0,7)+'-01':new Date(Date.parse(b.max)-(+days-1)*86400000).toISOString().slice(0,10);if($('date-from').value>$('date-to').value)$('date-from').value=$('date-to').value;constrainDates();}
  async function init(){
   setRange('7');
+  appliedRange={from:$('date-from').value,to:$('date-to').value};
   for(let i=0;i<MODULES.length;i++){const m=MODULES[i],b=document.createElement('button');b.type='button';b.disabled=true;b.dataset.tab=m[0];b.textContent=m[1];b.onclick=()=>setTab(m[0]);$(i<5?'primary-tabs':'business-tabs').append(b);}
   await resolveAccess();if(!access){$('access-message').hidden=false;$('access-message').innerHTML='请先在工作台登录，再从工作台打开 OTTO 运营分析。<a href="./">前往工作台</a>';$('otto-connection').textContent='尚未登录';return;}
   setTab('overview');document.querySelectorAll('[data-tab]').forEach(b=>b.disabled=false);
@@ -216,9 +291,10 @@
   try{const d=await request('/api/otto/status');$('otto-connection').textContent=d.configured?'OTTO Live 已配置':'OTTO 凭据尚未配置';$('otto-source').textContent='业务数据独立同步；所有请求均通过受保护接口。';}catch(e){$('otto-connection').textContent=e.message;}
   document.body.dataset.ready='true';
  }
- $('range-form').onsubmit=e=>{e.preventDefault();setTab(current);};
+ $('range-form').onsubmit=e=>{e.preventDefault();applyRange();};
+ for(const id of ['date-from','date-to'])$(id).oninput=constrainDates;
  $('data-source').onchange=()=>selectSource($('data-source').value);
- document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{setRange(b.dataset.days);setTab(current);});
+ document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{setRange(b.dataset.days);applyRange();});
  $('refresh-data').onclick=()=>{if(sourceType)ensure(sourceType,true);else if(current==='overview')for(const t of ['campaign','orders','inventory'])ensure(t,true);else for(const t of Object.keys(SOURCE))ensure(t);};
  $('search').oninput=()=>{if(!sourceType)return;stateOf(sourceType).q=$('search').value;clearTimeout(renderTimer);renderTimer=setTimeout(()=>{pageIndex=1;renderAnalysis();},180);};
  $('filters-toggle').onclick=()=>$('filter-visibility').hidden=!$('filter-visibility').hidden;
@@ -226,11 +302,12 @@
  $('clear-filters').onclick=()=>{const cfg=stateOf(sourceType);cfg.filters={};cfg.q='';cfg.rules={};pageIndex=1;buildAnalysis();};
  $('chart-metric').onchange=()=>{stateOf(sourceType).chartMetric=$('chart-metric').value;renderCharts();};$('trend-period').onchange=renderCharts;
  $('matrix-metric').onchange=renderMatrix;$('matrix-period').onchange=renderMatrix;
+ $('matrix-size').onchange=()=>{matrixPage=1;renderMatrix();};$('matrix-prev').onclick=()=>{matrixPage--;renderMatrix();};$('matrix-next').onclick=()=>{matrixPage++;renderMatrix();};
  $('page-size').onchange=()=>{pageIndex=1;renderTable();};$('prev-page').onclick=()=>{pageIndex--;renderTable();};$('next-page').onclick=()=>{pageIndex++;renderTable();};
  $('download').onclick=()=>download(grouped,allColumns,'OTTO-'+sourceType+'-'+range().from+'_'+range().to+'.csv');
  $('download-matrix').onclick=()=>{if(matrixData)download(matrixData.rows,[{key:'name',label:'分析分组'},...matrixData.dates.map(d=>({key:d,label:d}))],'OTTO-日期交叉-'+sourceType+'.csv');};
  $('preset-save').onclick=()=>{const name=prompt('分析方案名称');if(!name?.trim())return;const all=storedPresets(),old=all.find(p=>p.name===name.trim()&&p.type===sourceType);if(!old&&all.length>=50){toast('最多保存 50 个方案。');return;}const next={id:old?.id||crypto.randomUUID(),name:name.trim().slice(0,60),type:sourceType,range:range(),config:structuredClone(stateOf(sourceType))};try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify([...all.filter(p=>p.id!==next.id),next]));listPresets();$('presets').value=next.id;toast('方案已保存在当前浏览器。');}catch(_){toast('浏览器无法保存方案。');}};
- $('preset-apply').onclick=()=>{const p=storedPresets().find(p=>p.id===$('presets').value&&p.type===sourceType);if(!p)return;configs.set(sourceType,structuredClone(p.config));if($('preset-dates').checked){$('date-from').value=p.range.from;$('date-to').value=p.range.to;selectSource(sourceType);}else buildAnalysis();};
+ $('preset-apply').onclick=()=>{const p=storedPresets().find(p=>p.id===$('presets').value&&p.type===sourceType);if(!p)return;if($('preset-dates').checked&&!C.validRange(p.range)){toast('方案日期已超出当前可用区间，请取消“恢复方案日期”后应用。');return;}configs.set(sourceType,structuredClone(p.config));if($('preset-dates').checked){$('date-from').value=p.range.from;$('date-to').value=p.range.to;applyRange();}else buildAnalysis();};
  $('preset-delete').onclick=()=>{try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify(storedPresets().filter(p=>p.id!==$('presets').value)));listPresets();}catch(_){toast('删除方案失败。');}};
  $('copy-link').onclick=async()=>{try{await navigator.clipboard.writeText(location.origin+location.pathname+'#access='+encodeURIComponent(access));toast('专属链接已复制，持有链接者可读取分析数据。');}catch(_){toast('浏览器不允许复制。');}};
  $('otto-test').onclick=async e=>{e.currentTarget.disabled=true;try{await resolveAccess();await request('/api/otto/test');$('otto-connection').textContent='OTTO Live 授权成功';toast('授权成功；各业务权限以数据源取数结果为准。');}catch(error){$('otto-connection').textContent=error.message;}finally{$('otto-test').disabled=false;}};

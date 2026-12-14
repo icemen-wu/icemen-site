@@ -34,12 +34,35 @@ test('grouped rates use total numerators, order counts deduplicate, and missing 
 test('matrix only zeros absent combinations, downloads guard spreadsheet formulas',()=>{
  const rows=[{date:'2026-12-01',sku:'A',sales:null},{date:'2026-12-02',sku:'B',sales:2}];const matrix=C.matrix(rows,['sku'],'sales');assert.equal(matrix.rows[0]['2026-12-01'],null);assert.equal(matrix.rows[0]['2026-12-02'],0);
  assert(C.csv([{name:'=DANGEROUS()',sales:1}],[{key:'name',label:'名称'},{key:'sales',label:'金额'}]).includes("'=DANGEROUS()"));
+ const rates=C.matrix([{date:'2026-12-01',sku:'A',views:100,clicks:10},{date:'2026-12-01',sku:'A',views:900,clicks:9},{date:'2026-12-02',sku:'B',views:100,clicks:1}],['sku'],'ctr','date',['views','clicks']);assert.equal(rates.rows[0]['2026-12-01'],19/1000);assert.equal(rates.rows[0]['2026-12-02'],null);
+ assert.equal(C.matrix([{date:'2026-12-01',a:'a × b',b:'c',sales:1},{date:'2026-12-01',a:'a',b:'b × c',sales:2}],['a','b'],'sales').rows.length,2);
 });
 test('stock coverage uses grouped demand rather than summing coverage days',()=>{
  const rows=[{brand:'A',quantity:10,demandQuantity:7,periodDays:7},{brand:'A',quantity:20,demandQuantity:14,periodDays:7}];
  const group=C.aggregate(rows,['brand'],['quantity','demandQuantity'])[0];assert.equal(group.dailyDemand,3);assert.equal(group.coverageDays,10);
  assert.equal(C.rates({quantity:10,demandQuantity:0,periodDays:7}).coverageDays,null);
  assert.equal(C.aggregate([{x:'a'},{x:'a'}],['x'],['records'])[0].records,2);
+});
+
+test('metric filters retain original rows for global deduplication, weighted summary and matrix',()=>{
+ const rows=[{sku:'A',orderId:'1',quantity:1,views:100,clicks:10,cost:5,sales:10,currency:'EUR',date:'2026-12-01'},{sku:'B',orderId:'1',quantity:1,views:900,clicks:9,cost:15,sales:50,currency:'EUR',date:'2026-12-01'},{sku:'C',orderId:'2',quantity:1,views:1,clicks:1,cost:1,sales:1,currency:'EUR',date:'2026-12-02'}];
+ const a=C.analyze(rows,['sku'],['quantity','views','clicks','cost','sales'],{cost:{min:5,max:''}});
+ assert.equal(a.rows.length,2);assert.equal(a.groups.length,2);assert.equal(a.totals.orderCount,1);assert.equal(a.totals.ctr,19/1000);assert.equal(a.totals.cpc,20/19);assert.equal(a.groups[0].costShare,.25);
+ assert.deepEqual(C.matrix(a.rows,['sku'],'sales').dates,['2026-12-01']);
+ const detail=C.analyze(rows,[],['quantity','sales'],{sales:{min:20,max:''}});assert.equal(detail.rows[0],rows[1]);assert.equal(detail.totals.sales,50);assert.equal(detail.groups[0].records,1);
+ const empty=C.analyze(rows,['sku'],['sales'],{sales:{min:100,max:''}});assert.equal(empty.totals.sales,0);assert.equal(empty.totals.orderCount,0);assert.equal(empty.totals.ctr,null);
+});
+
+test('summary does not combine mixed or unspecified currencies and preserves missing amounts',()=>{
+ const mixed=C.analyze([{sku:'a',currency:'EUR',sales:10},{sku:'b',currency:'USD',sales:20}],['sku','currency'],['sales']);assert.equal(mixed.totals.sales,null);assert.equal(mixed.groups[0].sales,10);
+ assert.equal(C.analyze([{currency:'EUR',amount:1},{currency:'',amount:2}],[],['amount']).totals.amount,null);
+ assert.equal(C.analyze([{currency:'EUR',amount:1},{currency:'EUR',amount:null}],[],['amount']).totals.amount,null);
+});
+
+test('date picker bounds use German yesterday and exactly 90 days across DST and month boundaries',()=>{
+ const now=new Date('2026-12-14T01:00:00Z');assert.deepEqual(C.availableRange(now),{today:'2026-12-14',min:'2026-09-15',max:'2026-12-13'});
+ assert(C.validRange({from:'2026-09-15',to:'2026-12-13'},now));assert(!C.validRange({from:'2026-09-14',to:'2026-12-13'},now));assert(!C.validRange({from:'2026-12-01',to:'2026-12-14'},now));assert(!C.validRange({from:'2026-12-12',to:'2026-12-01'},now));
+ assert.equal(C.availableRange(new Date('2026-12-14T00:30:00+08:00')).max,'2026-12-12');assert.equal(C.availableRange(new Date('2026-03-30T00:30:00Z')).max,'2026-03-29');
 });
 test('invalid sources and future dates are rejected before requesting external services',async()=>{
  const map=new Map(),storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),list:async()=>new Map()},deps={json:Response.json,env:{},readJson:r=>r.json()};

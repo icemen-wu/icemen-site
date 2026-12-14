@@ -34,11 +34,32 @@
  function sortRows(rows,key,direction='desc'){
   return [...rows].sort((a,b)=>{const av=a[key],bv=b[key];if(empty(av))return empty(bv)?0:1;if(empty(bv))return -1;const cmp=numeric(av)&&numeric(bv)?av-bv:String(av).localeCompare(String(bv),'zh-CN',{numeric:true});return (direction==='asc'?1:-1)*cmp;});
  }
- function csv(rows,columns){const cell=v=>{if(empty(v))return '""';let s=String(v);if(!numeric(v)&&/^[\s\u0000-\u001f]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};return '\ufeff'+[columns.map(c=>cell(c.label)).join(','),...rows.map(r=>columns.map(c=>cell(r[c.key])).join(','))].join('\r\n');}
- function matrix(rows,dims,metric,period='date'){
-  const dates=[...new Set(rows.map(r=>r[period]).filter(Boolean))].sort(),groups=aggregate(rows,[...dims,period],[metric]),map=new Map();
-  for(const g of groups){const key=dims.map(k=>g[k]).join(' × ')||'全部';if(!map.has(key))map.set(key,{name:key});map.get(key)[g[period]]=g[metric];}
-  return {dates,rows:[...map.values()].map(r=>Object.fromEntries([['name',r.name],...dates.map(d=>[d,Object.hasOwn(r,d)?r[d]:0])]))};
+ function analyze(rows,dims,metrics,rules={}){
+  const candidates=dims.length?aggregate(rows,dims,metrics):rows.map(r=>({...r,records:1,orderCount:r.orderId?1:0,skuCount:r.sku?1:0,campaignCount:r.campaignId?1:0}));
+  const groups=filterMetrics(candidates,rules),key=r=>JSON.stringify(dims.map(k=>empty(r[k])?'未提供':String(r[k])));
+  const accepted=new Set(dims.length?groups.map(key):groups);
+  const selected=rows.filter((r,i)=>accepted.has(dims.length?key(r):candidates[i]));
+  const totals=aggregate(selected,[],metrics)[0];
+  const mixedCurrency=new Set(selected.map(r=>r.currency||'未提供')).size>1;
+  const money=['sales','grossSales','discount','amount','netAmount','taxAmount','grossAmount'];
+  if(mixedCurrency)for(const k of [...money,'averageItem'])totals[k]=null;
+  const cost=sum(selected,'cost'),sales=sum(selected,'sales');
+  return {rows:selected,groups:groups.map(g=>({...g,...(Object.hasOwn(g,'cost')?{costShare:ratio(g.cost,cost),salesShare:ratio(g.sales,sales)}:{})})),totals,mixedCurrency};
  }
- globalThis.OttoAnalysisCore={sum,ratio,dates,rates,aggregate,filterRows,filterMetrics,sortRows,csv,matrix};
+ function availableRange(now=new Date()){
+  const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit'}).format(now);
+  const day=n=>new Date(Date.parse(today)+n*86400000).toISOString().slice(0,10);
+  return {today,min:day(-90),max:day(-1)};
+ }
+ function validRange(range,now=new Date()){
+  const bounds=availableRange(now),valid=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&Number.isFinite(Date.parse(s))&&new Date(Date.parse(s)).toISOString().slice(0,10)===s;
+  return valid(range.from)&&valid(range.to)&&range.from>=bounds.min&&range.to<=bounds.max&&range.from<=range.to;
+ }
+ function csv(rows,columns){const cell=v=>{if(empty(v))return '""';let s=String(v);if(!numeric(v)&&/^[\s\u0000-\u001f]*[=+@-]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"';};return '\ufeff'+[columns.map(c=>cell(c.label)).join(','),...rows.map(r=>columns.map(c=>cell(r[c.key])).join(','))].join('\r\n');}
+ function matrix(rows,dims,metric,period='date',metrics=[]){
+  const dates=[...new Set(rows.map(r=>r[period]).filter(Boolean))].sort(),groups=aggregate(rows,[...dims,period],[...new Set([...metrics,metric])]),map=new Map();
+  for(const g of groups){const values=dims.map(k=>g[k]),key=JSON.stringify(values);if(!map.has(key))map.set(key,{name:values.join(' × ')||'全部'});map.get(key)[g[period]]=g[metric];}
+  return {dates,rows:[...map.values()].map(r=>Object.fromEntries([['name',r.name],...dates.map(d=>[d,Object.hasOwn(r,d)?r[d]:['ctr','cpc','roas','acos','averageItem','dailyDemand','coverageDays'].includes(metric)?null:0])]))};
+ }
+ globalThis.OttoAnalysisCore={sum,ratio,dates,rates,aggregate,filterRows,filterMetrics,sortRows,csv,matrix,analyze,availableRange,validRange};
 })();
