@@ -3,17 +3,20 @@ import argparse
 import concurrent.futures
 import datetime as dt
 import http.client
+import http.cookiejar
 import json
 import logging
 import logging.handlers
 import math
 import os
+import re
 import socket
 from pathlib import Path
 import threading
 import time
 import tomllib
 import urllib.error
+import urllib.parse
 import urllib.request
 
 REPORT = '数据/利润分析/数据经营周报(新)'
@@ -104,6 +107,7 @@ class MCP:
         if not server or not server.get('url'):
             raise SyncError('未找到 ERP MCP 配置')
         self.url = server['url']
+        self.erp_credentials = dict(server.get('http_headers', {}))
         self.headers = dict(server.get('http_headers', {}))
         self.headers.update({'Content-Type': 'application/json', 'Accept': 'application/json, text/event-stream', 'User-Agent': 'ICEMEN-Readonly-Sync/1.0'})
         self.request_id = 0
@@ -159,6 +163,59 @@ class MCP:
                 except SyncError:
                     pass
                 time.sleep(2)
+
+    def category_paths(self):
+        # MCP exposes catalog IDs but not their parent names. Read the same
+        # category tree embedded in the weekly-report page, using the existing
+        # ERP account. Cookies/credentials remain in memory on this computer.
+        base = 'https://idc.x-future.com'
+        opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        try:
+            with opener.open(base, timeout=45) as response:
+                response.read(2 * 1024 * 1024)
+            form = urllib.parse.urlencode({'userAccount': self.erp_credentials['X-IDC-Account'],
+                'userPass': self.erp_credentials['X-IDC-Password'], 'verifyCode': ''}).encode()
+            with opener.open(base+'/default/index/login', form, timeout=45) as response:
+                result = json.load(response)
+            if not result.get('ask'):
+                raise SyncError('ERP 品类资料登录未完成')
+            with opener.open(base+'/irb/irb-order-balance-record/data-weekly-report', timeout=60) as response:
+                raw = response.read(8 * 1024 * 1024 + 1)
+            if len(raw) > 8 * 1024 * 1024:
+                raise SyncError('ERP 品类资料超过读取上限')
+            return parse_category_paths(raw.decode('utf-8'))
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError, KeyError):
+            raise SyncError('无法读取 ERP 品类层级名称') from None
+
+
+def parse_category_paths(page):
+    match = re.search(r'\bvar\s+categorys\s*=\s*', page)
+    if not match:
+        raise SyncError('ERP 页面未返回品类树')
+    try:
+        tree, _ = json.JSONDecoder().raw_decode(page[match.end():])
+        paths = {}
+        def visit(nodes, parents=()):
+            if not isinstance(nodes, list):
+                raise ValueError()
+            for node in nodes:
+                code, name = str(node['pc_id']), node['pc_name']
+                lineage = (*parents, (code, name))
+                if (not code.isdigit() or not isinstance(name, str) or not name.strip()
+                        or code in paths or len(lineage) > 3
+                        or str(node['pc_level']) != str(len(lineage))
+                        or str(node['pc_pid']) != (parents[-1][0] if parents else '0')
+                        or [p for p in str(node['pc_code']).split('-') if p] != [p[0] for p in lineage]):
+                    raise ValueError()
+                paths[code] = {'code': '-'.join(p[0] for p in lineage),
+                    **{'category_l'+str(index+1): part[1] for index, part in enumerate(lineage)}}
+                visit(node.get('children', []), lineage)
+        visit(tree)
+        if not paths:
+            raise ValueError()
+        return paths
+    except (ValueError, TypeError, KeyError):
+        raise SyncError('ERP 品类树未通过层级校验') from None
 
 
 def collect(mcp, name, range_value):
@@ -388,6 +445,7 @@ def process_job(cloud, mcp_config, job, cache_dir=None):
         end = dt.date.fromisoformat(job['range']['to'])
         dates = [(end-dt.timedelta(days=index)).isoformat() for index in range((end-start).days+1)]
         days = []
+        metadata_version = 3
         catalog_path = cache_dir.parent/'order-cache'/'catalog.json'
         try:
             catalog = json.loads(catalog_path.read_text(encoding='utf-8'))
@@ -396,6 +454,7 @@ def process_job(cloud, mcp_config, job, cache_dir=None):
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             for day in pool.map(lambda date: collect_cached_day(mcp, date, cache_dir), dates):
                 products = day['datasets']['products']
+                day_metadata_version = 3
                 if products['status'] == 'complete':
                     try:
                         enrich_finance_products(mcp, products['rows'], catalog, time.time())
@@ -403,16 +462,18 @@ def process_job(cloud, mcp_config, job, cache_dir=None):
                         catalog_path.write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
                     except SyncError:
                         logging.warning('Financial product attributes unavailable; retaining original financial metrics')
+                        day_metadata_version = 2
+                        metadata_version = 2
                 days.append(day)
                 if day['datasets']['daily']['status'] == 'complete':
-                    cloud.post('day', {**job, 'metadataVersion': 2, 'day': day['day'], 'datasets': day['datasets'], 'fetchedAt': day['fetchedAt']})
+                    cloud.post('day', {**job, 'metadataVersion': day_metadata_version, 'day': day['day'], 'datasets': day['datasets'], 'fetchedAt': day['fetchedAt']})
                 logging.info('Day cache synchronized: %s; progress: %s / %s', day['day'], len(days), len(dates))
         datasets = merge_day_datasets(days)
-        cloud.post('result', {**job, 'metadataVersion': 2, 'datasets': datasets})
+        cloud.post('result', {**job, 'metadataVersion': metadata_version, 'datasets': datasets})
         logging.info('Sync completed: %s to %s; complete datasets: %s', job['range']['from'], job['range']['to'],
                      ','.join(name for name, value in datasets.items() if value['status'] == 'complete'))
-    except (SyncError, ValueError, KeyError):
-        logging.warning('Sync failed; retaining previous cloud snapshot')
+    except Exception as error:
+        logging.warning('Sync failed (%s); retaining previous cloud snapshot', type(error).__name__)
         try:
             cloud.post('result', {**job, 'error': True})
         except SyncError:
@@ -512,7 +573,13 @@ def collect_orders(mcp, day, basis):
 
 def enrich_orders(mcp, orders, cache, now):
     skus = sorted({item['sku'] for order in orders for item in order['items'] if item['sku']})
-    missing = [sku for sku in skus if sku not in cache or now-cache[sku].get('at', 0)>86400]
+    missing = [sku for sku in skus if sku not in cache or cache[sku].get('schema') != 3 or not 0 <= now-cache[sku].get('at', 0)<86400]
+    if missing:
+        tree = cache.get('_category_tree', {})
+        if tree.get('schema') != 3 or not 0 <= now-tree.get('at', 0)<86400:
+            tree = {'schema': 3, 'at': now, 'paths': mcp.category_paths()}
+            cache['_category_tree'] = tree
+        paths = tree['paths']
     for offset in range(0, len(missing), 100):
         batch = missing[offset:offset+100]
         meta, rows = parse_result(mcp.call('query_module', {'module': CATALOG_MODULE,
@@ -524,18 +591,22 @@ def enrich_orders(mcp, orders, cache, now):
         # Some ERP SKU searches also return aliases. Join only literal requested SKUs.
         # Cache absent attributes explicitly; never substitute an alias or invent metrics.
         for sku in batch:
-            cache[sku] = {'at': now}
+            cache[sku] = {'schema': 3, 'at': now}
         for row in rows:
             if row['sku'] not in batch:
                 continue
             parts=[part for part in str(row.get('pc_code') or '').split('-') if part]
-            cache[row['sku']] = {'at': now, 'category': row['pc_name'], 'category_l1': parts[0] if len(parts)>0 else '', 'category_l2': parts[1] if len(parts)>1 else '', 'category_l3': parts[2] if len(parts)>2 else '', 'brand': row['sb_name'],
+            hierarchy = paths.get(parts[-1], {}) if parts else {}
+            if hierarchy.get('code') != '-'.join(parts):
+                hierarchy = {}
+            cache[row['sku']] = {'schema': 3, 'at': now, 'category': row['pc_name'],
+                **{field: hierarchy.get(field, '') for field in ('category_l1', 'category_l2', 'category_l3')}, 'brand': row['sb_name'],
                 'model': row['sm_name'], 'developer': row['developer_name'], 'grade': row['grade'], 'market': row['country_code']}
     for order in orders:
         for item in order['items']:
             meta = cache.get(item['sku'], {})
             for field in ('category', 'category_l1', 'category_l2', 'category_l3', 'brand', 'model', 'developer', 'grade', 'market'):
-                item[field] = str(meta.get(field) or item.get(field) or '')
+                item[field] = str(meta.get(field) or ('' if field.startswith('category_l') else item.get(field)) or '')
     return orders
 
 
@@ -617,6 +688,9 @@ def process_orders_job(cloud, mcp_config, job, private):
                     tmp.replace(path)
                     (folder/'catalog.json').write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
                 try:
+                    # Also upgrade already cached order days after a metadata change.
+                    enrich_orders(mcp, cached['orders']['rows'], catalog, now)
+                    (folder/'catalog.json').write_text(json.dumps(catalog, ensure_ascii=False), encoding='utf-8')
                     enrich_order_platforms(mcp, cached['orders']['rows'], platforms, now)
                     (folder/'platforms.json').write_text(json.dumps(platforms, ensure_ascii=False), encoding='utf-8')
                     tmp = path.with_suffix('.tmp')
@@ -624,13 +698,14 @@ def process_orders_job(cloud, mcp_config, job, private):
                     tmp.replace(path)
                 except SyncError:
                     logging.warning('Sales platform labels unavailable; retaining ERP source codes')
-                cloud.post('orders-day', {**job, 'metadataVersion': 2, 'day': day, 'basis': basis, 'orders': cached['orders'],
+                metadata_version = 3 if all(catalog.get(item['sku'], {}).get('schema') == 3 for order in cached['orders']['rows'] for item in order['items'] if item['sku']) else 2
+                cloud.post('orders-day', {**job, 'metadataVersion': metadata_version, 'day': day, 'basis': basis, 'orders': cached['orders'],
                     'fetchedAt': dt.datetime.fromtimestamp(cached['at'], dt.timezone.utc).isoformat()})
             logging.info('Order day synchronized: %s; progress: %s / %s', day, dates.index(day)+1, len(dates))
         cloud.post('orders-result', job)
         logging.info('Order detail synchronization completed: %s to %s', job['range']['from'], job['range']['to'])
-    except (SyncError, ValueError, KeyError, TypeError):
-        logging.warning('Order synchronization incomplete; retaining valid cached days')
+    except Exception as error:
+        logging.warning('Order synchronization incomplete (%s); retaining valid cached days', type(error).__name__)
         try:
             cloud.post('orders-result', {**job, 'error': True})
         except SyncError:
@@ -681,9 +756,9 @@ def main():
                         process_orders_job(cloud, config['codex_config'], result['job'], private)
                     else:
                         process_job(cloud, config['codex_config'], result['job'], private/'day-cache')
-            except (SyncError, KeyError, ValueError):
+            except Exception as error:
                 connected = False
-                logging.warning('Connection unavailable; will retry automatically')
+                logging.warning('Synchronization unavailable (%s); will retry automatically', type(error).__name__)
             if args.once:
                 break
             time.sleep(20)

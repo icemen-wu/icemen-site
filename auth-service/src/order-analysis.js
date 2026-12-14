@@ -51,7 +51,7 @@ export function normalizeOrders(payload,day,basis,fail){
     out.source=s(row.source)||(/^来源 #(.+)$/.exec(out.platform)?.[1]||'');
     out.amount=numeric(row.amount);out.originalAmount=numeric(row.originalAmount);
     if(!Array.isArray(row.items)||row.items.length>200)fail(400,'invalid_order_items','订单商品明细无效。');
-    out.items=row.items.map(item=>({...Object.fromEntries(['sku','channel_sku','category','brand','model','developer','market','grade'].map(key=>[key,s(item[key])])),name:s(item.name,180),quantity:numeric(item.quantity),amount:numeric(item.amount)}));
+    out.items=row.items.map(item=>({...Object.fromEntries(['sku','channel_sku','category','category_l1','category_l2','category_l3','brand','model','developer','market','grade'].map(key=>[key,s(item[key])])),name:s(item.name,180),quantity:numeric(item.quantity),amount:numeric(item.amount)}));
     return out;
   });
 }

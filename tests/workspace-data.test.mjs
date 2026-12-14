@@ -88,12 +88,17 @@ const sliced=await ok('/api/analytics?from=2026-12-01&to=2026-12-02',undefined,p
 assert.equal(sliced.snapshot.totals.income_gross,10);assert.equal(sliced.snapshot.daily.length,1);
 assert.equal(sliced.snapshot.sets.platforms.status,'unavailable');assert.equal(sliced.snapshot.sets.refunds.receipt.total,2);
 const smallRange={from:'2026-12-02',to:'2026-12-03'};
-await ok('/api/analytics/sync',smallRange,pageToken);const dayJob=(await ok('/api/analytics/bridge/poll',{},key)).job;
+await ok('/api/analytics/sync',smallRange,pageToken);let dayJob=(await ok('/api/analytics/bridge/poll',{},key)).job;
 assert.deepEqual(dayJob.range,smallRange);
-const dailySet=(day,value)=>({daily:set([row(day,value)]),platforms:set([row('平台 A',value)]),products:set([{...row('SKU daily',value),model:'型号甲',brand:'品牌甲',order_count:day.endsWith('02')?null:2}]),refunds:set([{...refund,id:'day-'+day,apply_time:day+' 12:00:00'}])});
+const dailySet=(day,value)=>({daily:set([row(day,value)]),platforms:set([row('平台 A',value)]),products:set([{...row('SKU daily',value),model:'型号甲',category_l1:'一级品类',category_l2:'二级品类',category_l3:'三级品类',brand:'品牌甲',order_count:day.endsWith('02')?null:2}]),refunds:set([{...refund,id:'day-'+day,apply_time:day+' 12:00:00'}])});
 assert.equal((await api('/api/analytics/bridge/day',{...dayJob,day:'2026-12-04',datasets:dailySet('2026-12-04',99)},key)).status,400);
-await ok('/api/analytics/bridge/day',{...dayJob,day:smallRange.from,datasets:dailySet(smallRange.from,3)},key);
-await ok('/api/analytics/bridge/day',{...dayJob,day:smallRange.to,datasets:dailySet(smallRange.to,7)},key);
+// An old exact snapshot must yield to refreshed day caches with category names.
+const oldDays=[dailySet(smallRange.from,3),dailySet(smallRange.to,7)],oldProducts=oldDays.map(d=>d.products.rows[0]);
+const oldCombined={...oldProducts[0],...Object.fromEntries(METRICS.map(k=>[k,oldProducts.reduce((sum,r)=>sum+Number(r[k]),0)])),category_l1:'旧缓存品类',category_l2:'',category_l3:''};
+await ok('/api/analytics/bridge/result',{...dayJob,metadataVersion:2,datasets:{daily:set(oldDays.flatMap(d=>d.daily.rows)),platforms:set([]),products:set([oldCombined]),refunds:set([])}},key);
+await ok('/api/analytics/sync',smallRange,pageToken);dayJob=(await ok('/api/analytics/bridge/poll',{},key)).job;
+await ok('/api/analytics/bridge/day',{...dayJob,metadataVersion:3,day:smallRange.from,datasets:dailySet(smallRange.from,3)},key);
+await ok('/api/analytics/bridge/day',{...dayJob,metadataVersion:3,day:smallRange.to,datasets:dailySet(smallRange.to,7)},key);
 const cached=await ok('/api/analytics?from=2026-12-02&to=2026-12-03',undefined,pageToken);
 assert.equal(cached.snapshot.cacheMode,'daily');assert.equal(cached.snapshot.totals.income_gross,10);assert.equal(cached.snapshot.platforms[0].income_gross,10);
 assert.equal(cached.snapshot.rows,undefined);assert.equal(cached.job.completedDays.length,2);
@@ -101,12 +106,12 @@ const cachedProducts=await ok('/api/analytics/data?from=2026-12-02&to=2026-12-03
 assert.equal(cachedProducts.total,1);assert.equal(cachedProducts.rows[0].income_gross,10);assert.equal(cachedProducts.rows[0].order_count,null);assert.equal(cachedProducts.rows[0].model,'型号甲');assert.equal(cachedProducts.rows[0].brand,'品牌甲');
 const single=await ok('/api/analytics?from=2026-12-03&to=2026-12-03',undefined,pageToken);assert.equal(single.snapshot.totals.income_gross,7);assert.equal(single.snapshot.sets.refunds.receipt.total,1);
 assert.match(await (await api('/api/analytics/export?from=2026-12-02&to=2026-12-03&set=products',undefined,pageToken)).text(),/SKU daily/);
-assert.equal((await api('/api/analytics/bridge/day',{...dayJob,day:smallRange.to,datasets:{daily:{status:'unavailable'}}},key)).status,400);
+assert.equal((await api('/api/analytics/bridge/day',{...dayJob,metadataVersion:3,day:smallRange.to,datasets:{daily:{status:'unavailable'}}},key)).status,400);
 assert.equal((await ok('/api/analytics?from=2026-12-03&to=2026-12-03',undefined,pageToken)).snapshot.totals.income_gross,7);
 // Financial filters use the same predicates for overview, details and CSV.
 const financeRange='?from=2026-12-02&to=2026-12-03',filterQuery=filters=>'&filters='+encodeURIComponent(JSON.stringify(filters));
 const dateAnalysis=await ok('/api/analytics/data'+financeRange+'&set=product_days&analysis=1',undefined,pageToken);
-assert.equal(dateAnalysis.rows.length,2);assert.deepEqual(dateAnalysis.rows.map(r=>r.income_gross),[3,7]);assert.deepEqual(dateAnalysis.rows.map(r=>r.day),['2026-12-02','2026-12-03']);assert.equal(dateAnalysis.rows[0].model,'型号甲');
+assert.equal(dateAnalysis.rows.length,2);assert.deepEqual(dateAnalysis.rows.map(r=>r.income_gross),[3,7]);assert.deepEqual(dateAnalysis.rows.map(r=>r.day),['2026-12-02','2026-12-03']);assert.equal(dateAnalysis.rows[0].model,'型号甲');assert.equal(dateAnalysis.rows[0].category_l3,'三级品类');
 const platformDates=await ok('/api/analytics/data'+financeRange+'&set=platform_days&analysis=1',undefined,pageToken);assert.equal(platformDates.rows.length,2);assert.equal(platformDates.rows[0].group_name,'平台 A');
 assert.equal((await api('/api/analytics/data'+financeRange+'&set=product_days&analysis=1')).status,401);
 assert.equal((await api('/api/analytics/data'+financeRange+'&set=product_days',undefined,pageToken)).status,400);
@@ -118,7 +123,7 @@ assert.deepEqual(productFiltered.snapshot.daily.map(r=>r.income_gross),[3,7]);
 assert.equal(productFiltered.snapshot.sets.platforms.filterUnsupported,true);assert.equal(productFiltered.snapshot.syncNeeded,false);
 assert.equal(productFiltered.snapshot.rows,undefined);assert.equal(productFiltered.snapshot.sets.products.chunks,undefined);
 const financeProducts=await ok('/api/analytics/data'+financeRange+'&set=products&all=1'+filterQuery({model:['型号甲'],brand:['品牌甲']}),undefined,pageToken);
-assert.equal(financeProducts.total,1);assert.equal(financeProducts.rows[0].income_gross,10);
+assert.equal(financeProducts.total,1);assert.equal(financeProducts.rows[0].income_gross,10);assert.equal(financeProducts.rows[0].category_l1,'一级品类');
 const noMatch=await ok('/api/analytics'+financeRange+filterQuery({model:['不存在']}),undefined,pageToken);assert.equal(noMatch.snapshot.totals.income_gross,0);assert.deepEqual(noMatch.snapshot.daily.map(r=>r.income_gross),[0,0]);
 assert.equal((await ok('/api/analytics/data'+financeRange+'&set=products'+filterQuery({model:['不存在']}),undefined,pageToken)).total,0);
 const platformFiltered=await ok('/api/analytics'+financeRange+filterQuery({platform:['平台 A']}),undefined,pageToken);assert.equal(platformFiltered.snapshot.totals.income_gross,10);assert.equal(platformFiltered.snapshot.sets.products.filterUnsupported,true);assert.equal(platformFiltered.snapshot.refundGroups,null);

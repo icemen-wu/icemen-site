@@ -4,8 +4,8 @@
   const derived={margin:'利润率（%）',refundShare:'退款收入占比（%）',adRate:'广告费用率（%）',purchaseRate:'采购费用率（%）',commissionRate:'佣金费用率（%）',fulfillmentRate:'履约费用率（%）',unitIncome:'单件净销售收入',unitProfit:'单件利润',incomeShare:'多选结果销售收入占比（%）'};
   const metrics={...baseMetrics,...derived},refundMetrics={count:'申请记录数',amount:'申请退款金额（RMB）',averageRefund:'平均申请退款金额（RMB）',countShare:'多选结果记录数占比（%）'};
   const names={group_name:'系统 SKU',model:'型号',brand:'品牌',category:'三级产品品类',category_l1:'一级产品品类',category_l2:'二级产品品类',developer:'开发人员',market:'产品市场',grade:'产品等级',sku:'系统 SKU',channel_sku:'渠道 SKU',sale_account:'销售账号',platform:'销售平台',source:'订单来源编码',ship_country:'订单国家',country:'订单国家',seller:'销售人员',department:'销售组 / 部门',order_status:'订单状态',shipping_status:'发货状态',paid:'支付状态',audit_state_text:'处理状态',first_refund_cause:'一级退款原因',second_refund_cause:'二级退款原因',day:'日期',week:'周（周一开始）',month:'月份',quarter:'季度',year:'年份',weekday:'星期',profit_sign:'盈亏类型',margin_band:'利润率区间',income_band:'销售收入区间',quantity_band:'销量区间',ad_presence:'广告费用情况',refund_presence:'退款收入调整情况',refund_band:'申请退款金额区间',refund_hour:'申请小时（ERP 原始）',processing_day:'处理日期',processing_month:'处理月份',processing_days:'处理时长区间（自然日）'};
-  names.category='产品品类';names.category_l3='三级产品品类';
-  const attributes=['model','brand','category','category_l1','category_l2','category_l3','developer','market','grade'],calendar=['day','week','month','quarter','year','weekday'],financial=['profit_sign','margin_band','income_band','quantity_band','ad_presence','refund_presence'];
+  names.category_l3='三级产品品类';
+  const attributes=['model','brand','category_l1','category_l2','category_l3','developer','market','grade'],calendar=['day','week','month','quarter','year','weekday'],financial=['profit_sign','margin_band','income_band','quantity_band','ad_presence','refund_presence'];
   const orderMetrics={income_gross:'商品销售额（RMB）',order_qty:'销量',order_count:'去重订单数'},orderKeys=['sale_account','platform','country','seller','department','sku','channel_sku',...attributes,'order_status','shipping_status','paid','source'];
   const sources=['products','product_days','platform_days','refunds','daily','platforms','order_sales'];
   const isProduct=s=>s==='products'||s==='product_days',isPlatform=s=>s==='platforms'||s==='platform_days';
@@ -15,8 +15,9 @@
   function datePart(row,source){return source==='refunds'?(row.apply_time||'').slice(0,10):source==='daily'?row.group_name:row.day;}
   function value(row,key,source){
     if(calendar.includes(key)){const day=datePart(row,source);if(!/^\d{4}-\d{2}-\d{2}$/.test(day||''))return '未提供';const date=new Date(day+'T00:00:00Z');if(key==='day')return day;if(key==='month')return day.slice(0,7);if(key==='year')return day.slice(0,4);if(key==='quarter')return day.slice(0,4)+' Q'+Math.ceil(Number(day.slice(5,7))/3);if(key==='weekday')return ['星期日','星期一','星期二','星期三','星期四','星期五','星期六'][date.getUTCDay()];date.setUTCDate(date.getUTCDate()-(date.getUTCDay()+6)%7);return date.toISOString().slice(0,10);}
-    // ERP currently exposes one product-category field; missing hierarchy levels stay unknown.
-    if(['category_l1','category_l2','category_l3'].includes(key))return row[key]===null||row[key]===undefined||row[key]===''?'未提供':String(row[key]);
+    // ERP pc1/pc2/pc3 groups use the full path up to that level; a product
+    // assigned to a parent remains in that parent path at deeper levels.
+    if(['category_l1','category_l2','category_l3'].includes(key)){const path=['category_l1','category_l2','category_l3'].slice(0,Number(key.slice(-1))).map(level=>row[level]).filter(Boolean);return path.length?path.join(' → '):'未提供';}
     if(['order_status','shipping_status'].includes(key)&&['0','2'].includes(String(row[key])))return String(row[key])==='0'?'已发货':'未发货';
     if(key==='paid'&&['0','1'].includes(String(row[key])))return String(row[key])==='1'?'已付款':'未付款';
     if(key==='source'||key==='platform'){const code=String(row[key]??'').replace(/^来源 #/,'');const label={'1':'亚马逊平台','10002':'迪卡侬平台','75':'Kaufland平台','90':'OTTO平台'}[code];if(label)return label;}
@@ -39,7 +40,7 @@
     group.fulfillmentRate=ratio(number(group.head_way_ship_fee)===null||number(group.overseas_warehouse_ship)===null?null:Math.abs(group.head_way_ship_fee)+Math.abs(group.overseas_warehouse_ship),group.income_sales_gross);
     group.unitIncome=number(group.income_sales_gross)!==null&&number(group.order_qty)!==null&&group.order_qty!==0?group.income_sales_gross/group.order_qty:null;group.unitProfit=number(group.profit_gross)!==null&&number(group.order_qty)!==null&&group.order_qty!==0?group.profit_gross/group.order_qty:null;group.incomeShare=ratio(group.income_gross,totalIncome);
   }
-  const groups=[['时间',calendar],['销售与订单',['sale_account','platform','country','ship_country','seller','department','source','order_status','shipping_status','paid']],['产品与品类',['group_name','sku','channel_sku',...attributes]],['财务区间',financial],['退款处理',['audit_state_text','first_refund_cause','second_refund_cause','refund_hour','processing_day','processing_month','processing_days','refund_band']]];
+  const groups=[['时间',calendar],['销售与订单',['sale_account','platform','country','ship_country','seller','department','source','order_status','shipping_status','paid']],['产品品类',['category_l1','category_l2','category_l3']],['产品资料',['group_name','sku','channel_sku',...attributes]],['财务区间',financial],['退款处理',['audit_state_text','first_refund_cause','second_refund_cause','refund_hour','processing_day','processing_month','processing_days','refund_band']]];
   function dimensionGroups(source){const remaining=new Set(keysFor(source));return groups.map(([label,list])=>({label,keys:list.filter(key=>{if(!remaining.has(key))return false;remaining.delete(key);return true;})})).filter(group=>group.keys.length);}
   window.IcemenFinanceDimensions={baseMetrics,metrics,refundMetrics,orderMetrics,names,attributes,calendar,sources,keysFor,nameFor,value,derive,isProduct,dimensionGroups};
 })();

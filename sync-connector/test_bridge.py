@@ -14,9 +14,10 @@ def packet(meta, rows):
 class BridgeTests(unittest.TestCase):
     def test_financial_attributes_do_not_change_financial_measures(self):
         rows=[{'group_name':'A','profit_gross':-12.34,'income_gross':100}, {'group_name':'未知','profit_gross':None}]
-        cache={'A':{'at':100,'model':'M','brand':'B','category':'C','market':'DE','developer':'D','grade':'A'}}
+        cache={'A':{'schema':3,'at':100,'model':'M','brand':'B','category':'C','category_l1':'一级','category_l2':'二级','category_l3':'三级','market':'DE','developer':'D','grade':'A'}}
         bridge.enrich_finance_products(object(),rows,cache,100)
         self.assertEqual(rows[0]['model'],'M')
+        self.assertEqual(rows[0]['category_l2'],'二级')
         self.assertEqual(rows[0]['profit_gross'],-12.34)
         self.assertIsNone(rows[1]['profit_gross'])
 
@@ -73,16 +74,42 @@ class BridgeTests(unittest.TestCase):
 
     def test_catalog_requires_complete_exact_skus(self):
         class Fake:
+            def category_paths(self):
+                return {'20':{'code':'10-20','category_l1':'一级品类','category_l2':'二级品类'}}
             def call(self,name,args):
-                row=dict(sku='A',pc_name='品类',sm_name='型号',sb_name='品牌',developer_name='开发',grade='B',country_code='DE')
+                row=dict(sku='A',pc_name='二级品类',pc_code='10-20-',sm_name='型号',sb_name='品牌',developer_name='开发',grade='B',country_code='DE')
                 return packet({'total':1,'completeness':{'status':'complete','safe_for_aggregate':True}},[row])
         rows=[{'items':[{'sku':'A','channel_sku':'CHANNEL-A'}]}]
         bridge.enrich_orders(Fake(),rows,{},100)
         self.assertEqual(rows[0]['items'][0]['brand'],'品牌')
         self.assertEqual(rows[0]['items'][0]['market'],'DE')
+        self.assertEqual(rows[0]['items'][0]['category_l1'],'一级品类')
+        self.assertEqual(rows[0]['items'][0]['category_l2'],'二级品类')
+        self.assertEqual(rows[0]['items'][0]['category_l3'],'')
+
+    def test_category_tree_validates_real_paths_and_invalidates_numeric_cache(self):
+        tree=[{'pc_id':'1','pc_pid':'0','pc_level':'1','pc_code':'1-','pc_name':'出行',
+            'children':[{'pc_id':'2','pc_pid':'1','pc_level':'2','pc_code':'1-2-','pc_name':'童车',
+                'children':[{'pc_id':'3','pc_pid':'2','pc_level':'3','pc_code':'1-2-3','pc_name':'系列'}]}]}]
+        paths=bridge.parse_category_paths('var categorys = '+json.dumps(tree)+'; ignored();')
+        self.assertEqual(paths['3']['category_l3'],'系列')
+        class Fake:
+            def category_paths(self):return paths
+            def call(self,name,args):
+                return packet({'total':1,'completeness':{'status':'complete','safe_for_aggregate':True}},
+                    [dict(sku='A',pc_name='系列',pc_code='1-2-3',sm_name='',sb_name='',developer_name='',grade='',country_code='')])
+        cache={'A':{'at':100,'category_l1':'1','category_l2':'2','category_l3':'3'}}
+        orders=[{'items':[{'sku':'A','amount':123,'category_l1':'1'}]}]
+        bridge.enrich_orders(Fake(),orders,cache,100)
+        self.assertEqual([orders[0]['items'][0]['category_l'+str(i)] for i in (1,2,3)],['出行','童车','系列'])
+        self.assertEqual(orders[0]['items'][0]['amount'],123)
+        tree[0]['children'][0]['pc_pid']='99'
+        with self.assertRaises(bridge.SyncError):bridge.parse_category_paths('var categorys = '+json.dumps(tree))
+        with self.assertRaises(bridge.SyncError):bridge.parse_category_paths('var categorys = evil();')
 
     def test_catalog_ignores_erp_alias_matches_and_keeps_absent_attributes_unknown(self):
         class Fake:
+            def category_paths(self):return {}
             def call(self,name,args):
                 row=dict(sku='A-ALIAS',pc_name='wrong',sm_name='wrong',sb_name='wrong',developer_name='wrong',grade='wrong',country_code='wrong')
                 return packet({'total':1,'completeness':{'status':'complete','safe_for_aggregate':True}},[row])
