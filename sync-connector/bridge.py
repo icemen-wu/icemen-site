@@ -489,7 +489,7 @@ ORDER_BASES = ('pay_time', 'create_time', 'ship_time')
 ORDER_FIELDS = ['so_id', 'pay_time', 'create_time', 'ship_time', 'total_price', 'currency',
                 'exchange_rate_rmb', 'order_source_id', 'account', 'country_code',
                 'sales_user_name', 'sales_group_name', 'is_pay', 'order_status', 'order_state', 'product_list']
-CATALOG_FIELDS = ['sku', 'pc_name', 'pc_code', 'sm_name', 'sb_name', 'developer_name', 'grade', 'country_code']
+CATALOG_FIELDS = ['sku', 'pc_id', 'pc_name', 'pc_code', 'sm_name', 'sb_name', 'developer_name', 'grade', 'country_code']
 
 
 def order_number(value):
@@ -573,7 +573,8 @@ def collect_orders(mcp, day, basis):
 
 def enrich_orders(mcp, orders, cache, now):
     skus = sorted({item['sku'] for order in orders for item in order['items'] if item['sku']})
-    missing = [sku for sku in skus if sku not in cache or cache[sku].get('schema') != 3 or not 0 <= now-cache[sku].get('at', 0)<86400]
+    missing = [sku for sku in skus if sku not in cache or cache[sku].get('schema') != 3 or not 0 <= now-cache[sku].get('at', 0)<86400
+               or (not cache[sku].get('category_l1') and not cache[sku].get('legacy_checked'))]
     if missing:
         tree = cache.get('_category_tree', {})
         if tree.get('schema') != 3 or not 0 <= now-tree.get('at', 0)<86400:
@@ -588,10 +589,20 @@ def enrich_orders(mcp, orders, cache, now):
         c = meta.get('completeness', {})
         if c.get('status')!='complete' or not c.get('safe_for_aggregate') or meta.get('missing_fields') or int(meta['total'])!=len(rows) or len({r['sku'] for r in rows})!=len(rows):
             raise SyncError('SKU 属性未完整返回')
+        unresolved = [sku for sku in batch if sku not in {row['sku'] for row in rows}]
+        if unresolved:
+            meta, legacy = parse_result(mcp.call('query_module', {'module': '产品/产品管理/公司SKU管理（停用）',
+                'filters': {'sku_arr': ','.join(unresolved)},
+                'fields': ['pku', 'pc_id', 'pc_code', 'sm_name', 'sb_name', 'grade', 'country_code'],
+                'page': 1, 'page_size': 200, 'apply_defaults': True}))
+            c = meta.get('completeness', {})
+            if c.get('status') != 'complete' or not c.get('safe_for_aggregate') or meta.get('missing_fields') or int(meta['total']) != len(legacy) or len({r['pku'] for r in legacy}) != len(legacy):
+                raise SyncError('旧版 SKU 品类未完整返回')
+            rows += [{**row, 'sku': row['pku'], 'pc_name': '', 'developer_name': ''} for row in legacy if row['pku'] in unresolved]
         # Some ERP SKU searches also return aliases. Join only literal requested SKUs.
         # Cache absent attributes explicitly; never substitute an alias or invent metrics.
         for sku in batch:
-            cache[sku] = {'schema': 3, 'at': now}
+            cache[sku] = {'schema': 3, 'legacy_checked': True, 'at': now}
         for row in rows:
             if row['sku'] not in batch:
                 continue
@@ -599,7 +610,11 @@ def enrich_orders(mcp, orders, cache, now):
             hierarchy = paths.get(parts[-1], {}) if parts else {}
             if hierarchy.get('code') != '-'.join(parts):
                 hierarchy = {}
-            cache[row['sku']] = {'schema': 3, 'at': now, 'category': row['pc_name'],
+            # The ERP pc1/pc2/pc3 reports put explicitly unassigned catalog
+            # records (pc_id=0) in the real 公共类目 root, not an invented ID.
+            if not parts and str(row.get('pc_id')) == '0':
+                hierarchy = next((path for path in paths.values() if path.get('category_l1') == '公共类目' and 'category_l2' not in path), {})
+            cache[row['sku']] = {'schema': 3, 'legacy_checked': True, 'at': now, 'category': row['pc_name'] or hierarchy.get('category_l1', ''),
                 **{field: hierarchy.get(field, '') for field in ('category_l1', 'category_l2', 'category_l3')}, 'brand': row['sb_name'],
                 'model': row['sm_name'], 'developer': row['developer_name'], 'grade': row['grade'], 'market': row['country_code']}
     for order in orders:

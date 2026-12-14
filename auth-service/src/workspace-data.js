@@ -126,6 +126,9 @@ export async function handleWorkspaceData(request,ctx,{readJson,fail,json,env}){
     if(!env.ERP_BRIDGE_KEY||diff)fail(401,'bridge_unauthorized','同步连接器未授权。');
     const body=await readJson(request);await storage.put(PREFIX+'connector',{lastSeen:Date.now()});
     if(path.endsWith('/poll')){
+      // The installed connector may request a metadata repair for cached dates
+      // after upgrading its catalog schema, without needing a website session.
+      if(body.refreshRange)await queueJob(storage,rangeOf(body.refreshRange,fail));
       if(body.refreshDefault===true){const range=rangeOf(defaultRange(),fail),snapshot=await storage.get(PREFIX+'snapshot:'+range.key),old=await storage.get(PREFIX+'job:'+range.key);if((!snapshot||snapshot.metadataVersion!==3||Date.now()-Date.parse(snapshot.updatedAt)>30*60000)&&(!old||old.status==='complete'||Date.now()-old.createdAt>30*60000))await queueJob(storage,range);}
       const jobs=[...(await storage.list({prefix:PREFIX+'job:'})).values()].sort((a,b)=>a.createdAt-b.createdAt);
       for(const job of jobs){

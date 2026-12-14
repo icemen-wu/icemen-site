@@ -111,6 +111,8 @@ class BridgeTests(unittest.TestCase):
         class Fake:
             def category_paths(self):return {}
             def call(self,name,args):
+                if args['module'] != bridge.CATALOG_MODULE:
+                    return packet({'total':0,'completeness':{'status':'complete','safe_for_aggregate':True}},[])
                 row=dict(sku='A-ALIAS',pc_name='wrong',sm_name='wrong',sb_name='wrong',developer_name='wrong',grade='wrong',country_code='wrong')
                 return packet({'total':1,'completeness':{'status':'complete','safe_for_aggregate':True}},[row])
         rows=[{'items':[{'sku':'A','amount':10}]}];cache={}
@@ -118,6 +120,18 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(rows[0]['items'][0]['model'],'')
         self.assertEqual(rows[0]['items'][0]['amount'],10)
         self.assertNotIn('A-ALIAS',cache)
+
+    def test_legacy_catalog_uses_exact_pku_and_erp_public_category(self):
+        class Fake:
+            def category_paths(self):return {'5':{'code':'5','category_l1':'公共类目'}}
+            def call(self,name,args):
+                rows=[] if args['module']==bridge.CATALOG_MODULE else [dict(pku='A',pc_id='0',pc_code='',sm_name='',sb_name='',grade='',country_code='')]
+                return packet({'total':len(rows),'completeness':{'status':'complete','safe_for_aggregate':True}},rows)
+        rows=[{'items':[{'sku':'A','amount':123}]}];cache={}
+        bridge.enrich_orders(Fake(),rows,cache,100)
+        self.assertEqual(rows[0]['items'][0]['category_l1'],'公共类目')
+        self.assertEqual(rows[0]['items'][0]['category_l3'],'')
+        self.assertEqual(rows[0]['items'][0]['amount'],123)
 
     def test_day_cache_avoids_requerying_complete_historical_days(self):
         dataset={'status':'complete','rows':[],'receipt':{'complete':True,'total':0}}

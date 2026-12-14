@@ -136,3 +136,7 @@ assert.equal((await api('/api/analytics'+financeRange+'&filters=bad',undefined,p
 assert.equal((await api('/api/analytics'+financeRange+filterQuery({unknown:['x']}),undefined,pageToken)).status,400);
 assert.equal((await api('/api/analytics'+financeRange+filterQuery({model:Array(101).fill('x')}),undefined,pageToken)).status,400);
 console.log('Workspace data: protected snapshots, precise finance filters, consistent exports, nulls, unsupported cross dimensions and stale-snapshot preservation passed.');
+assert.equal((await api('/api/analytics/bridge/poll',{refreshRange:{from:'bad',to:'bad'}},key)).status,400);
+const repairedRange={from:'2026-11-25',to:'2026-11-26'};
+assert.equal((await api('/api/analytics/bridge/poll',{refreshRange:repairedRange},pageToken)).status,401);
+assert.deepEqual((await ok('/api/analytics/bridge/poll',{refreshRange:repairedRange},key)).job.range,repairedRange);
