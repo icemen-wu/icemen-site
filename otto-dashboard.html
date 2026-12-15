@@ -4,9 +4,11 @@
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
  <title>OTTO 运营分析 · ICEMEN</title>
- <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261214-analysis3">
- <script src="./assets/otto-analysis-core.js?v=20261214-analysis3" defer></script>
- <script src="./assets/otto-dashboard.js?v=20261214-analysis3" defer></script>
+ <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261215-basic1">
+ <script src="./assets/otto-analysis-core.js?v=20261215-basic1" defer></script>
+ <script src="./assets/vendor/xlsx-0.20.3.mini.min.js" defer></script>
+ <script src="./assets/otto-basic-info.js?v=20261215-basic1" defer></script>
+ <script src="./assets/otto-dashboard.js?v=20261215-basic1" defer></script>
 </head>
 <body>
  <header class="otto-topbar"><a class="otto-brand" href="./"><span class="otto-logo">O</span><span>ICEMEN <small>OTTO 运营分析</small></span></a><div class="top-actions"><button id="otto-test" type="button">测试连接</button><button id="copy-link" type="button">复制专属链接</button><a href="./">返回工作台</a></div></header>
@@ -31,6 +33,12 @@
     <details class="numeric-ranges"><summary>分组后的指标范围筛选</summary><div id="metric-ranges" class="metric-ranges"></div><p class="help">先按明细条件筛选并分组，再应用数值范围。CTR、ACOS 使用百分数输入；比率按汇总分子分母重算。</p></details>
     <div class="preset-row"><button type="button" id="preset-save">保存分析方案</button><select id="presets" aria-label="已保存分析方案"></select><button type="button" id="preset-apply">应用方案</button><button type="button" id="preset-delete">删除方案</button><label><input type="checkbox" id="preset-dates">恢复方案日期</label><span id="preset-message" role="status"></span></div>
    </section>
+   <details id="basic-info" class="analysis-card basic-info" open>
+    <summary><strong id="basic-title">基础信息</strong><span>展开 / 收起基础明细</span></summary>
+    <div class="basic-toolbar"><label>查看 / 导出范围<select id="basic-scope"><option value="filtered">当前筛选基础明细</option><option value="all">所选日期全部基础明细</option></select></label><details class="basic-field-picker"><summary>显示 / 隐藏字段</summary><button id="basic-all-fields" type="button">显示所有字段</button><div id="basic-fields" class="choice-list"></div></details><button id="basic-export" type="button">导出全部字段 Excel</button></div>
+    <p id="basic-caption" class="help"></p><div class="table-scroll" tabindex="0"><table id="basic-table"></table></div>
+    <div class="pagination"><label>每页<select id="basic-size"><option>50</option><option>100</option><option>200</option><option value="all">所有</option></select>行</label><span id="basic-count"></span><button id="basic-prev" type="button">上一页</button><button id="basic-next" type="button">下一页</button></div>
+   </details>
    <div id="analysis-kpis" class="analysis-kpis"></div>
    <div class="chart-toolbar"><span>完整排行与趋势</span><div class="inline-controls"><select id="trend-period" aria-label="趋势周期"><option value="date">按天</option><option value="week">按周</option><option value="month">按月</option></select><select id="chart-metric" aria-label="趋势指标"></select></div></div><div id="business-cards" class="business-card-grid"></div><div class="chart-grid"><article class="analysis-card" id="trend-card"><h3>日期趋势</h3><div id="trend-chart"></div></article><article class="analysis-card"><h3 id="ranking-title">当前组合完整排行</h3><div id="ranking-chart"></div></article></div>
    <article class="analysis-card"><div class="control-heading"><h3>分析明细</h3><div class="inline-controls"><button id="download" type="button">下载当前分析 CSV</button><button id="columns-toggle" type="button">显示字段</button></div></div><div id="columns" class="choice-list" hidden></div><p id="table-caption" class="help"></p><div class="table-scroll" tabindex="0"><table id="analysis-table"></table></div><div class="pagination"><label>每页<select id="page-size"><option>50</option><option>100</option><option>200</option><option value="all">所有</option></select>行</label><span id="table-count"></span><button id="prev-page" type="button">上一页</button><button id="next-page" type="button">下一页</button></div></article>

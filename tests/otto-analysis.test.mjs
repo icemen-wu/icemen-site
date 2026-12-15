@@ -16,9 +16,11 @@ test('German midnight follows winter and summer offsets',()=>{
  assert.equal(berlinStart('2026-12-07'),'2026-12-06T23:00:00.000Z');assert.equal(berlinStart('2026-07-01'),'2026-06-30T22:00:00.000Z');
  assert.equal(Date.parse(berlinStart('2026-03-30'))-Date.parse(berlinStart('2026-03-29')),23*3600000);
 });
-test('orders are physical items, use reduced prices, and never persist personal details',()=>{
- const source=[{salesOrderId:'order',orderDate:'2026-12-07T23:30:00Z',deliveryAddress:{firstName:'PRIVATE',street:'PRIVATE',countryCode:'DEU'},positionItems:[{positionItemId:'item',fulfillmentStatus:'SENT',product:{sku:'sku'},itemValueGrossPrice:{amount:100,currency:'EUR'},itemValueReducedGrossPrice:{amount:90,currency:'EUR'}}]}];
+test('orders retain the requested base fields and customer display name without address or contact details',()=>{
+ const source=[{salesOrderId:'internal-order',orderNumber:'cbn429szr2',lastModifiedDate:'2026-12-08T12:00:00Z',orderDate:'2026-12-07T23:30:00Z',invoiceAddress:{firstName:'Test',lastName:'Customer',street:'PRIVATE',email:'PRIVATE',phoneNumber:'PRIVATE'},deliveryAddress:{firstName:'PRIVATE',street:'PRIVATE',countryCode:'DEU'},payment:{paymentMethod:'INVOICE'},positionItems:[{positionItemId:'item',fulfillmentStatus:'SENT',product:{sku:'sku',ean:'0012345678901',articleNumber:'S000003AXQU',vatRate:19,dimensions:[{displayName:'Farbe',type:'color',value:'schwarz'},{type:'size',value:'L'}]},itemValueGrossPrice:{amount:100,currency:'EUR'},itemValueReducedGrossPrice:{amount:90,currency:'EUR'}}]}];
  const rows=normalizeBusiness('orders',source);assert.equal(rows[0].quantity,1);assert.equal(rows[0].sales,90);assert.equal(rows[0].date,'2026-12-08');assert(!JSON.stringify(rows).includes('PRIVATE'));
+ assert.equal(rows[0].orderId,'internal-order');assert.equal(rows[0].orderNumber,'cbn429szr2');assert.equal(rows[0].customerName,'Test Customer');assert.equal(rows[0].updatedAt,source[0].lastModifiedDate);assert.equal(rows[0].ean,'0012345678901');assert.equal(rows[0].ottoItemNumber,'S000003AXQU');assert.equal(rows[0].dimensions,'Farbe: schwarz · size: L');assert.equal(rows[0].vat,.19);
+ assert.equal(normalizeBusiness('orders',[{salesOrderId:'internal-only',positionItems:[{positionItemId:'i',product:{sku:'sku'}}]}])[0].orderNumber,'');
 });
 test('receipts and price reductions retain separate financial amounts without repeating item totals',()=>{
  const receipts=normalizeBusiness('receipts',[{receiptNumber:'r',amountDue:{amount:119,currency:'EUR'},totals:[{gross:{amount:119},net:{amount:100},tax:{amount:19}}]}]);
@@ -68,6 +70,15 @@ test('invalid sources and future dates are rejected before requesting external s
  const map=new Map(),storage={get:async k=>map.get(k),put:async(k,v)=>map.set(k,v),list:async()=>new Map()},deps={json:Response.json,env:{},readJson:r=>r.json()};
  await assert.rejects(handleOttoAnalysis(new Request('https://x/api/otto/analysis?type=unknown'),{storage},deps),e=>e.code==='invalid_source');
  await assert.rejects(handleOttoAnalysis(new Request('https://x/api/otto/analysis?type=orders&from=2099-01-01&to=2099-01-02'),{storage},deps),e=>e.code==='invalid_range');
+});
+
+test('order schema upgrades replace recent old caches without resetting other business sources',async()=>{
+ const original=globalThis.fetch,map=new Map(),prefix='otto-analysis:v1:',to=C.availableRange().max,key='orders:'+to+'_'+to,oldBytes=new TextEncoder().encode(JSON.stringify([{orderId:'internal',itemId:'old'}]));
+ map.set(prefix+'rows:old:0',oldBytes);map.set(prefix+'cache:'+key,{type:'orders',range:{from:to,to},schemaVersion:2,updatedAt:new Date().toISOString(),total:1,complete:true,desc:{id:'old',count:1,bytes:oldBytes.length}});map.set(prefix+'cache:catalog:current',{type:'catalog',schemaVersion:2,updatedAt:new Date().toISOString()});
+ const storage={get:async k=>structuredClone(map.get(k)),put:async(k,v)=>map.set(k,structuredClone(v)),delete:async k=>map.delete(k),list:async({prefix})=>new Map([...map].filter(([k])=>k.startsWith(prefix)))};
+ globalThis.fetch=async url=>String(url).endsWith('/v1/token')?Response.json({access_token:'private',expires_in:1800,scope:'orders'}):Response.json({resources:[{salesOrderId:'internal',orderNumber:'cbn429szr2',orderDate:to+'T12:00:00Z',positionItems:[{positionItemId:'new',product:{sku:'sku'},itemValueGrossPrice:{amount:10,currency:'EUR'}}]}],links:[]});
+ try{const req=new Request('https://x/api/otto/analysis',{method:'POST',body:JSON.stringify({type:'orders',from:to,to})});const data=await(await handleOttoAnalysis(req,{storage},{readJson:r=>r.json(),json:Response.json,env:{OTTO_CLIENT_ID:'id',OTTO_CLIENT_SECRET:'secret'}})).json();assert.equal(data.snapshot.schemaVersion,3);assert.equal(data.snapshot.rows[0].orderNumber,'cbn429szr2');assert(!map.has(prefix+'rows:old:0'));assert.equal(map.get(prefix+'cache:catalog:current').schemaVersion,2);}
+ finally{globalThis.fetch=original;}
 });
 
 test('report sync submits once, waits for READY, then publishes a complete chunked cache',async()=>{

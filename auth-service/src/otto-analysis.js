@@ -63,14 +63,14 @@ export function normalizeReport(rows){
  });
 }
 function money(o){return value(o);}
-// Persist only business fields. Customer names, addresses and contact details never enter these datasets.
+// Keep explicit business fields and the requested customer display name; never persist street/contact details.
 export function normalizeBusiness(type,rows){
  const result=[];
  for(const r of rows){
    if(type==='orders'){
-     const orderId=text(get(r,'salesOrderId','orderId')),orderedAt=text(get(r,'orderDate','createdAt'));
+     const orderId=text(get(r,'salesOrderId','orderId')),orderedAt=text(get(r,'orderDate','createdAt')),customer=r.invoiceAddress||{};
      const items=get(r,'positionItems','items');if(!Array.isArray(items))fail('order_items_missing','订单接口没有返回商品行，未使用整单金额替代 SKU 销售。',502);
-     for(const item of items){const price=get(item,'itemValueReducedGrossPrice','itemValueGrossPrice','grossPrice','price','product.price');result.push({orderId,itemId:text(get(item,'positionItemId','salesOrderPositionItemId')),date:orderedAt?berlinDate(orderedAt):'',orderedAt,sku:text(get(item,'product.sku','sku')),title:text(get(item,'product.productTitle','product.title','title')),country:text(get(r,'deliveryAddress.countryCode')),paymentMethod:text(get(r,'payment.paymentMethod')),status:status(get(item,'fulfillmentStatus','status')),deliveryType:text(get(item,'deliveryType','product.deliveryType')),quantity:1,sales:money(price),grossSales:money(item.itemValueGrossPrice),discount:money(item.itemValueDiscount),currency:text(get(price,'currency')||get(item,'currency')),vat:number(get(item,'vatRate','taxRate')),cancelReason:text(get(item,'cancellationReason')),expectedDelivery:text(get(item,'expectedDeliveryDate','expectedDeliveryDateFrom')),sentDate:text(item.sentDate),processableDate:text(item.processableDate)});}
+     for(const item of items){const price=get(item,'itemValueReducedGrossPrice','itemValueGrossPrice','grossPrice','price','product.price');result.push({orderId,orderNumber:text(r.orderNumber),updatedAt:text(r.lastModifiedDate),lifecycleChangedAt:text(get(r,'orderLifecycleInformation.lifecycleChangeDate')),customerName:[text(customer.firstName),text(customer.lastName)].filter(Boolean).join(' '),itemId:text(get(item,'positionItemId','salesOrderPositionItemId')),date:orderedAt?berlinDate(orderedAt):'',orderedAt,sku:text(get(item,'product.sku','sku')),ean:text(get(item,'product.ean')),ottoItemNumber:text(get(item,'product.articleNumber')),dimensions:Array.isArray(item.product?.dimensions)?item.product.dimensions.map(d=>[text(d.displayName||d.type),text(d.value)].filter(Boolean).join(': ')).join(' · '):'',title:text(get(item,'product.productTitle','product.title','title')),country:text(get(r,'deliveryAddress.countryCode')),paymentMethod:text(get(r,'payment.paymentMethod')),status:status(get(item,'fulfillmentStatus','status')),deliveryType:text(get(item,'deliveryType','product.deliveryType')),quantity:1,sales:money(price),grossSales:money(item.itemValueGrossPrice),discount:money(item.itemValueDiscount),currency:text(get(price,'currency')||get(item,'currency')),vat:number(get(item,'product.vatRate'))===null?number(get(item,'vatRate','taxRate')):number(get(item,'product.vatRate'))/100,cancelReason:text(get(item,'cancellationReason')),cancelledAt:text(item.cancellationDate),returnedAt:text(item.returnedDate),returnAcceptedByMarketplace:typeof item.returnAcceptedByMarketplace==='boolean'?item.returnAcceptedByMarketplace:null,dealId:text(item.dealId),dealName:text(item.dealName),expectedDelivery:text(get(item,'expectedDeliveryDate','expectedDeliveryDateFrom')),sentDate:text(item.sentDate),processableDate:text(item.processableDate)});}
    }else if(type==='catalog'){
      const description=r.productDescription||{};
      result.push({sku:text(r.sku),ean:text(r.ean),productReference:text(r.productReference),moin:text(r.moin),title:text(get(r,'productDescription.productLine','productDescription.productName','productTitle','title')),brand:text(get(r,'productDescription.brand','productDescription.brandId','brandId','brand')),category:text(get(r,'productDescription.category','category')),salesPrice:money(get(r,'pricing.standardPrice','pricing.price','price')),salePrice:money(get(r,'pricing.sale.salePrice','pricing.salePrice')),saleStart:text(get(r,'pricing.sale.startDate')),saleEnd:text(get(r,'pricing.sale.endDate')),currency:text(get(r,'pricing.standardPrice.currency','pricing.currency','price.currency')),active:r.active===undefined?'':String(r.active),attributeCount:Array.isArray(description.attributes)?description.attributes.length:0});
@@ -122,20 +122,21 @@ function publicJob(job){return job?{status:job.status,stage:job.stage,message:jo
 export async function handleOttoAnalysis(request,ctx,{readJson,json,env}){
  const storage=ctx.storage,url=new URL(request.url),input=request.method==='POST'?await readJson(request):Object.fromEntries(url.searchParams),type=input.type,def=SOURCES[type];
  if(!def)fail('invalid_source','请选择有效 OTTO 数据来源。');
- const range=rangeOf(input),key=type+':'+(def.snapshot?'current':range.from+'_'+range.to),cacheKey=PREFIX+'cache:'+key,jobKey=PREFIX+'job:'+key;
+ const schemaVersion=type==='orders'?3:2,range=rangeOf(input),key=type+':'+(def.snapshot?'current':range.from+'_'+range.to),cacheKey=PREFIX+'cache:'+key,jobKey=PREFIX+'job:'+key;
  let cache=await storage.get(cacheKey),job=await storage.get(jobKey);
  const api=(path,options={},asText=false)=>ottoFetch(env,storage,path,options,def.scope,asText);
  if(request.method==='POST'){
-  const active=job&&job.version===2&&job.status==='running'&&Date.now()-Date.parse(job.startedAt)<30*60000;
-  const recent=cache&&cache.schemaVersion===2&&Date.now()-Date.parse(cache.updatedAt)<30*60000;
+  const active=job&&job.version===schemaVersion&&job.status==='running'&&Date.now()-Date.parse(job.startedAt)<30*60000;
+  const recent=cache&&cache.schemaVersion===schemaVersion&&Date.now()-Date.parse(cache.updatedAt)<30*60000;
   if(!active&&(!recent||input.force===true)){
    const jobs=await storage.list({prefix:PREFIX+'job:'});
    if([...jobs.values()].filter(j=>j.status==='running'&&Date.now()-Date.parse(j.startedAt)<30*60000).length>=16)fail('too_many_jobs','同步任务较多，请稍后更新。',429);
    for(const part of job?.parts||[])await removeRows(storage,part);
-   job={version:2,id:crypto.randomUUID(),type,range,status:'running',stage:def.capability?'capability':def.report?'submit':'pages',next:def.report||def.capability?null:initialPath(type,range),pages:0,rowCount:0,parts:[],seen:[],startedAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
+   job={version:schemaVersion,id:crypto.randomUUID(),type,range,status:'running',stage:def.capability?'capability':def.report?'submit':'pages',next:def.report||def.capability?null:initialPath(type,range),pages:0,rowCount:0,parts:[],seen:[],startedAt:new Date().toISOString(),updatedAt:new Date().toISOString()};
    await storage.put(jobKey,job);
   }
  }
+ if(job?.status==='running'&&job.version!==schemaVersion){job={...job,status:'error',code:'schema_changed',message:'基础字段已更新，请重新同步以补齐数据。'};await storage.put(jobKey,job);}
  if(job?.status==='running'&&(!job.checkedAt||Date.now()-job.checkedAt>=2000)){
   try{
    job.checkedAt=Date.now();
@@ -185,12 +186,12 @@ export async function handleOttoAnalysis(request,ctx,{readJson,json,env}){
     }
    }
    if(job.status==='complete'){
-    cache.schemaVersion=2;const old=await storage.get(cacheKey);await storage.put(cacheKey,cache);if(old?.desc?.id!==cache.desc.id)await removeRows(storage,old?.desc);
+    cache.schemaVersion=schemaVersion;const old=await storage.get(cacheKey);await storage.put(cacheKey,cache);if(old?.desc?.id!==cache.desc.id)await removeRows(storage,old?.desc);
     const allCaches=[...(await storage.list({prefix:PREFIX+'cache:'})).entries()].sort((a,b)=>a[1].updatedAt.localeCompare(b[1].updatedAt));
     for(const [oldKey,c]of allCaches.slice(0,Math.max(0,allCaches.length-45)))if(oldKey!==cacheKey){await removeRows(storage,c.desc);await storage.delete(oldKey);}
    }
   }catch(error){job.status='error';job.code=typeof error.code==='string'?error.code:'otto_sync_error';job.message=error.code?error.message:'同步中断，已保留上次完整数据。';if(job.parts)for(const part of job.parts)await removeRows(storage,part);job.parts=[];}
   job.updatedAt=new Date().toISOString();await storage.put(jobKey,job);
  }
- return json({type,label:def.label,scope:def.scope,job:publicJob(job),snapshot:cache?{type:cache.type,range:cache.range,updatedAt:cache.updatedAt,total:cache.total,complete:cache.complete,source:cache.source,basis:cache.basis,currency:cache.currency,rows:await readRows(storage,cache.desc)}:null});
+ return json({type,label:def.label,scope:def.scope,job:publicJob(job),snapshot:cache?{type:cache.type,schemaVersion:cache.schemaVersion||1,range:cache.range,updatedAt:cache.updatedAt,total:cache.total,complete:cache.complete,source:cache.source,basis:cache.basis,currency:cache.currency,rows:await readRows(storage,cache.desc)}:null});
 }
