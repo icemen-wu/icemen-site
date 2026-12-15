@@ -36,7 +36,7 @@
   const current=model,cfg=config(),scope=cfg.scope,data=C.sortRows(rows(),cfg.sort.key,cfg.sort.direction),fields=current.columns.map(c=>({...c}));exporting=true;$('basic-export').disabled=true;$('basic-export').textContent='正在生成 Excel…';
   try{
    await new Promise(resolve=>setTimeout(resolve,0));
-   const metadata=[['数据来源',current.source],['业务来源',current.label],['所选日期',current.range.from+' 至 '+current.range.to],['日期口径',current.basis],['数据更新时间',current.updatedAt||''],['时间字段','导出保留接口带时区的原始时间；页面时间按德国时区显示。'],['导出范围',scope==='all'?'所选日期范围全部基础明细':'当前筛选基础明细（含分组指标范围）'],['筛选条件',scope==='all'?'不应用页面筛选':current.filterDescription||'未设置'],['明细行数',data.length],['字段数',fields.length],['字段显示规则','导出包含隐藏字段及全部页；缺失字段留空。'],['金额口径','币种以每行数据为准；广告归因、订单及收据分别保留来源口径。']];
+   const metadata=[['数据来源',current.source],['业务来源',current.label],['所选日期',current.range.from+' 至 '+current.range.to],['日期口径',current.basis],['数据更新时间',current.updatedAt||''],['时间字段','导出保留接口带时区的原始时间；页面时间按德国时区显示。'],['导出范围',scope==='all'?'所选日期范围全部基础明细':'当前筛选基础明细（含分组指标范围）'],['筛选条件',scope==='all'?'不应用页面筛选':current.filterDescription||'未设置'],['明细行数',data.length],['字段数',fields.length],['字段显示规则','导出包含隐藏字段及全部页；缺失字段留空。'],['金额口径',['campaign','keyword','product'].includes(current.type)?'广告花费、产品归因销售额、品牌归因金额均为 EUR：原始 API 欧分 ÷ 100；CPC = EUR 花费 ÷ 点击，CTR/ROAS/ACOS 为比率。':'币种以每行数据为准；订单及收据分别保留来源口径。']];
    const book=buildWorkbook(data,fields,metadata);globalThis.XLSX.writeFile(book,'OTTO-'+current.type+'-基础信息-'+current.range.from+'_'+current.range.to+'-'+(scope==='all'?'全部':'筛选')+'.xlsx',{bookType:'xlsx',compression:true});
    current.toast(`已导出 ${data.length.toLocaleString()} 条基础明细、${fields.length} 个字段。`);
   }catch(error){current.toast(error.message||'Excel 导出失败，请稍后重试。');}

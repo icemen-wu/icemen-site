@@ -14,3 +14,18 @@
 /* Independent base records, per-source visibility and Excel export */
 .basic-info>summary{cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:12px;color:#4b6485;font-size:15px;list-style:none}.basic-info>summary:after{content:'⌃';font-size:18px;color:#8098b9}.basic-info:not([open])>summary:after{content:'⌄'}.basic-info>summary::-webkit-details-marker{display:none}.basic-info>summary span{font-size:11px;font-weight:400;color:#8a9bb2;margin-left:auto}.basic-toolbar{display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin:20px 0 12px}.basic-toolbar>label{display:flex;flex-direction:column;gap:6px;font-size:11px;color:#7d94b2}.basic-toolbar select{min-width:230px}.basic-field-picker{position:relative;font-size:12px}.basic-field-picker>summary{padding:8px 12px;border:1px solid #d4deed;border-radius:8px;cursor:pointer;background:#fff;list-style:none}.basic-field-picker[open]{flex-basis:100%;order:3;border:1px solid #dce5f3;border-radius:9px;padding:12px;background:#f8faff}.basic-field-picker[open]>summary{display:inline-block;margin-right:8px}.basic-field-picker .choice-list{border:0;padding:0;margin:12px 0 0;max-height:240px;overflow:auto;gap:12px 18px}.basic-info .table-scroll{max-height:470px}#basic-export{background:#edf4ff;border-color:#c7d8ef;color:#527bb5}.basic-info th button{display:flex;align-items:center;white-space:nowrap}.basic-info .sort-arrows{flex:none}
 @media(max-width:720px){.basic-info>summary{font-size:14px;flex-wrap:wrap}.basic-info>summary span{font-size:10px}.basic-toolbar{gap:8px}.basic-toolbar>label{flex-basis:100%}.basic-toolbar select{width:100%;min-width:0}.basic-field-picker{min-width:0}}
+
+/* Compact filter buttons; popovers keep the rest of the filter row in place. */
+.analysis-controls .filter-grid{grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:6px;max-height:none;overflow:visible;padding:0}
+.filter-box{position:relative;border-radius:6px}
+.filter-box>summary{display:block;min-height:28px;padding:5px 8px;font-size:10px;line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;list-style:none}
+.filter-box>summary::after,.filter-box>summary::marker{content:none!important;display:none!important}
+.filter-box[open]{z-index:40}
+.filter-popover{position:absolute;top:calc(100% + 5px);left:0;width:min(300px,calc(100vw - 28px));padding:10px;border:1px solid #cbd9ed;border-radius:9px;background:#fff;box-shadow:0 8px 25px #39537b24}
+.filter-popover>input{width:100%;margin-bottom:8px;font-size:11px;padding:6px 8px}
+.filter-popover .filter-actions{margin:0 0 7px}
+.filter-popover .filter-options{padding:6px 0 0;max-height:240px}
+.filter-toolbar button,.analysis-shortcuts button,.preset-row button{font-size:11px;padding:6px 9px}
+.dimension-controls{gap:8px}
+.dimension-controls select{padding:6px 8px;font-size:11px}
+@media(max-width:720px){.analysis-controls .filter-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.filter-box>summary{font-size:10px;min-height:29px}.filter-popover .filter-options{max-height:210px}}

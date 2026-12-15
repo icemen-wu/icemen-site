@@ -5,7 +5,7 @@ import '../assets/otto-analysis-core.js';
 const C=globalThis.OttoAnalysisCore;
 
 test('CSV accepts quotes, escaped delimiters, CRLF and preserves missing metrics',()=>{
- const csv='\ufeffKEYWORD,SEARCHTERM,TOTAL_VIEWS,TOTAL_CLICKS,TOTAL_COSTS,TOTAL_SALES\r\n"a,b","say ""hello""",100,3,2.5,\r\n';
+ const csv='\ufeffKEYWORD,SEARCHTERM,TOTAL_VIEWS,TOTAL_CLICKS,TOTAL_COSTS,TOTAL_SALES\r\n"a,b","say ""hello""",100,3,250,\r\n';
  const rows=normalizeReport(parseCsv(csv));assert.equal(rows[0].keyword,'a,b');assert.equal(rows[0].searchTerm,'say "hello"');assert.equal(rows[0].cost,2.5);assert.equal(rows[0].sales,null);
  assert.throws(()=>parseCsv('a,b\n"unfinished'),e=>e.code==='invalid_csv');assert.throws(()=>normalizeReport([{TOTAL_VIEWS:'2'}]),e=>e.code==='report_columns_missing');
 });

@@ -30,12 +30,13 @@
  const METRICS={campaign:AD,keyword:AD,product:[...AD,'brandSales'],orders:['quantity','sales','grossSales','discount'],catalog:[],marketplace:['errorCount'],inventory:['quantity','demandQuantity'],delivery:[],shipments:['itemCount'],returns:[],returnShipments:['itemCount'],receipts:['amount','netAmount','taxAmount','grossAmount'],reductions:['amount'],warehouses:['carrierCount'],warehouseWrite:[],shippingProfiles:[]};
  const DETAILS={campaign:['date','campaignName','campaignType','campaignStatus',...AD,...RATIOS],keyword:['date','campaignName','campaignType','keyword','searchTerm','matchType',...AD,...RATIOS],product:['date','sku','title','brand','category','campaignName',...AD,'brandSales',...RATIOS],orders:['date','sku','title','brand','category','status','quantity','sales','grossSales','discount','currency','orderId','itemId','orderedAt','processableDate','sentDate','expectedDelivery','processingHours','dispatchBand'],catalog:['sku','title','brand','category','ean','moin','salesPrice','salePrice','currency','saleStart','saleEnd','attributeCount'],marketplace:['sku','brand','category','status','moin','errorCount','errorCode'],inventory:['sku','title','brand','category','quantity','demandQuantity','dailyDemand','coverageDays','stockBand','coverageBand','updatedAt'],delivery:['sku','title','brand','category','shippingProfileId','processingTime'],shipments:['date','id','carrier','status','createdAt','lastStateAt','itemCount'],returns:['date','sku','title','brand','category','orderId','itemId','status','condition','reason','updatedAt'],returnShipments:['date','id','carrier','status','createdAt','lastStateAt','itemCount'],receipts:['date','id','type','amount','currency','netAmount','taxAmount','grossAmount','orderId','paymentMethod','refundType','linkedReceipt'],reductions:['date','sku','title','brand','category','orderId','itemId','status','amount','currency','invoiceAmount','receiptNumber'],warehouses:['id','name','warehouseType','country','city','carrierCount','carriers'],warehouseWrite:['capability','scope','enabled','mode'],shippingProfiles:['id','name','deliveryType','processingTime','deliveryTime','cutoff','workingDays']};
  const defaultDims={campaign:['campaignName'],keyword:['searchTerm'],product:['sku'],orders:['sku'],inventory:['sku'],receipts:['type'],returns:['status'],shipments:['carrier'],returnShipments:['carrier'],reductions:['status'],warehouses:['warehouseType']};
- const jobs=new Map(),inflight=new Map(),configs=new Map(),campaigns=new Map();let current='overview',sourceType='',generation=0,pageIndex=1,currentRows=[],filtered=[],grouped=[],allColumns=[],selectedColumns=[],matrixData=null,renderTimer=null;
+ const jobs=new Map(),inflight=new Map(),configs=new Map(),campaigns=new Map(),checkedAt=new Map();let current='overview',sourceType='',generation=0,pageIndex=1,currentRows=[],filtered=[],grouped=[],allColumns=[],selectedColumns=[],matrixData=null,renderTimer=null;
  let access=new URLSearchParams(location.hash.slice(1)).get('access')||'',campaignsPromise;
  let appliedRange=null,summaryTotals={},hasSnapshot=false,matrixPage=1,matrixSort={key:'name',direction:'asc'},syncSort={key:'label',direction:'asc'};
  const range=()=>({...appliedRange});
  const snapshotTypes=new Set(['catalog','marketplace','inventory','delivery','returns','reductions','warehouses','warehouseWrite','shippingProfiles']);
  const cacheKey=t=>t+':'+(snapshotTypes.has(t)?'current':range().from+'_'+range().to);
+ const expectedSchema=t=>['orders','campaign','keyword','product'].includes(t)?3:2;
  const stateOf=t=>{if(!configs.has(t))configs.set(t,{dims:defaultDims[t]||[],filters:{},rules:{},q:'',sort:{key:(METRICS[t]||[])[0]||'name',direction:'desc'},hidden:[],hiddenFilters:[]});return configs.get(t);};
  function toast(msg){$('toast').textContent=msg;$('toast').hidden=false;setTimeout(()=>$('toast').hidden=true,3500);}
  async function resolveAccess(){
@@ -49,16 +50,19 @@
   const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||'数据服务暂不可用。');return result;
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+ function acceptData(key,data){const previous=jobs.get(key)?.snapshot;if(data.snapshot?.unchanged){if(!previous||previous.version!==data.snapshot.version||!Array.isArray(previous.rows))throw new Error('本机缓存已变化，请重新同步。');data.snapshot={...previous,...data.snapshot,rows:previous.rows};delete data.snapshot.unchanged;}jobs.set(key,data);checkedAt.set(key,Date.now());notify(data.type||key.split(':')[0]);return data;}
  async function ensure(t,force=false){
   const key=cacheKey(t);if(inflight.has(key))return inflight.get(key);
+  const saved=jobs.get(key);if(!force&&saved?.snapshot&&(saved.snapshot.schemaVersion||1)>=expectedSchema(t)&&saved.job?.status!=='running'&&!saved.clientError&&saved.job?.status!=='error'&&Date.now()-(checkedAt.get(key)||0)<60000)return saved;
   const work=(async()=>{
    let data;try{
     const input={type:t,...range()};
-    data=await request('/api/otto/analysis?'+new URLSearchParams(input));jobs.set(key,data);notify(t);
-    const upgrade=t==='orders'&&data.snapshot&&(data.snapshot.schemaVersion||1)<3;
-    if(force||upgrade||(!data.snapshot&&!data.job)||data.job?.status==='error'&&force){data=await request('/api/otto/analysis',{...input,force});jobs.set(key,data);notify(t);}
+    const get=()=>request('/api/otto/analysis?'+new URLSearchParams({...input,...(jobs.get(key)?.snapshot?.version?{knownSnapshot:jobs.get(key).snapshot.version}:{})}));
+    data=acceptData(key,await get());
+    const upgrade=data.snapshot&&(data.snapshot.schemaVersion||1)<expectedSchema(t);
+    if(force||upgrade||(!data.snapshot&&!data.job)||data.job?.status==='error'&&force){data=acceptData(key,await request('/api/otto/analysis',{...input,force,...(data.snapshot?.version?{knownSnapshot:data.snapshot.version}:{})}));}
     for(let n=0;data.job?.status==='running'&&n<500;n++){
-     await pause(2800);data=await request('/api/otto/analysis?'+new URLSearchParams(input));jobs.set(key,data);notify(t);
+     await pause(Math.max(200,Math.min(60000,data.job.nextPollMs||2800)));data=acceptData(key,await get());
     }
     if(data.job?.status==='running')throw new Error('任务仍在进行，可到同步中心查看进度。');
    }catch(error){data={...(data||{}),clientError:error.name==='TimeoutError'?'请求超时，已保留缓存，可稍后重试。':error.message};jobs.set(key,data);notify(t);}
@@ -69,11 +73,11 @@
   if(current==='sync')renderSync();if(current==='overview')renderOverview();
   if(sourceType===t&&current!=='sync'&&current!=='overview'){
    const data=jobs.get(cacheKey(t));renderStatus(data);
-   if(data?.snapshot&&data.snapshot.updatedAt!==currentSnapshot?.updatedAt){currentSnapshot=data.snapshot;buildAnalysis();}
+   if(data?.snapshot&&(data.snapshot.version!==currentSnapshot?.version||data.snapshot.updatedAt!==currentSnapshot?.updatedAt)){currentSnapshot=data.snapshot;buildAnalysis();}
   }
  }
  let currentSnapshot=null;
- function statusText(d){if(d?.clientError)return d.clientError;if(d?.job?.status==='error')return d.job.message;if(d?.job?.status==='running')return `同步中 · ${d.job.stage==='report'?'OTTO 正在生成报表':d.job.stage==='submit'?'正在提交报表':'已读取 '+d.job.pages+' 页 / '+d.job.rowCount+' 行'}`;if(d?.snapshot)return `已完成 · ${d.snapshot.total.toLocaleString()} 行 · ${new Date(d.snapshot.updatedAt).toLocaleString('zh-CN')}`;return '尚未同步';}
+ function statusText(d){if(d?.clientError)return d.clientError;if(d?.job?.status==='error')return d.job.message;if(d?.job?.status==='running')return `同步中 · ${d.job.stage==='report'?'OTTO 正在生成报表':d.job.stage==='submit'?'正在提交报表':'已读取 '+d.job.pages+' 页 / '+d.job.rowCount+' 行'}${d.job.message?' · '+d.job.message:''}`;if(d?.snapshot)return `已完成 · ${d.snapshot.total.toLocaleString()} 行 · ${new Date(d.snapshot.updatedAt).toLocaleString('zh-CN')}`;return '尚未同步';}
  function renderStatus(d){$('data-message').textContent=statusText(d)+(d?.snapshot&&d.job?.status!=='complete'?' · 当前继续显示上次完整数据':'');$('data-message').classList.toggle('error',!!(d?.clientError||d?.job?.status==='error'));$('section-source').textContent=d?.snapshot?.source||'OTTO Market API';$('source-method').textContent=d?.snapshot?`${d.snapshot.basis} · 完整数据 ${d.snapshot.total.toLocaleString()} 行`:'等待同步完整数据';}
  function joined(t){
   const rows=jobs.get(cacheKey(t))?.snapshot?.rows||[],catalog=jobs.get(cacheKey('catalog'))?.snapshot?.rows||[],info=new Map(catalog.map(r=>[r.sku,r])),orders=jobs.get(cacheKey('orders'))?.snapshot?.rows,itemInfo=new Map((orders||[]).map(r=>[r.itemId,r])),demand=new Map();
@@ -108,6 +112,7 @@
   const m=MODULES.find(m=>m[0]===id);$('section-title').textContent=m[1];$('section-description').textContent=m[3];
   document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===id;b.setAttribute('aria-pressed',String(on));});
   const operational=globalThis.OttoOperations?.hasTab(id)||false;
+  globalThis.OttoLayout?.setScope(id+':',!operational);
   if(globalThis.OttoOperations){globalThis.OttoOperations.hide();$('range-form').hidden=operational;}
   $('analysis-content').hidden=['overview','sync'].includes(id);$('overview-content').hidden=id!=='overview';$('sync-content').hidden=id!=='sync';
   $('data-message').textContent='';$('data-message').classList.remove('error');
@@ -116,7 +121,7 @@
   if(id==='sync'){sourceType='';renderSync();return;}
   $('data-source').replaceChildren(...m[2].map(t=>new Option(SOURCE[t],t)));sourceType=m[2][0];selectSource(sourceType);
  }
- function selectSource(t){sourceType=t;pageIndex=1;currentSnapshot=jobs.get(cacheKey(t))?.snapshot||null;buildAnalysis();ensure(t);if(['orders','product','inventory','delivery','marketplace','returns','reductions'].includes(t))ensure('catalog').then(()=>{if(sourceType===t)buildAnalysis();});if(['inventory','returns','reductions'].includes(t))ensure('orders').then(()=>{if(sourceType===t)buildAnalysis();});}
+ function selectSource(t){sourceType=t;pageIndex=1;globalThis.OttoLayout?.setScope(current+':'+t);currentSnapshot=jobs.get(cacheKey(t))?.snapshot||null;buildAnalysis();ensure(t);if(['orders','product','inventory','delivery','marketplace','returns','reductions'].includes(t))ensure('catalog').then(()=>{if(sourceType===t)buildAnalysis();});if(['inventory','returns','reductions'].includes(t))ensure('orders').then(()=>{if(sourceType===t)buildAnalysis();});}
  function sourceFields(t){const keys=new Set();for(const row of jobs.get(cacheKey(t))?.snapshot?.rows||[])for(const key of Object.keys(row))keys.add(key);return [...keys];}
  function listDims(t){return [...new Set([...(t==='orders'?['orderNumber','orderId']:[]),...(DIMENSIONS[t]||[]),...(['campaign','keyword','product'].includes(t)?['performanceBand']:[]),...sourceFields(t).filter(k=>currentRows.some(r=>typeof r[k]==='string'||typeof r[k]==='boolean')),...(t==='catalog'?['active','promotionBand']:[]),...(t==='shipments'||t==='returnShipments'?['ageBand']:[])])];}
  function basicColumns(t){
@@ -152,9 +157,12 @@
    const detail=document.createElement('details');detail.className='filter-box';detail.dataset.field=key;
    const summary=document.createElement('summary');const title=()=>summary.textContent=(LABELS[key]||key)+((cfg.filters[key]?.length||0)?' · 已选 '+cfg.filters[key].length:'');title();detail.append(summary);
    detail.addEventListener('toggle',()=>{if(!detail.open)return;detail.querySelectorAll(':scope > :not(summary)').forEach(el=>el.remove());
-    const search=document.createElement('input');search.type='search';search.placeholder='搜索可选值';search.setAttribute('aria-label','搜索'+(LABELS[key]||key));detail.append(search);
-    const actions=document.createElement('div');actions.className='filter-actions';actions.innerHTML='<button type="button">选中搜索结果</button><button type="button">清除此项</button>';detail.append(actions);
-    const list=document.createElement('div');list.className='filter-options';detail.append(list);
+    box.querySelectorAll('.filter-box[open]').forEach(other=>{if(other!==detail)other.open=false;});
+    const popup=document.createElement('div');popup.className='filter-popover';detail.append(popup);
+    const search=document.createElement('input');search.type='search';search.placeholder='搜索可选值';search.setAttribute('aria-label','搜索'+(LABELS[key]||key));popup.append(search);
+    const actions=document.createElement('div');actions.className='filter-actions';actions.innerHTML='<button type="button">选中搜索结果</button><button type="button">清除此项</button>';popup.append(actions);
+    const list=document.createElement('div');list.className='filter-options';popup.append(list);
+    const bounds=detail.getBoundingClientRect();popup.style.left=Math.min(0,window.innerWidth-14-bounds.left-Math.min(300,window.innerWidth-28))+'px';
     let shown=[];
     function options(){const facets=C.filterRows(currentRows,{...cfg.filters,[key]:[]},cfg.q),counts=new Map();for(const r of facets){const v=r[key]===null||r[key]===undefined||r[key]===''?'未提供':String(r[key]);counts.set(v,(counts.get(v)||0)+1);}for(const v of cfg.filters[key]||[])if(!counts.has(v))counts.set(v,0);
      shown=[...counts.keys()].filter(v=>v.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())).sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));list.replaceChildren();
@@ -208,7 +216,8 @@
   renderTable();renderCharts();renderMatrix();
   const snapshot=jobs.get(cacheKey(t))?.snapshot;
   globalThis.OttoBasicInfo.render({type:t,label:SOURCE[t],rows:currentRows,filtered,columns:basicColumns(t),range:range(),source:snapshot?.source||'OTTO Market API',basis:snapshot?.basis||'',updatedAt:snapshot?.updatedAt,complete:hasSnapshot,upgrading:t==='orders'&&hasSnapshot&&(snapshot.schemaVersion||1)<3,format:basicFormat,toast,syncError:jobs.get(cacheKey(t))?.clientError||(jobs.get(cacheKey(t))?.job?.status==='error'?jobs.get(cacheKey(t)).job.message:''),filterDescription:describeFilters(cfg)});
-  $('methodology').textContent=`当前来源：${jobs.get(cacheKey(t))?.snapshot?.source||SOURCE[t]}。${jobs.get(cacheKey(t))?.snapshot?.basis||''}。当前属性来自产品资料的精确 SKU 关联，未匹配显示未提供。各日/各 SKU 去重订单数不可直接相加。`;
+  $('methodology').textContent=`当前来源：${jobs.get(cacheKey(t))?.snapshot?.source||SOURCE[t]}。${jobs.get(cacheKey(t))?.snapshot?.basis||''}。${['campaign','keyword','product'].includes(t)?'广告花费、归因销售额及品牌归因金额已由 API 欧分 ÷ 100 换算为 EUR；CPC 按欧元花费 ÷ 点击重算。':''}当前属性来自产品资料的精确 SKU 关联，未匹配显示未提供。各日/各 SKU 去重订单数不可直接相加。`;
+  globalThis.OttoLayout?.refresh();
  }
  function renderTable(){
   const cfg=stateOf(sourceType),total=grouped.length,size=$('page-size').value==='all'?Math.max(1,total):+$('page-size').value,max=Math.max(1,Math.ceil(total/size));pageIndex=Math.max(1,Math.min(max,pageIndex));selectedColumns=allColumns.filter(c=>!cfg.hidden.includes(c.key));
@@ -260,6 +269,7 @@
   }[t]||[];
   $('business-cards').innerHTML=specs.map(([title,,key],i)=>`<article class="analysis-card"><h3>${esc(title)}</h3><p class="help">${esc(LABELS[key]||key)} · 当前筛选结果</p><div id="business-chart-${i}"></div></article>`).join('');
   specs.forEach(([,dim,key],i)=>bars('business-chart-'+i,C.sortRows(chartGroups(filtered,[dim],key),key),key,r=>{stateOf(t).filters[dim]=[r[dim]];if(r.currency&&dim!=='currency')stateOf(t).filters.currency=[r.currency];pageIndex=1;matrixPage=1;buildAnalysis();}));
+  globalThis.OttoLayout?.refresh();
  }
  function renderMatrix(){
   const dims=stateOf(sourceType).dims.filter(k=>!TIME.includes(k)),metric=$('matrix-metric').value,period=$('matrix-period').value,rows=filtered.filter(r=>r[period]);
@@ -279,12 +289,14 @@
    ['当前可售库存','inventory',i?[kpi('SKU 数',i.length,'records'),kpi('可售件数',C.sum(i,'quantity'),'quantity'),kpi('零库存 SKU',i.filter(r=>r.quantity===0).length,'records')].join(''):''],
   ].map(([title,t,content])=>`<article class="analysis-card"><h3>${title}</h3><p class="help">${esc(statusText(jobs.get(cacheKey(t))))}</p><div class="analysis-kpis">${content}</div><button type="button" data-go="${t==='campaign'?'ads':t==='orders'?'orders':'inventory'}">进入详细分析 →</button></article>`).join('')+'</div><article class="analysis-card"><h3>各业务数据独立分析</h3><p>广告点击与归因金额、订单商品金额、收据金额、退货处理和包裹状态使用不同来源。通过上方标签切换，不自动混算利润或自然流量。</p><p>订单概况包含取消与退货等状态；详细页可按状态筛选。净销售和退款以各自单据口径核对。</p></article>';
   $('overview-content').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>setTab(b.dataset.go));
+  globalThis.OttoLayout?.refresh();
  }
  function renderSync(){
   $('sync-content').innerHTML='<article class="analysis-card"><div class="control-heading"><h3>同步与权限</h3><button id="sync-all" type="button">更新全部业务来源</button></div><p class="help">每个来源独立同步。广告报表三类合计共享 200 次 / 24 小时创建额度；30 分钟内优先复用完整缓存。切换筛选不请求 OTTO。页面打开期间轮询推进任务，关闭后重新进入可继续。</p><div class="table-scroll"><table><thead><tr>'+[['label','业务来源'],['status','状态 / 完整性'],['total','当前缓存']].map(([key,label])=>sortHead(key,label,syncSort,'data-sync-sort')).join('')+'<th>操作</th></tr></thead><tbody>'+C.sortRows(Object.entries(SOURCE).map(([t,label])=>({t,label,status:statusText(jobs.get(cacheKey(t))),total:jobs.get(cacheKey(t))?.snapshot?.total})),syncSort.key,syncSort.direction).map(({t,label})=>{const d=jobs.get(cacheKey(t));return `<tr><td>${esc(label)}</td><td>${esc(statusText(d))}</td><td>${d?.snapshot?esc(d.snapshot.total+' 行 · '+(d.snapshot.range?d.snapshot.range.from+' 至 '+d.snapshot.range.to:'当前快照')):'—'}</td><td><button type="button" data-sync="${t}" ${inflight.has(cacheKey(t))?'disabled':''}>${d?.job?.status==='running'?'继续读取':'更新 / 重试'}</button></td></tr>`;}).join('')+'</tbody></table></div></article>';
   $('sync-content').querySelectorAll('[data-sync-sort]').forEach(b=>b.onclick=()=>{syncSort={key:b.dataset.syncSort,direction:syncSort.key===b.dataset.syncSort&&syncSort.direction==='desc'?'asc':'desc'};renderSync();});
   $('sync-all').onclick=async()=>{for(const t of Object.keys(SOURCE))ensure(t);toast('各业务模块已开始读取，请查看进度。');};
   $('sync-content').querySelectorAll('[data-sync]').forEach(b=>b.onclick=()=>ensure(b.dataset.sync,true));
+  globalThis.OttoLayout?.refresh();
  }
  function storedPresets(){try{return JSON.parse(localStorage.getItem('icemen.otto.presets.v1')||'[]');}catch(_){return [];}}
  function listPresets(){const rows=storedPresets().filter(p=>p.type===sourceType);$('presets').replaceChildren(new Option('选择分析方案',''),...rows.map(p=>new Option(p.name,p.id)));}

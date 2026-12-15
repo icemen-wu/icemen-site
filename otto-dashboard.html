@@ -4,20 +4,25 @@
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
  <title>OTTO 运营分析 · ICEMEN</title>
- <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261215-basic1">
- <script src="./assets/otto-analysis-core.js?v=20261215-basic1" defer></script>
+ <link rel="icon" type="image/svg+xml" href="./assets/favicon-otto.svg?v=20261215">
+ <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261215-units-layout1">
+ <link rel="stylesheet" href="./assets/otto-layout.css?v=20261215-units-layout1">
+ <script src="./assets/otto-analysis-core.js?v=20261215-units-layout1" defer></script>
  <script src="./assets/vendor/xlsx-0.20.3.mini.min.js" defer></script>
- <script src="./assets/otto-basic-info.js?v=20261215-basic1" defer></script>
- <script src="./assets/otto-dashboard.js?v=20261215-basic1" defer></script>
+ <script src="./assets/otto-basic-info.js?v=20261215-units-layout1" defer></script>
+ <script src="./assets/otto-layout.js?v=20261215-units-layout1" defer></script>
+ <script src="./assets/otto-dashboard.js?v=20261215-units-layout1" defer></script>
 </head>
 <body>
- <header class="otto-topbar"><a class="otto-brand" href="./"><span class="otto-logo">O</span><span>ICEMEN <small>OTTO 运营分析</small></span></a><div class="top-actions"><button id="otto-test" type="button">测试连接</button><button id="copy-link" type="button">复制专属链接</button><a href="./">返回工作台</a></div></header>
+ <header class="otto-topbar"><a class="otto-brand" href="./"><span class="otto-logo">O</span><span>ICEMEN <small>OTTO 运营分析</small></span></a><div class="top-actions"><button id="otto-layout-toggle" type="button" aria-pressed="false" disabled>编辑布局</button><button id="otto-test" type="button">测试连接</button><button id="copy-link" type="button">复制专属链接</button><a href="./">返回工作台</a></div></header>
  <main class="otto-main">
   <section class="otto-hero"><div><span class="otto-eyebrow">OTTO MARKET · ONE STORE</span><h1>OTTO 运营分析</h1><p>页面来源：OTTO Market API · 德国自然日 Europe/Berlin · 单店铺</p></div><div class="otto-status" role="status"><strong id="otto-connection">正在检查连接…</strong><small id="otto-source">各业务模块独立同步，保留完整缓存。</small></div></section>
   <div id="access-message" role="status" hidden></div>
   <nav class="otto-tabs" id="primary-tabs" aria-label="核心分析"></nav>
   <details class="business-tabs" open><summary>更多业务分析</summary><nav class="otto-tabs secondary-tabs" id="business-tabs" aria-label="业务分析"></nav></details>
   <section class="analysis-intro"><div><h2 id="section-title">运营总览</h2><p id="section-description"></p></div><span class="source-badge" id="section-source">OTTO Market API</span></section>
+  <div id="otto-layout-tools" class="otto-layout-tools" hidden><span id="otto-layout-note" role="status">拖动模块顶部手柄调整顺序，拖动右下角调整大小；关闭编辑后即可正常分析。布局保存在当前浏览器。</span><details id="otto-layout-visibility"><summary>显示 / 隐藏模块</summary><div id="otto-layout-module-list"></div></details><button id="otto-layout-reset" type="button">恢复当前布局</button></div>
+  <div id="otto-layout-board">
   <form id="range-form" class="analysis-controls"><div class="range-controls"><div class="quick-ranges"><button type="button" data-days="7">近 7 天</button><button type="button" data-days="30">近 30 天</button><button type="button" data-days="90">近 90 天</button><button type="button" data-days="month">本月至昨日</button></div><label>开始日期<input id="date-from" type="date" required></label><label>结束日期<input id="date-to" type="date" required></label><button type="submit" class="primary">分析当前区间</button><button id="refresh-data" type="button">重新同步当前数据</button></div><p class="help" id="range-help"></p></form>
   <p id="data-message" class="data-message" role="status" aria-live="polite"></p>
   <section id="sync-content" hidden></section>
@@ -44,7 +49,8 @@
    <article class="analysis-card"><div class="control-heading"><h3>分析明细</h3><div class="inline-controls"><button id="download" type="button">下载当前分析 CSV</button><button id="columns-toggle" type="button">显示字段</button></div></div><div id="columns" class="choice-list" hidden></div><p id="table-caption" class="help"></p><div class="table-scroll" tabindex="0"><table id="analysis-table"></table></div><div class="pagination"><label>每页<select id="page-size"><option>50</option><option>100</option><option>200</option><option value="all">所有</option></select>行</label><span id="table-count"></span><button id="prev-page" type="button">上一页</button><button id="next-page" type="button">下一页</button></div></article>
    <article class="analysis-card" id="matrix-card"><div class="control-heading"><h3>按日期交叉分析</h3><div class="inline-controls"><select id="matrix-period" aria-label="交叉表日期周期"><option value="date">按天</option><option value="week">按周</option><option value="month">按月</option></select><select id="matrix-metric" aria-label="交叉表指标"></select><button id="download-matrix" type="button">下载日期交叉表</button></div></div><p class="help">按当前组合维度展开日期；仅对完整数据生成矩阵。可加总指标没有记录为 0；比率无分母或指标缺失为“—”。日期矩阵沿用全部筛选（含分组数值范围），汇总按原始明细重算。</p><div class="table-scroll matrix-scroll" tabindex="0"><table id="matrix-table"></table></div><p id="matrix-caption" class="help"></p><div class="pagination"><label>每页<select id="matrix-size"><option>50</option><option>100</option><option>200</option><option value="all">所有</option></select>行</label><span id="matrix-count"></span><button id="matrix-prev" type="button">上一页</button><button id="matrix-next" type="button">下一页</button></div></article>
   </section>
-  <section class="otto-method"><h2>数据来源与统计口径</h2><p id="methodology">原有销售统计看板继续读取数据中台，本页独立读取 OTTO Market API。</p><p>广告曝光和点击属于广告流量；广告归因销售额不能与订单金额相加。TOTAL_ORDERED_SKUS 为接口归因 SKU 指标，其跨日期合计不代表区间去重 SKU 数，也不称为实际订单数。订单商品金额按返回的减价后含税金额逐商品件计算，不分摊整单运费；取消和退货状态可独立筛选。收据净额 = 采购单据金额绝对值 − 退款单据金额绝对值 − 部分退款金额绝对值，不代表平台结算到账或利润。</p><p>产品属性关联使用当前 SKU 资料；不能重建历史品牌/品类。库存为 OTTO 可售量，不等同于仓库实物库存。预估可售天数 = 当前可售量 ÷ 所选区间日均非取消下单件数；包含尚未发货的下单需求，非补货承诺；无下单或资料缺失显示“—”。退货和减价按记录事件日期筛选；部分退货商品只能通过已缓存订单的商品件 ID 补充 SKU，未匹配不推断。</p><p>售后减价为已发货商品的部分退款，与商品促销价格分别查看。退货物流“已送达”不等于商家已验收入库或退款完成。写入权限页只检查授权，业务修改需另行确认。缺失金额不会按零计算；多币种自动拆分，顶部金额不混合累加。</p></section>
+  <section class="otto-method"><h2>数据来源与统计口径</h2><p id="methodology">原有销售统计看板继续读取数据中台，本页独立读取 OTTO Market API。</p><p>广告金额由 API 欧分换算为欧元（÷ 100），CPC 按欧元花费 ÷ 点击计算；CTR、ROAS、ACOS 均按汇总分子分母重算。广告曝光和点击属于广告流量；广告归因销售额不能与订单金额相加。TOTAL_ORDERED_SKUS 为接口归因 SKU 指标，其跨日期合计不代表区间去重 SKU 数，也不称为实际订单数。订单商品金额按返回的减价后含税金额逐商品件计算，不分摊整单运费；取消和退货状态可独立筛选。收据净额 = 采购单据金额绝对值 − 退款单据金额绝对值 − 部分退款金额绝对值，不代表平台结算到账或利润。</p><p>产品属性关联使用当前 SKU 资料；不能重建历史品牌/品类。库存为 OTTO 可售量，不等同于仓库实物库存。预估可售天数 = 当前可售量 ÷ 所选区间日均非取消下单件数；包含尚未发货的下单需求，非补货承诺；无下单或资料缺失显示“—”。退货和减价按记录事件日期筛选；部分退货商品只能通过已缓存订单的商品件 ID 补充 SKU，未匹配不推断。</p><p>售后减价为已发货商品的部分退款，与商品促销价格分别查看。退货物流“已送达”不等于商家已验收入库或退款完成。写入权限页只检查授权，业务修改需另行确认。缺失金额不会按零计算；多币种自动拆分，顶部金额不混合累加。</p></section>
+  </div>
  </main>
  <div id="toast" role="status" hidden></div>
 </body>
