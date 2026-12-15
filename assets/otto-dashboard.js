@@ -280,14 +280,48 @@
   $('matrix-table').querySelectorAll('[data-matrix-sort]').forEach(b=>b.onclick=()=>{matrixSort={key:b.dataset.matrixSort,direction:matrixSort.key===b.dataset.matrixSort&&matrixSort.direction==='desc'?'asc':'desc'};matrixPage=1;renderMatrix();});
   $('matrix-caption').textContent=`共 ${matrixData.rows.length.toLocaleString()} 个组合、${matrixData.dates.length} 个日期列。所有组合均可翻页查看或导出。`;$('matrix-count').textContent=`第 ${matrixPage} / ${max} 页`;$('matrix-prev').disabled=matrixPage<=1;$('matrix-next').disabled=matrixPage>=max;
  }
+ function overviewMetric(value,key){
+  if(value===null||value===undefined||!Number.isFinite(value))return '—';
+  if(['ctr','acos'].includes(key))return `${(value*100).toFixed(1)}%`;
+  if(key==='roas')return `${value.toFixed(2)}x`;
+  return format(value,key);
+ }
+ function overviewInsights(ads,orders,stock){
+  const insights=[],add=(level,title,evidence,action,target)=>insights.push({level,title,evidence,action,target});
+  if(!ads?.snapshot)add('neutral','广告数据还没有完整快照','当前区间没有可用的广告活动日报，无法判断花费效率。','先到“数据同步中心”完成广告活动日报同步。','sync');
+  else{
+   const a=C.aggregate(joined('campaign'),[],AD)[0];
+   if(a.acos!==null&&a.acos>=.4)add('high','广告成本偏高',`当前 ACOS ${overviewMetric(a.acos,'acos')}，每获得 1 欧元归因销售额约需花费 ${overviewMetric(C.ratio(a.cost,a.sales),'roas')==='—'?'—':format(C.ratio(a.cost,a.sales),'cost')} 欧元。`,'优先检查高花费无订单活动、搜索词相关性和 Listing 转化，再决定是否降竞价或收紧预算。','ads');
+   else if(a.roas!==null&&a.roas<2)add('warn','广告回报需要复盘',`当前 ROAS ${overviewMetric(a.roas,'roas')}，广告花费与归因销售额的承接偏弱。`,'按活动和搜索词拆分查看，把预算留给有稳定订单且库存充足的组合。','ads');
+   else if(a.roas!==null)add('good','广告整体承接正常',`当前 ROAS ${overviewMetric(a.roas,'roas')}、ACOS ${overviewMetric(a.acos,'acos')}，暂未看到整体效率异常。`,'继续观察活动级差异，避免只看总盘掩盖低效活动。','ads');
+   if(a.ctr!==null&&a.ctr<.015)add('warn','广告点击率偏低',`当前 CTR ${overviewMetric(a.ctr,'ctr')}，曝光转点击偏弱。`,'检查主图、标题、价格、活动类型和投放词是否匹配买家意图。','keywords');
+  }
+  if(!orders?.snapshot)add('neutral','订单数据还没有完整快照','当前区间没有可用于履约和取消率判断的订单明细。','先同步订单，再判断销售趋势和履约问题。','orders');
+  else{
+   const rows=joined('orders'),cancelled=rows.filter(r=>/CANCEL/i.test(String(r.status||''))).length,rate=rows.length?cancelled/rows.length:null,o=C.aggregate(rows,[],METRICS.orders)[0];
+   if(rate!==null&&rate>=.1)add('high','取消订单比例偏高',`当前取消或取消相关状态约占 ${overviewMetric(rate,'ctr')}（${cancelled}/${rows.length} 件）。`,'检查库存准确性、处理时效、价格和订单同步异常，避免继续放大缺货或误接单。','orders');
+   else if(o.orderCount>0)add('good','订单端暂未见明显异常',`当前区间有 ${format(o.orderCount,'orderCount')} 个去重订单、${format(o.quantity,'quantity')} 件商品。`,'继续关注取消、退货和发货时效，不要把广告归因销售额与订单金额相加。','orders');
+  }
+  if(!stock?.snapshot)add('neutral','库存数据还没有完整快照','当前没有可靠的可售库存基线。','完成库存同步后再决定是否加大广告或预算。','inventory');
+  else{
+   const rows=stock.snapshot.rows||[],zero=rows.filter(r=>r.quantity===0).length,low=rows.filter(r=>typeof r.quantity==='number'&&r.quantity>0&&r.quantity<=10).length;
+   if(zero)add('high','存在零库存 SKU',`共有 ${format(zero,'records')} 个 SKU 当前可售数量为 0。`,'先暂停或降低对应商品的引流动作，核对补货和仓库库存后再放量。','inventory');
+   else if(low)add('warn','存在低库存 SKU',`共有 ${format(low,'records')} 个 SKU 可售数量在 1–10 件。`,'把这些 SKU 加入每日复盘，结合日均下单量判断可售天数。','inventory');
+   else add('good','库存整体有缓冲',`当前 ${format(rows.length,'records')} 个 SKU 未发现零库存或 1–10 件的低库存分层。`,'仍需关注高销量 SKU 的覆盖天数，库存充足时再评估广告放量。','inventory');
+  }
+  const priority=insights.filter(x=>x.level==='high').length,warnings=insights.filter(x=>x.level==='warn').length;
+  const lead=priority?`有 ${priority} 项高优先级问题，建议先处理库存与订单风险，再调整广告。`:warnings?`有 ${warnings} 项需要复盘，建议先看广告点击和转化，再决定预算动作。`:'当前没有明显高优先级异常，按日复盘活动、订单和库存即可。';
+  return {lead,priority,warnings,items:insights};
+ }
  function renderOverview(){
   const ads=jobs.get(cacheKey('campaign')),orders=jobs.get(cacheKey('orders')),stock=jobs.get(cacheKey('inventory'));
   const a=ads?.snapshot?C.aggregate(joined('campaign'),[],AD)[0]:null,o=orders?.snapshot?C.aggregate(joined('orders'),[],METRICS.orders)[0]:null,i=stock?.snapshot?.rows;
+  const insights=overviewInsights(ads,orders,stock);
   $('overview-content').innerHTML='<div class="overview-grid">'+[
    ['广告概况','campaign',a?[kpi('曝光',a.views,'views'),kpi('点击',a.clicks,'clicks'),kpi('花费（EUR）',a.cost,'cost'),kpi('归因销售额（EUR）',a.sales,'sales'),kpi('ROAS',a.roas,'roas'),kpi('ACOS',a.acos,'acos')].join(''):''],
    ['订单概况','orders',o?[kpi('去重订单',o.orderCount,'orderCount'),kpi('商品件数（含全部状态）',o.quantity,'quantity'),kpi('订单商品金额（EUR）',o.sales,'sales')].join(''):''],
    ['当前可售库存','inventory',i?[kpi('SKU 数',i.length,'records'),kpi('可售件数',C.sum(i,'quantity'),'quantity'),kpi('零库存 SKU',i.filter(r=>r.quantity===0).length,'records')].join(''):''],
-  ].map(([title,t,content])=>`<article class="analysis-card"><h3>${title}</h3><p class="help">${esc(statusText(jobs.get(cacheKey(t))))}</p><div class="analysis-kpis">${content}</div><button type="button" data-go="${t==='campaign'?'ads':t==='orders'?'orders':'inventory'}">进入详细分析 →</button></article>`).join('')+'</div><article class="analysis-card"><h3>各业务数据独立分析</h3><p>广告点击与归因金额、订单商品金额、收据金额、退货处理和包裹状态使用不同来源。通过上方标签切换，不自动混算利润或自然流量。</p><p>订单概况包含取消与退货等状态；详细页可按状态筛选。净销售和退款以各自单据口径核对。</p></article>';
+  ].map(([title,t,content])=>`<article class="analysis-card"><h3>${title}</h3><p class="help">${esc(statusText(jobs.get(cacheKey(t))))}</p><div class="analysis-kpis">${content}</div><button type="button" data-go="${t==='campaign'?'ads':t==='orders'?'orders':'inventory'}">进入详细分析 →</button></article>`).join('')+`</div><article class="overview-insights"><div class="overview-insight-heading"><div><span class="card-kicker">运营判断 · ${insights.priority?'优先处理':'持续观察'}</span><h3>运营数据分析</h3></div><span class="overview-insight-count">高优先级 ${insights.priority} · 需复盘 ${insights.warnings}</span></div><p class="overview-lead">${esc(insights.lead)}</p><div class="overview-insight-list">${insights.items.map(item=>`<article class="overview-insight overview-insight-${item.level}"><div class="overview-insight-title"><span class="overview-dot" aria-hidden="true"></span><strong>${esc(item.title)}</strong><span class="overview-level">${item.level==='high'?'高优先级':item.level==='warn'?'需要复盘':item.level==='good'?'表现正常':'待同步'}</span></div><p>${esc(item.evidence)}</p><small>运营动作：${esc(item.action)}</small><button type="button" data-go="${esc(item.target)}">查看相关数据 →</button></article>`).join('')}</div><p class="overview-disclaimer">以上结论只基于当前已完成的 OTTO 快照和所选日期，不替代利润、库存实物和平台后台核验。</p></article><article class="analysis-card"><h3>各业务数据独立分析</h3><p>广告点击与归因金额、订单商品金额、收据金额、退货处理和包裹状态使用不同来源。通过上方标签切换，不自动混算利润或自然流量。</p><p>订单概况包含取消与退货等状态；详细页可按状态筛选。净销售和退款以各自单据口径核对。</p></article>`;
   $('overview-content').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>setTab(b.dataset.go));
   globalThis.OttoLayout?.refresh();
  }

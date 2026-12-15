@@ -9,6 +9,7 @@
   add($('range-form'),'range',12,0,'日期与同步');
   if(scope.startsWith('overview:')){
    $('overview-content').querySelectorAll('.overview-grid>.analysis-card').forEach((el,i)=>add(el,'overview:'+i,4,100+i*10));
+   add($('overview-content').querySelector(':scope>.overview-insights'),'overview:insights',12,180,'运营数据分析');
    add($('overview-content').querySelector(':scope>.analysis-card'),'overview:notes',12,200);
   }else if(scope.startsWith('sync:'))add($('sync-content').querySelector('.analysis-card'),'sync',12,100,'同步与权限');
   else{
