@@ -11,17 +11,23 @@
 #otto-layout-board .otto-method{border:1px solid #dfe7f2;border-radius:14px;background:#ffffffe6;padding:20px 24px}
 .otto-layout-tools{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:12px 15px;margin-bottom:16px;border:1px dashed #a4bce0;border-radius:10px;background:#f0f5ff;font-size:11px;color:#6f88aa}
 .otto-layout-tools>span{flex:1;min-width:180px;line-height:1.7}
-#otto-layout-visibility{position:relative;z-index:30}
-#otto-layout-visibility>summary{cursor:pointer;padding:7px 9px;list-style:none;border:1px solid #c8d8ef;border-radius:7px;background:white}
-#otto-layout-module-list{position:absolute;right:0;top:calc(100% + 6px);width:290px;max-width:80vw;max-height:400px;overflow:auto;padding:12px;background:white;border:1px solid #d6e1f0;border-radius:9px;box-shadow:0 8px 24px #334e7825}
-#otto-layout-module-list label{display:flex;align-items:center;gap:7px;padding:6px 0;font-size:11px}
+.otto-layout-dialog{width:min(560px,calc(100vw - 28px));max-height:85vh;box-sizing:border-box;padding:22px;border:1px solid #d6e1f0;border-radius:14px;background:#fff;color:#58759d;box-shadow:0 15px 65px #334e7830}
+.otto-layout-dialog::backdrop{background:#2f456d55}
+.otto-layout-dialog h2{margin:0;font-size:18px;color:#4b6485}
+#otto-layout-module-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;max-height:46vh;overflow:auto;margin:16px 0;padding:4px}
+#otto-layout-module-list label{display:flex;align-items:center;gap:8px;padding:8px 6px;font-size:12px;line-height:1.6;overflow-wrap:anywhere;border:1px solid #e1e8f3;border-radius:7px;cursor:pointer}
+#otto-layout-module-list input{flex:none}
+.otto-layout-dialog-actions{display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #e5ebf4;padding-top:14px}
+#otto-layout-modules-top{background:#edf4ff;border-color:#bbceea}
 .otto-layout-handle{display:none!important}
 .otto-layout-editing .otto-layout-card{outline:1px dashed #a1b9df;outline-offset:-1px;padding-top:38px!important}
 .otto-layout-editing .otto-layout-handle{display:grid!important;place-items:center;position:absolute;z-index:8;border:1px solid #b8cceb;background:#eef5ff;color:#587db5;border-radius:6px;width:25px;height:25px;padding:0;font-size:18px;line-height:1;touch-action:none}
 .otto-layout-move{top:6px;right:7px;cursor:grab}
+.otto-layout-editing .otto-layout-hide{top:6px;right:39px;width:auto;min-width:40px;padding:0 6px;font-size:11px;cursor:pointer}
 .otto-layout-resize{bottom:5px;right:5px;cursor:nwse-resize}
 .otto-layout-dragging{opacity:.5;user-select:none}
 .otto-layout-target{box-shadow:0 0 0 3px #91b0df!important}
 .otto-layout-resizing{user-select:none;outline:2px solid #759ad1!important}
 @media(max-width:1000px){#otto-layout-board .otto-layout-card:not(.kpi){grid-column:1/-1}#otto-layout-board .kpi{grid-column:span 4}}
 @media(max-width:720px){#otto-layout-board{gap:12px}#otto-layout-board .kpi{grid-column:span 6}.otto-layout-tools>span{flex-basis:100%}.otto-layout-editing .otto-layout-handle{width:28px;height:28px}#otto-layout-board .otto-method{padding:16px}}
+@media(max-width:500px){#otto-layout-module-list{grid-template-columns:1fr}.otto-layout-dialog{padding:18px}.otto-layout-editing .otto-layout-hide{width:auto;right:42px}}
