@@ -6,12 +6,14 @@
  <title>OTTO 智能运营 · ICEMEN</title>
  <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261215-basic1">
  <script src="./assets/otto-analysis-core.js?v=20261215-basic1" defer></script>
+ <script src="./assets/otto-overview.js?v=20261215-overview2" defer></script>
  <script src="./assets/vendor/xlsx-0.20.3.mini.min.js" defer></script>
  <script src="./assets/otto-basic-info.js?v=20261215-basic1" defer></script>
  <link rel="stylesheet" href="./assets/otto-operations.css?v=20261215-ops1">
  <script src="./assets/otto-rules-core.js?v=20261215-ops1" defer></script>
  <script src="./assets/otto-operations.js?v=20261215-ops1" defer></script>
- <script src="./assets/otto-dashboard.js?v=20261215-ops1" defer></script>
+ <script src="./assets/otto-dashboard.js?v=20261215-overview2" defer></script>
+ <link rel="stylesheet" href="./assets/otto-overview.css?v=20261215-overview2">
 </head>
 <body class="operations-workspace">
  <a class="ops-skip" href="#workspace-content">跳转到工作区</a>
@@ -28,10 +30,12 @@
   <section id="overview-content" hidden></section>
   <section id="analysis-content" hidden>
    <div class="source-picker"><label>分析数据<select id="data-source"></select></label><p id="source-method"></p></div>
-   <section class="analysis-controls">
+   <section id="analysis-filters" class="analysis-controls">
     <div class="control-heading"><h3>多条件筛选</h3><span>同项多选为“或”，不同条件为“且”；搜索、汇总、图表和导出联动。</span></div>
     <div class="filter-toolbar"><label class="search-label">搜索当前数据<input id="search" type="search" placeholder="活动、SKU、搜索词、单据编号…"></label><button type="button" id="filters-toggle">自定义筛选项</button><button type="button" id="clear-filters">清空条件</button></div>
     <div id="filter-visibility" class="choice-list" hidden></div><div id="filters" class="filter-grid"></div><div id="filter-chips" class="filter-chips"></div>
+   </section>
+   <section id="analysis-combination" class="analysis-controls">
     <div class="control-heading"><h3>自由组合分析</h3><span>最多五层组合；缺失字段显示“未提供”，缺失指标显示“—”。</span></div>
     <div id="dimension-controls" class="dimension-controls"></div><div class="analysis-shortcuts" id="dimension-shortcuts"></div>
     <details class="numeric-ranges"><summary>分组后的指标范围筛选</summary><div id="metric-ranges" class="metric-ranges"></div><p class="help">先按明细条件筛选并分组，再应用数值范围。CTR、ACOS 使用百分数输入；比率按汇总分子分母重算。</p></details>
