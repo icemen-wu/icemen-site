@@ -5,6 +5,7 @@ import { handleCards, cleanupCards } from './cards.js';
 import { handleWorkspaceData,hasAnalyticsAccess } from './workspace-data.js';
 import { handleOtto, isOttoError } from './otto-data.js';
 import { handleOttoAnalysis } from './otto-analysis.js';
+import { handleOttoOperations } from './otto-operations.js';
 
 const ALLOWED_ORIGINS = new Set([
   'https://icemen.bond',
@@ -116,6 +117,8 @@ function route(request) {
     '/api/analytics/bridge/orders-result': 'POST',
     '/api/otto/status': 'GET',
     '/api/otto/analysis': ['GET', 'POST'],
+    '/api/otto/operations': ['GET', 'POST'],
+    '/api/otto/operations/access': 'POST',
     '/api/otto/test': 'GET',
     '/api/otto/sync': ['GET', 'POST'],
     '/api/otto/ads/campaigns': 'GET',
@@ -345,6 +348,29 @@ export class AuthState {
 
   async handle(request) {
     const pathname = route(request);
+    if (pathname === '/api/otto/operations/access') {
+      await this.session(request);
+      let value=await this.ctx.storage.get('otto:operations:access');
+      if(!value||value.version!==this.auth.passwordVersion||value.expiresAt<Date.now()+60000){
+        value={token:'operations_'+randomHex(32),expiresAt:Date.now()+SESSION_MS,version:this.auth.passwordVersion};
+        await this.ctx.storage.put('otto:operations:access',value);
+      }
+      return jsonResponse(request,{token:value.token,expiresAt:value.expiresAt});
+    }
+    if (pathname === '/api/otto/operations') {
+      const value=await this.ctx.storage.get('otto:operations:access');
+      const operationAccess=value&&value.version===this.auth.passwordVersion&&value.expiresAt>Date.now()&&request.headers.get('Authorization')==='Bearer '+value.token;
+      if(!operationAccess&&(request.method!=='GET'||!await hasAnalyticsAccess(request,this.ctx.storage)))await this.session(request);
+      try {
+        return await handleOttoOperations(request,this.ctx,{
+          readJson:value=>readJson(value,24*1024),env:this.env,
+          json:(data,status=200)=>jsonResponse(request,data,status),
+        });
+      } catch(error) {
+        if (typeof error.code==='string' && Number.isInteger(error.status)) throw new ApiError(error.status,error.code,error.message);
+        throw error;
+      }
+    }
     if (pathname === '/api/otto/analysis') {
       if (!await hasAnalyticsAccess(request,this.ctx.storage)) await this.session(request);
       try {

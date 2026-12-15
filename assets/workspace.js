@@ -7,6 +7,7 @@
   const read = key => { try { return localStorage.getItem(key); } catch (_) { return null; } };
   let modules = [], apiBase = '', configLoaded = false, unlocked = false, activeView = 'home', selectedId = '', token = '';
   let analyticsAccess='',analyticsAccessPending=null;
+  let operationsAccess='',operationsAccessPending=null;
   let githubConfigured = false, repositoryHead = '', uploadContext = null, uploadBusy = false, deleteContext = null, deleteBusy = false, fileActionPreparing = false, publishTimer, publishGeneration = 0, dialogPublishSha = '', dialogPublishKind = 'save';
   const MAX_FILE_BYTES = 10 * 1024 * 1024;
   const ALLOWED_FILES = /\.(html?|pdf|txt|csv|xlsx?|docx|pptx|zip|png|jpe?g|webp|gif)$/i;
@@ -33,6 +34,7 @@
     ['current-password', 'new-password', 'confirm-password'].forEach(id => $(id).removeAttribute('aria-invalid'));
   }
   function lock(message = '', success = false) {
+    operationsAccess='';
     cards.reset(); profile.reset();
     unlocked = false; token = ''; sessionUntil = 0; sessionGeneration++; clearInterval(sessionTimer); clearTimeout(publishTimer); publishGeneration++;
     try { sessionStorage.removeItem(SESSION_KEY); } catch (_) {}
@@ -80,6 +82,7 @@
   }
   function make(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
   function fileArtwork(item) {
+    if (item.id === 'otto-operations') return 'dashboard';
     if (item.view === 'analytics' || /驾驶舱|看板|dashboard/i.test(item.name)) return 'dashboard';
     if (/测算|表格|预算|\.xlsx?$/i.test(item.name + ' ' + item.path)) return 'note';
     if (/\.(png|jpe?g|webp|gif)$/i.test(item.path)) return 'camera';
@@ -107,13 +110,19 @@
     const pending=requestApi('/api/analytics/access',{}).then(result=>{if(!unlocked||generation!==sessionGeneration)throw new Error('请重新登录后打开数据面板。');analyticsAccess=result.token;try{localStorage.setItem('icemen.analytics.page.access.v1',result.token);}catch(_){}buildModules();renderFiles();return result.token;}).finally(()=>{if(analyticsAccessPending===pending)analyticsAccessPending=null;});
     analyticsAccessPending=pending;return pending;
   }
-  function moduleHref(item){const access=pageAccess();return item.view&&/^analytics_[a-f0-9]{64}$/.test(access)?item.path+'#access='+access:item.path;}
-  function openTool(item){
-    if(!item.view||/^analytics_[a-f0-9]{64}$/.test(pageAccess())){window.open(moduleHref(item),'_blank','noopener,noreferrer');return;}
-    const opened=window.open('about:blank','_blank');if(!opened){announce('请允许本站打开新标签页。');return;}opened.opener=null;
-    ensureAnalyticsAccess().then(()=>{if(!opened.closed)opened.location.replace(moduleHref(item));}).catch(error=>{opened.close();announce(error.message);});
+  function ensureOperationsAccess(){
+    if(operationsAccessPending)return operationsAccessPending;
+    const generation=sessionGeneration;
+    operationsAccessPending=requestApi('/api/otto/operations/access',{}).then(result=>{if(!unlocked||generation!==sessionGeneration)throw new Error('请重新登录后打开运营工作台。');operationsAccess=result.token;buildModules();renderFiles();return result.token;}).finally(()=>operationsAccessPending=null);
+    return operationsAccessPending;
   }
-  function openModule(event,item){if(item.view){$('details-panel').classList.remove('is-open');if(!/^analytics_[a-f0-9]{64}$/.test(pageAccess())){event.preventDefault();openTool(item);}}}
+  function moduleHref(item){const access=pageAccess();return item.view&&/^analytics_[a-f0-9]{64}$/.test(access)?item.path+'#access='+access+(item.id==='otto-operations'&&operationsAccess?'&operations='+encodeURIComponent(operationsAccess):''):item.path;}
+  function openTool(item){
+    if(!item.view||/^analytics_[a-f0-9]{64}$/.test(pageAccess())&&(item.id!=='otto-operations'||operationsAccess)){window.open(moduleHref(item),'_blank','noopener,noreferrer');return;}
+    const opened=window.open('about:blank','_blank');if(!opened){announce('请允许本站打开新标签页。');return;}opened.opener=null;
+    Promise.all([ensureAnalyticsAccess(),...(item.id==='otto-operations'?[ensureOperationsAccess()]:[])]).then(()=>{if(!opened.closed)opened.location.replace(moduleHref(item));}).catch(error=>{opened.close();announce(error.message);});
+  }
+  function openModule(event,item){if(item.view){$('details-panel').classList.remove('is-open');if(!/^analytics_[a-f0-9]{64}$/.test(pageAccess())||item.id==='otto-operations'&&!operationsAccess){event.preventDefault();openTool(item);}}}
   function buildModules() {
     $('module-nav').replaceChildren(); modules.forEach(item => {
       const link = make('a', 'module-item'); link.href = moduleHref(item);link.target='_blank';link.rel='noopener noreferrer'; link.title = item.name; if(item.view){link.dataset.view=item.view;if(activeView===item.view)link.setAttribute('aria-current','page');} link.addEventListener('click',event=>openModule(event,item));link.append(icon('file'), make('span', 'nav-label', item.name)); $('module-nav').append(link);
@@ -479,7 +488,7 @@
   }
   async function initialize() {
     try {
-      const [navigationResponse,siteResponse] = await Promise.all([fetch('./navigation.json',{cache:'default'}),fetch('./site-config.json',{cache:'default'})]);
+      const [navigationResponse,siteResponse] = await Promise.all([fetch('./navigation.json?v=20261215-ops1',{cache:'default'}),fetch('./site-config.json',{cache:'default'})]);
       if (!navigationResponse.ok || !siteResponse.ok) throw new Error('无法读取网站配置，请刷新重试。');
       modules = normalizeModules(await navigationResponse.json()); const config = await siteResponse.json();
       if (!config.authApi) throw new Error('尚未配置统一口令服务。');

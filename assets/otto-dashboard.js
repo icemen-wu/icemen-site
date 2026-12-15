@@ -22,6 +22,7 @@
   ['warehouse-write','退货仓库写入',['warehouseWrite','warehouses'],'检查写入权限及当前仓库；本页没有执行地址或承运商修改。'],
   ['profiles','配送模板',['shippingProfiles','delivery'],'查看配送方式、处理时间、运输时长与工作日配置。'],
  ];
+ if(globalThis.OttoOperations)MODULES.push(...globalThis.OttoOperations.tabs);
  const LABELS={name:'分析分组',records:'记录数',date:'日期',week:'周起始日',month:'月份',quarter:'季度',year:'年份',weekday:'星期',campaignId:'活动 ID',campaignName:'活动名称',campaignType:'活动类型',campaignStatus:'活动当前状态',budgetType:'预算周期',keyword:'投放关键词',searchTerm:'顾客搜索词',matchType:'匹配方式',sku:'SKU',title:'产品线 / 名称',brand:'品牌',category:'品类',ean:'EAN',productReference:'产品引用',moin:'MOIN',status:'业务状态',condition:'退货成色',reason:'退货原因',carrier:'承运商',country:'国家',city:'城市',warehouseType:'仓库类型',type:'收据类型',paymentMethod:'支付方式',refundType:'退款类型',deliveryType:'配送类型',processingTime:'处理时间',shippingProfileId:'配送模板 ID',currency:'币种',views:'广告曝光',clicks:'广告点击',cost:'广告花费（EUR）',sales:'金额（EUR）',orderedSkus:'归因 SKU 指标',brandSales:'品牌归因金额（EUR）',ctr:'CTR',cpc:'CPC（EUR）',roas:'ROAS',acos:'ACOS',costShare:'花费占比',salesShare:'金额占比',quantity:'件数 / 可售数量',orderCount:'去重订单数',skuCount:'去重 SKU 数',campaignCount:'去重活动数',averageItem:'单件金额（EUR）',grossSales:'商品原始含税金额',discount:'商品折扣金额',amount:'金额（原币）',netAmount:'不含税金额',grossAmount:'含税合计',taxAmount:'税额',salesPrice:'标准价',salePrice:'促销价',saleStart:'促销开始',saleEnd:'促销结束',attributeCount:'属性数量',active:'当前激活',errorCode:'上架错误',errorCount:'上架错误数',id:'记录编号',orderId:'订单 ID',itemId:'商品件 ID',orderedAt:'下单时间',sentDate:'发货时间',processableDate:'可发货时间',expectedDelivery:'预计送达',cancelReason:'取消原因',vat:'税率',itemCount:'商品件数',createdAt:'创建时间',updatedAt:'更新时间',lastStateAt:'物流更新',invoiceAmount:'原发票金额',totalReduction:'该商品件累计减价',receiptNumber:'关联收据',shipmentId:'包裹 ID',linkedReceipt:'原收据',carrierCount:'承运商数量',carriers:'承运商配置',deliveryTime:'运输时长',cutoff:'截单时间',workingDays:'工作日',capability:'能力',scope:'所需权限',enabled:'授权状态',mode:'操作模式',stockBand:'库存分层',performanceBand:'广告表现分层',demandQuantity:'区间非取消下单件数',dailyDemand:'日均下单件数',coverageDays:'预估可售天数',coverageBand:'预估可售天数分层',dispatchBand:'处理时长分层',processingHours:'处理时长（小时）'};
  Object.assign(LABELS,{promotionBand:'促销价格配置',ageDays:'距物流更新天数',ageBand:'物流更新时效',periodDays:'需求区间天数',orderNumber:'订单编号',orderId:'内部订单 ID',customerName:'客户名称',ottoItemNumber:'OTTO 商品号',dimensions:'商品规格',lifecycleChangedAt:'订单生命周期变更时间',cancelledAt:'取消时间',returnedAt:'退货时间',returnAcceptedByMarketplace:'平台已接受退货',dealId:'促销活动 ID',dealName:'促销活动名称'});
  const TIME=['date','week','month','quarter','year','weekday'],AD=['views','clicks','cost','sales','orderedSkus'],RATIOS=['ctr','cpc','roas','acos','costShare','salesShare'];
@@ -42,9 +43,9 @@
   try{const saved=localStorage.getItem('icemen.analytics.page.access.v1');if(/^analytics_[a-f0-9]{64}$/.test(saved||'')){access=saved;return;}}catch(_){}
   try{const s=JSON.parse(sessionStorage.getItem('icemen.navigation.access')||'null');if(s?.token&&s.until>Date.now()){const r=await fetch(API+'/api/analytics/access',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:'{}',credentials:'omit'});if(r.ok)access=(await r.json()).token;}}catch(_){}
  }
- async function request(path,body){
-  if(!access)throw new Error('请先登录工作台，再从工作台打开 OTTO 分析。');
-  const response=await fetch(API+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+access,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(60000)});
+ async function request(path,body,credential=access){
+  if(!credential)throw new Error('请先登录工作台，再从工作台打开 OTTO 分析。');
+  const response=await fetch(API+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+credential,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),cache:'no-store',credentials:'omit',signal:AbortSignal.timeout(60000)});
   const result=await response.json().catch(()=>({}));if(!response.ok)throw new Error(result.message||'数据服务暂不可用。');return result;
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
@@ -106,8 +107,11 @@
   if(!MODULES.some(m=>m[0]===id))return;current=id;generation++;currentSnapshot=null;pageIndex=1;
   const m=MODULES.find(m=>m[0]===id);$('section-title').textContent=m[1];$('section-description').textContent=m[3];
   document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===id;b.setAttribute('aria-pressed',String(on));});
+  const operational=globalThis.OttoOperations?.hasTab(id)||false;
+  if(globalThis.OttoOperations){globalThis.OttoOperations.hide();$('range-form').hidden=operational;}
   $('analysis-content').hidden=['overview','sync'].includes(id);$('overview-content').hidden=id!=='overview';$('sync-content').hidden=id!=='sync';
   $('data-message').textContent='';$('data-message').classList.remove('error');
+  if(operational){sourceType='';$('analysis-content').hidden=true;$('section-source').textContent=id==='help'?'ICEMEN 工作台指南':'公司共享运营数据';globalThis.OttoOperations.show(id);return;}
   if(id==='overview'){sourceType='';renderOverview();for(const type of ['campaign','orders','inventory'])ensure(type);return;}
   if(id==='sync'){sourceType='';renderSync();return;}
   $('data-source').replaceChildren(...m[2].map(t=>new Option(SOURCE[t],t)));sourceType=m[2][0];selectSource(sourceType);
@@ -293,8 +297,9 @@
  async function init(){
   setRange('7');
   appliedRange={from:$('date-from').value,to:$('date-to').value};
-  for(let i=0;i<MODULES.length;i++){const m=MODULES[i],b=document.createElement('button');b.type='button';b.disabled=true;b.dataset.tab=m[0];b.textContent=m[1];b.onclick=()=>setTab(m[0]);$(i<5?'primary-tabs':'business-tabs').append(b);}
+  for(let i=0;i<MODULES.length;i++){const m=MODULES[i],b=document.createElement('button');b.type='button';b.disabled=true;b.dataset.tab=m[0];b.textContent=m[1];b.onclick=()=>setTab(m[0]);$(globalThis.OttoOperations?.hasTab(m[0])?'operations-tabs':i<5?'primary-tabs':'business-tabs').append(b);}
   await resolveAccess();if(!access){$('access-message').hidden=false;$('access-message').innerHTML='请先在工作台登录，再从工作台打开 OTTO 运营分析。<a href="./">前往工作台</a>';$('otto-connection').textContent='尚未登录';return;}
+  globalThis.OttoOperations?.connect({request,range,navigate:setTab,ensure});
   setTab('overview');document.querySelectorAll('[data-tab]').forEach(b=>b.disabled=false);
   campaignsPromise=request('/api/otto/ads/campaigns?limit=50').then(d=>{for(const c of d.data?.campaigns||[])campaigns.set(c.campaignId,c);if(sourceType)buildAnalysis();}).catch(()=>{});
   try{const d=await request('/api/otto/status');$('otto-connection').textContent=d.configured?'OTTO Live 已配置':'OTTO 凭据尚未配置';$('otto-source').textContent='业务数据独立同步；所有请求均通过受保护接口。';}catch(e){$('otto-connection').textContent=e.message;}
