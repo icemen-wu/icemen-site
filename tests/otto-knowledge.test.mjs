@@ -15,13 +15,14 @@ class Storage{
  transactionSync(fn){this.db.exec('BEGIN');try{fn();this.db.exec('COMMIT');}catch(e){this.db.exec('ROLLBACK');throw e;}}
 }
 // Cloudflare executes SQL writes immediately; Node's prepared statements need an explicit run.
-function storage(){const s=new Storage();s.sql.exec=(sql,...params)=>{const p=s.db.prepare(sql);if(!/^\s*(?:SELECT|WITH)/i.test(sql)){p.run(...params);return {toArray:()=>[]};}return {toArray:()=>p.all(...params)};};return s;}
+function storage(){const s=new Storage();s.sql.exec=(sql,...params)=>{const p=s.db.prepare(sql);if(!/^\s*(?:SELECT|WITH|PRAGMA)/i.test(sql)){p.run(...params);return {toArray:()=>[]};}return {toArray:()=>p.all(...params)};};return s;}
+const completion=text=>({choices:[{finish_reason:'stop',message:{content:text}}]});
 const source='https://account.otto.market/s/helpdesk',faq='https://account.otto.market/s/faq-overview';
 const doc={url:'https://account.otto.market/s/article/Returns',title:'Return shipping cost refund',body:'Customers receive a refund of the shipping cost when all products are returned.',category:'Returns',sources:[source],images:[],capturedAt:'2026-12-16T00:00:00Z'};
 function setup(ai){const store=storage(),obj=new OttoKnowledgeState({storage:store},{AI:ai});return {obj,store};}
 async function call(obj,path,body){return obj.fetch(new Request('https://api.icemen.bond'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{})}));}
 test('imports, aliases, Chinese search, complete coverage and translation invalidation',async()=>{
- let aiCalls=0;const {obj}=setup({run:async(model,input)=>{aiCalls++;return {translated_text:input.source_lang==='chinese'?'return shipping cost refund':'中文译文 '+input.text};}});
+ let aiCalls=0;const {obj}=setup({run:async(model,input)=>{aiCalls++;assert.equal(model,'@cf/qwen/qwen3.8-27b');return completion(input.messages[0].content.includes('into English')?'return shipping cost refund':'中文译文 '+input.messages[1].content);}});
  await obj.ingest({documents:[doc],manifest:{completed:true,discoveredUrls:[doc.url,doc.url+'-alias']}});
  assert.equal((await obj.status()).coverage.complete,false);
  await obj.ingest({documents:[{...doc,url:doc.url+'-alias',sources:[faq]}],manifest:{completed:true,discoveredUrls:[doc.url,doc.url+'-alias']}});
@@ -37,10 +38,10 @@ test('imports, aliases, Chinese search, complete coverage and translation invali
  const fresh=new OttoKnowledgeState(obj.ctx,obj.env);assert.equal(fresh.document(id).body,doc.body+' Updated rule.');
 });
 test('partial translation resumes after failure, and changed source cannot receive stale translation',async()=>{
- let fail=true,release;const {obj}=setup({run:async()=>{if(fail)throw Error('offline');return {translated_text:'已翻译'};}});await obj.ingest({documents:[doc]});const id=(await normalizeArticle(doc)).id;
+ let fail=true,release;const {obj}=setup({run:async()=>{if(fail)throw Error('offline');return completion('已翻译');}});await obj.ingest({documents:[doc]});const id=(await normalizeArticle(doc)).id;
  await assert.rejects(()=>obj.translate(id),{code:'translation_failed'});fail=false;await obj.translate(id);assert.equal((await obj.translate(id)).done,true);
  await obj.ingest({documents:[{...doc,body:doc.body+' Changed.'}]});obj.env.AI.run=()=>new Promise(r=>release=r);const translating=obj.translate(id);
- await obj.ingest({documents:[{...doc,body:doc.body+' Changed again.'}]});release({translated_text:'过期译文'});await assert.rejects(()=>translating,{code:'document_changed'});assert.equal(obj.document(id).bodyZh,'');
+ await obj.ingest({documents:[{...doc,body:doc.body+' Changed again.'}]});release(completion('过期译文'));await assert.rejects(()=>translating,{code:'document_changed'});assert.equal(obj.document(id).bodyZh,'');
 });
 test('invalid URLs, HTML injection, image persistence and truthful partial inventory',async()=>{
  for(const url of ['https://evil.example/s/article/foo','https://account.otto.market/s/article/foo?token=secret','https://account.otto.market/s/case/foo'])await assert.rejects(()=>normalizeArticle({...doc,url}));
@@ -51,6 +52,19 @@ test('invalid URLs, HTML injection, image persistence and truthful partial inven
  assert.ok(C.chunks('First paragraph.\nSecond paragraph.').length===1);
  assert.ok(C.searchTerms('退货退款').includes('return'));
  assert.equal((await call(obj,'/api/knowledge/import',{documents:[{...doc,url:'bad'}]})).status,400);
+});
+test('translation rejects truncated output and omitted numeric rules before caching',async()=>{
+ const {obj}=setup({run:async()=>({choices:[{finish_reason:'length',message:{content:'不完整译文'}}]})});
+ await obj.ingest({documents:[doc]});const id=(await normalizeArticle(doc)).id;
+ await assert.rejects(()=>obj.translate(id),{code:'translation_failed'});
+ assert.equal(obj.rows('SELECT * FROM translations').length,0);
+ const numbered={...doc,title:'Payment fee 2.7%',body:'The payment fee is 2.7% plus VAT. Payment is due after 14 or 21 days.'};
+ await obj.ingest({documents:[numbered]});obj.env.AI.run=async()=>completion('支付费用');
+ await assert.rejects(()=>obj.translate(id),{code:'translation_failed'});
+ assert.equal(obj.rows('SELECT * FROM translations').length,0);
+ obj.env.AI.run=async(model,input)=>completion(input.messages[1].content);
+ await obj.translate(id);assert.equal((await obj.translate(id)).done,true);
+ assert.ok(obj.document(id).bodyZh.includes('21'));
 });
 test('all knowledge routes require the existing workspace session',async()=>{
  const s=storage(),salt='ab'.repeat(16),password='Test-only-password';let forwarded=0;

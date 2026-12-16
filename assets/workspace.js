@@ -489,7 +489,7 @@
   }
   async function initialize() {
     try {
-      const [navigationResponse,siteResponse] = await Promise.all([fetch('./navigation.json?v=20261215-ops1',{cache:'default'}),fetch('./site-config.json',{cache:'default'})]);
+      const [navigationResponse,siteResponse] = await Promise.all([fetch('./navigation.json?v=20261216-knowledge1',{cache:'default'}),fetch('./site-config.json',{cache:'default'})]);
       if (!navigationResponse.ok || !siteResponse.ok) throw new Error('无法读取网站配置，请刷新重试。');
       modules = normalizeModules(await navigationResponse.json()); const config = await siteResponse.json();
       if (!config.authApi) throw new Error('尚未配置统一口令服务。');
