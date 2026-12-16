@@ -4,6 +4,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {pbkdf2Sync} from 'node:crypto';
 import worker,{AuthState} from '../auth-service/src/index.js';
 import {OttoKnowledgeState,normalizeArticle} from '../auth-service/src/otto-knowledge.js';
+import {nativeArticleBody} from '../tools/otto-native-text.mjs';
 const C=globalThis.OttoKnowledgeCore;
 class Storage{
  values=new Map(); db=new DatabaseSync(':memory:');
@@ -19,6 +20,17 @@ function storage(){const s=new Storage();s.sql.exec=(sql,...params)=>{const p=s.
 const completion=text=>({choices:[{finish_reason:'stop',message:{content:text}}]});
 const source='https://account.otto.market/s/helpdesk',faq='https://account.otto.market/s/faq-overview';
 const doc={url:'https://account.otto.market/s/article/Returns',title:'Return shipping cost refund',body:'Customers receive a refund of the shipping cost when all products are returned.',category:'Returns',sources:[source],images:[],capturedAt:'2026-12-16T00:00:00Z'};
+test('native capture retains prose surrounding links, clauses and table cell relationships',()=>{
+ const tree='0 group (文章)\n\t1 list item (列表项目) Further reasons appear in the Agreement, sections §14 and §15.\n\t\t2 hyperlink (链接) Agreement Value: https://account.otto.market/s/article/Agreement\n\t3 table (表格)\n\t\t4 data item (行)\n\t\t\t5 data item (项) Document\n\t\t\t6 data item (项) Allowed?\n\t\t7 data item (行)\n\t\t\t8 data item (项) Invoice\n\t\t\t9 data item (项) No\n\t10 image (图形) diagram\n11 group (区域) Chatter Publisher';
+ const result=nativeArticleBody(tree);assert.match(result.body,/Further reasons.*§14 and §15/);assert.equal(result.body.match(/Agreement/g).length,1);assert.match(result.body,/Document \| Allowed\? \|\nInvoice \| No/);assert.equal(result.missingAssets,1);
+});
+test('article metadata excludes image bytes; images are fetched separately or embedded for export',async()=>{
+ const {obj}=setup();const d=await normalizeArticle({...doc,images:[{alt:'diagram',data:'data:image/png;base64,YQ=='}]});await obj.ingest({documents:[d]});
+ const metadata=await (await call(obj,'/api/knowledge?id='+d.id)).json();assert.deepEqual(metadata.document.images,[{alt:'diagram',position:0,available:true}]);assert.ok(!JSON.stringify(metadata).includes('base64'));
+ const image=await call(obj,'/api/knowledge/image?id='+d.id+'&position=0');assert.equal(image.headers.get('Content-Type'),'image/png');assert.equal(await image.text(),'a');assert.equal(image.headers.get('Cache-Control'),'no-store');
+ const exported=await (await call(obj,'/api/knowledge?id='+d.id+'&includeImages=1')).json();assert.equal(exported.document.images[0].data,d.images[0].data);
+ assert.equal((await call(obj,'/api/knowledge/image?id='+d.id+'&position=-1')).status,400);assert.equal((await call(obj,'/api/knowledge/image?id='+d.id+'&position=1')).status,404);
+});
 function setup(ai){const store=storage(),obj=new OttoKnowledgeState({storage:store},{AI:ai});return {obj,store};}
 async function call(obj,path,body){return obj.fetch(new Request('https://api.icemen.bond'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{})}));}
 test('imports, aliases, Chinese search, complete coverage and translation invalidation',async()=>{
@@ -70,7 +82,7 @@ test('all knowledge routes require the existing workspace session',async()=>{
  const s=storage(),salt='ab'.repeat(16),password='Test-only-password';let forwarded=0;
  const obj=new AuthState({storage:s,blockConcurrencyWhile:fn=>fn()},{INITIAL_PASSWORD_SALT:salt,INITIAL_PASSWORD_HASH:pbkdf2Sync(password,Buffer.from(salt,'hex'),100000,32,'sha256').toString('hex'),OTTO_KNOWLEDGE:{idFromName:n=>n,get:()=>({fetch:async()=>{forwarded++;return Response.json({ok:true});}})}});
  const env={AUTH_STATE:{idFromName:n=>n,get:()=>obj}};
- for(const [path,method]of [['/api/knowledge','GET'],['/api/knowledge/import','POST'],['/api/knowledge/translate','POST']]){const r=await worker.fetch(new Request('https://api.icemen.bond'+path,{method,headers:{Origin:'https://icemen.bond','Content-Type':'application/json'},...(method==='POST'?{body:'{}'}:{})}),env);assert.equal(r.status,401);}
+ for(const [path,method]of [['/api/knowledge','GET'],['/api/knowledge/image','GET'],['/api/knowledge/import','POST'],['/api/knowledge/translate','POST']]){const r=await worker.fetch(new Request('https://api.icemen.bond'+path,{method,headers:{Origin:'https://icemen.bond','Content-Type':'application/json'},...(method==='POST'?{body:'{}'}:{})}),env);assert.equal(r.status,401);}
  assert.equal(forwarded,0);
  const login=await worker.fetch(new Request('https://api.icemen.bond/api/login',{method:'POST',headers:{Origin:'https://icemen.bond','Content-Type':'application/json'},body:JSON.stringify({password})}),env);const {token}=await login.json();
  let release,started;const waiting=new Promise(r=>started=r);obj.env.OTTO_KNOWLEDGE.get=()=>({fetch:()=>{started();return new Promise(r=>release=r);}});

@@ -3,6 +3,7 @@
 import {readFile,readdir,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {normalizeArticle} from '../auth-service/src/otto-knowledge.js';
+import {nativeArticleBody} from './otto-native-text.mjs';
 const input=resolve(process.argv[2]||''),output=resolve(process.argv[3]||join(input,'archive.json'));
 if(!process.argv[2])throw Error('Usage: node tools/prepare-otto-archive.mjs <private capture directory> [output JSON]');
 const categories=globalThis.OttoKnowledgeCore.categories.map(([en])=>en),captures=[];
@@ -23,17 +24,20 @@ for(const capture of captures){const m=capture.tree.match(/document \(文档\) (
  if(!text.includes('Homepage'))text=capture.tree.match(/Document text: ```\n([\s\S]*?)\n```/)?.[1]||'';
  const crumb=text.indexOf('Homepage');const start=text.indexOf(title,crumb);
  const ends=['\nChatter Publisher','\nYou might also be interested in these articles','\nLegal Notes'].map(t=>text.indexOf(t,start+title.length)).filter(i=>i>=0);const end=ends.length?Math.min(...ends):-1;
- if(start<0||end<0){skipped.push({file:capture.name,url,reason:'body boundaries not verified'});continue;}
- const body=text.slice(start+title.length,end).replace(/\ufffc/g,'').replace(/\n[ \t\u00a0]*\n/g,'\n\n').trim();
+ const native=nativeArticleBody(capture.tree);
+ if((start<0||end<0)&&!native){skipped.push({file:capture.name,url,reason:'body boundaries not verified'});continue;}
+ const body=(start>=0&&end>=0?text.slice(start+title.length,end):native.body).replace(/\ufffc/g,'').replace(/\n[ \t\u00a0]*\n/g,'\n\n').trim();
  if(body.length<12){skipped.push({file:capture.name,url,reason:'empty body'});continue;}
  const related=capture.tree.split('group (主要)')[1]?.split('group (页脚)')[0]||'';
  const links=[...related.matchAll(/hyperlink \(链接\) (.*?) Value: (https:\/\/[^\s]+)/g)].map(m=>({name:m[1],url:m[2]})).filter(l=>!['OTTO Helpdesk','Legal Notes','Data protection','Terms and Conditions','Return','Commission','Review','1087320'].includes(l.name));
  const normalizeTitle=t=>t.normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
- const matches=[...inventory.values()].filter(item=>item.url===url||normalizeTitle(item.title)===normalizeTitle(title));
+ const matches=[...inventory.values()].filter(item=>item.url===url||item.url===capture.requestedUrl||normalizeTitle(item.title)===normalizeTitle(title));
  const meta=inventory.get(url)||matches[0]||{};const doc=await normalizeArticle({url,title,body,aliases:matches.map(item=>item.url),category:meta.category||(capture.name==='payment-fee.json'?'OTTO Payments':'Uncategorized'),sources:matches.length?[...new Set(matches.flatMap(item=>item.sources))]:['https://account.otto.market/s/helpdesk'],capturedAt:capture.capturedAt,images:capture.images||[],missingAssets:capture.missingAssets||(capture.name==='payment-fee.json'?2:0),assetsVerified:capture.assetsVerified===true,language:capture.language||'en',links});
  if(!docs.has(url)||docs.get(url).capturedAt<doc.capturedAt)docs.set(url,doc);
 }
 const manifest={completed:false,capturedAt:new Date().toISOString(),discoveredUrls:[...new Set([...inventory.keys(),...docs.keys()])],failedUrls:[],inventoryComplete:{faq:captures.some(c=>c.name==='faq-overview-full.json'&&!/button \(按钮\) Show all/.test(c.tree)),helpdesk:false}};
+let reviewed={};try{reviewed=JSON.parse(await readFile(join(input,'reviewed-translations.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
+for(const doc of docs.values()){const translated=reviewed[doc.id];if(translated?.hash===doc.hash&&typeof translated.titleZh==='string'&&typeof translated.bodyZh==='string'){doc.titleZh=translated.titleZh;doc.bodyZh=translated.bodyZh;}}
 await writeFile(output,JSON.stringify({schema:'otto-knowledge-v1',documents:[...docs.values()],manifest},null,2));
 const archivedUrls=new Set([...docs.values()].flatMap(doc=>[doc.url,...doc.aliases]));
 await writeFile(join(input,'capture-progress.json'),JSON.stringify({documents:docs.size,discovered:manifest.discoveredUrls.length,missing:manifest.discoveredUrls.filter(u=>!archivedUrls.has(u)),skipped,inventoryComplete:manifest.inventoryComplete},null,2));

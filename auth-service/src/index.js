@@ -128,6 +128,7 @@ function route(request) {
     '/api/otto/ads/report': 'POST',
     '/api/otto/ads/report-status': 'GET',
     '/api/knowledge': 'GET',
+    '/api/knowledge/image': 'GET',
     '/api/knowledge/import': 'POST',
     '/api/knowledge/translate': 'POST',
   };

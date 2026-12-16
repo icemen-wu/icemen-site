@@ -121,8 +121,17 @@ export class OttoKnowledgeState{
  }
  async fetch(request){try{
   const u=new URL(request.url),path=u.pathname;
+  if(path==='/api/knowledge/image'&&request.method==='GET'){
+   const id=clean(u.searchParams.get('id'),80),position=Number(u.searchParams.get('position'));
+   if(!u.searchParams.has('position')||!Number.isSafeInteger(position)||position<0||position>=100)fail(400,'invalid_image','图片编号无效。');
+   const row=this.rows('SELECT payload FROM images WHERE id=? AND position=?',id,position)[0];
+   const data=row&&JSON.parse(row.payload).data,match=data?.match(/^data:(image\/(?:png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/);
+   if(!match)fail(404,'image_not_found','图片尚未归档。');
+   const headers=new Headers(json(request,{}).headers);headers.set('Content-Type',match[1]);
+   return new Response(Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0)),{headers});
+  }
   if(path==='/api/knowledge'&&request.method==='GET'){
-   if(u.searchParams.get('id')||u.searchParams.get('url')){let id=u.searchParams.get('id');if(!id){const url=sourceUrl(u.searchParams.get('url'));id=this.rows('SELECT id FROM aliases WHERE url=?',url||'')[0]?.id||this.rows('SELECT id FROM articles WHERE url=?',url||'')[0]?.id;}const d=this.document(id||'');d.images=this.rows('SELECT payload FROM images WHERE id=? ORDER BY position',d.id).map(r=>JSON.parse(r.payload));return json(request,{document:d});}
+   if(u.searchParams.get('id')||u.searchParams.get('url')){let id=u.searchParams.get('id');if(!id){const url=sourceUrl(u.searchParams.get('url'));id=this.rows('SELECT id FROM aliases WHERE url=?',url||'')[0]?.id||this.rows('SELECT id FROM articles WHERE url=?',url||'')[0]?.id;}const d=this.document(id||'');d.images=this.rows('SELECT payload,position FROM images WHERE id=? ORDER BY position',d.id).map(r=>{const i=JSON.parse(r.payload);return u.searchParams.get('includeImages')==='1'?i:{alt:i.alt,position:r.position,available:!!i.data};});return json(request,{document:d});}
    return json(request,await this.query(u));
   }
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))fail(415,'json_required','请使用 JSON 请求。');
