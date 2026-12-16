@@ -1,0 +1,108 @@
+(() => {
+ 'use strict';
+ const C=globalThis.OttoKnowledgeCore,$=id=>document.getElementById(id),SESSION='icemen.navigation.access';
+ let api='',token='',until=0,query='',category='',scope='all',offset=0,total=0,results=[],status=null,current=null,language='original',searchGeneration=0,docGeneration=0,translationGeneration=0,bulkGeneration=0,searchTimer,toastTimer,importFile=null,importing=false,bulkBusy=false;
+ const make=(tag,className,text)=>{const n=document.createElement(tag);if(className)n.className=className;if(text!==undefined)n.textContent=text;return n;};
+ const formatDate=value=>{if(!value)return '尚未采集';const d=new Date(value);return Number.isFinite(+d)?d.toLocaleString('zh-CN',{timeZone:'Asia/Shanghai',hour12:false}):value;};
+ function toast(message){clearTimeout(toastTimer);$('toast').textContent=message;$('toast').hidden=false;toastTimer=setTimeout(()=>$('toast').hidden=true,5000);}
+ function saveSession(value){token=value.token;until=value.until;sessionStorage.setItem(SESSION,JSON.stringify(value));}
+ function lock(message=''){token='';until=0;searchGeneration++;docGeneration++;translationGeneration++;bulkGeneration++;current=null;results=[];status=null;$('app').hidden=true;$('login').hidden=false;$('login-message').textContent=message;for(const id of ['manage-dialog','bulk-dialog'])if($(id).open)$(id).close();try{sessionStorage.removeItem(SESSION);}catch{}}
+ async function request(path,body,timeout=60000){
+  if(!token||Date.now()>=until){lock('登录已过期，请重新进入。');throw new Error('请登录工作台后查看文档。');}
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeout);
+  try{const r=await fetch(api+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+token,...(body?{'Content-Type':'application/json'}:{})},body:body?JSON.stringify(body):undefined,credentials:'omit',cache:'no-store',signal:controller.signal});let data;try{data=await r.json();}catch{throw new Error('文档服务返回异常，请重试。');}if(!r.ok){if(r.status===401)lock('登录已失效，请重新进入。');const e=new Error(data.message||'读取文档失败。');e.status=r.status;throw e;}return data;
+  }catch(e){if(e.name==='AbortError')throw new Error('请求超时，已完成的内容会保留，请重试。');throw e;}finally{clearTimeout(timer);}
+ }
+ function params(start=offset,limit=24){return new URLSearchParams({q:query,category,scope,offset:String(start),limit:String(limit)});}
+ function drawStatus(s){
+  status=s;$('total-docs').textContent=s.total;$('translated-docs').textContent=s.translated;$('category-count').textContent=s.categories.length;$('directory-count').textContent=s.total+' 篇';
+  const v=s.coverage;
+  $('coverage-dot').classList.toggle('complete',v.complete&&!v.assetMissing&&!s.assetsUnverified);
+  $('coverage-text').textContent=!s.total?'资料待归档 · 首次导入后，即可在本站搜索和阅读。':`${v.complete?'目录正文归档完成':'归档尚未完成'} · 已保存 ${s.total} 篇${v.discovered?' / 已发现 '+v.discovered+' 个文章地址':''}${v.missing?' · '+v.missing+' 篇待采集':''}${v.failed?' · '+v.failed+' 篇采集失败':''}${v.assetMissing?' · '+v.assetMissing+' 张图片待归档':''}${v.lastCapturedAt?' · 更新于 '+formatDate(v.lastCapturedAt):''}`;
+  if(s.assetsUnverified)$('coverage-text').textContent+=` · ${s.assetsUnverified} 篇图片及附件待核对`;
+  const buttons=[['','全部文档',s.total,'▤'],...C.categories.map(([en,zh],i)=>[en,zh,s.categories.find(x=>x.category===en)?.count||0,['€','◈','◇','▣','↩','☏','≋','◉','⚙','▥','⌘','☷','♧','?','!','U'][i]])];
+  for(const row of s.categories)if(!C.categories.some(x=>x[0]===row.category))buttons.push([row.category,row.label,row.count,'▤']);
+  $('categories').replaceChildren(...buttons.map(([value,label,count,icon])=>{const b=make('button','category'+(value===category?' active':''));b.type='button';b.setAttribute('aria-current',value===category?'true':'false');b.append(make('span','category-icon',icon),make('span','',label),make('span','count',String(count)));b.onclick=()=>{category=value;offset=0;loadResults();};return b;}));
+  $('management-summary').textContent=`已归档 ${s.total} 篇 · 中文 ${s.translated} 篇 · 待采集 ${v.missing} 篇 · 失败 ${v.failed} 篇 · 图片缺失 ${v.assetMissing} 张。${v.complete?'目录正文已完整归档。':'尚未达到全量归档状态。'}`;
+ }
+ function marked(node,text){
+  const terms=C.searchTerms(query).filter(t=>t.length>1).sort((a,b)=>b.length-a.length).slice(0,10);if(!terms.length){node.textContent=text;return;}
+  const regex=new RegExp('('+terms.map(t=>t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')+')','gi');
+  String(text||'').split(regex).forEach((part,i)=>node.append(i%2?make('mark','',part):document.createTextNode(part)));
+ }
+ function drawResults(){
+  $('results-title').textContent=query?'搜索结果':category?C.categoryName(category):'全部文档';$('result-count').textContent=`共 ${total} 篇${query?' · “'+query+'”':''}`;
+  $('result-list').replaceChildren(...results.map(doc=>{const b=make('button','result-card'+(current?.id===doc.id?' active':''));b.type='button';b.dataset.documentId=doc.id;b.setAttribute('aria-pressed',String(current?.id===doc.id));const top=make('div','result-card-top');top.append(make('span','',C.categoryName(doc.category)));if(doc.translated)top.append(make('span','translated-badge','已有中文'));const h=make('h3');marked(h,doc.titleZh||doc.title);const excerpt=make('p');marked(excerpt,doc.excerpt);b.append(top,h,excerpt);b.onclick=()=>openDocument(doc.id);return b;}));
+  $('empty').hidden=total>0;$('prev').disabled=offset===0;$('next').disabled=offset+24>=total;$('page-info').textContent=total?`${Math.floor(offset/24)+1} / ${Math.ceil(total/24)}`:'0 / 0';$('bulk-open').disabled=!total;$('result-list').setAttribute('aria-busy','false');
+ }
+ async function loadResults(){
+  const g=++searchGeneration;$('search-clear').hidden=!$('search').value;$('search-state').textContent='正在搜索…';$('result-list').setAttribute('aria-busy','true');
+  try{const d=await request('/api/knowledge?'+params());if(g!==searchGeneration)return;results=d.results;total=d.total;if(d.status)drawStatus(d.status);drawResults();$('query-note').hidden=!d.translatedQuery&&!d.translationWarning;$('query-note').textContent=d.translationWarning||`同时检索原文：${d.translatedQuery}`;$('search-state').textContent=query?'中英文匹配':'正文归档';
+  }catch(e){if(g!==searchGeneration)return;$('result-list').setAttribute('aria-busy','false');$('search-state').textContent='读取失败';$('result-list').replaceChildren(make('p','loading error',e.message));toast(e.message);}
+ }
+ function renderBody(text){const lines=String(text||'').split(/\n+/);return lines.filter(Boolean).map(line=>{const heading=line.length<100&&/^(?:\d+(?:\.\d+)*[.)、\s]|[一二三四五六七八九十]+[、.]|Overview:|概述[：:]|注意[：:]|Note:)/i.test(line);return make(heading?'h3':'p','',line);});}
+ function drawDocument(){
+  if(!current)return;const d=current,zh=language==='zh'&&!!d.bodyZh;$('reader-empty').hidden=true;$('reader-content').hidden=false;
+  $('reader-category').textContent=C.categoryName(d.category);$('reader-type').textContent=d.sources?.some(s=>s.endsWith('faq-overview'))?'FAQ':'帮助文档';$('reader-title').textContent=zh?(d.titleZh||d.title):d.title;$('reader-original-title').hidden=!zh;$('reader-original-title').textContent=d.title;$('reader-date').textContent='归档于 '+formatDate(d.capturedAt);$('source-link').href=d.url;
+  $('original').setAttribute('aria-pressed',String(!zh));$('translate').setAttribute('aria-pressed',String(zh));$('translate').textContent=d.bodyZh?'中文译文':'翻译成中文';
+  $('article-body').replaceChildren(...renderBody(zh?d.bodyZh:d.body));$('article-images').replaceChildren(...(d.images||[]).filter(i=>i.data).map(i=>{const figure=make('figure'),img=make('img');img.src=i.data;img.alt=i.alt||'原文图片';img.loading='lazy';figure.append(img);if(i.alt)figure.append(make('figcaption','',i.alt));return figure;}));
+  const notices=[];if(zh)notices.push('中文为辅助译文，数值、条件和业务规则请与原文核对。');if(!d.assetsVerified)notices.push('本文图片及附件尚未核对完整。');if(d.missingAssets)notices.push(`${d.missingAssets} 张原文图片尚未归档，当前提供正文。`);$('reader-notice').hidden=!notices.length;$('reader-notice').textContent=notices.join(' ');
+  $('article-links').hidden=!d.links?.length;$('article-links').querySelector('div').replaceChildren(...(d.links||[]).map(l=>{const a=make('a','',l.name||l.url);a.href=l.url;a.target='_blank';a.rel='noopener noreferrer';if(/^https:\/\/account\.otto\.market\/s\/article\//.test(l.url))a.onclick=event=>{event.preventDefault();openDocumentUrl(l.url);};return a;}));
+  $('reader-footer-note').textContent=(d.sourceUpdatedAt?'原文更新：'+d.sourceUpdatedAt+' · ':'')+(zh?'中文译文已保存，下次可直接阅读。':'原始正文已归档，可直接下载。');document.title=(zh?(d.titleZh||d.title):d.title)+' · OTTO 文档库';drawResults();
+ }
+ async function openDocument(id){
+  const g=++docGeneration;translationGeneration++;$('translation-progress').hidden=true;$('translate').disabled=false;try{const d=await request('/api/knowledge?id='+encodeURIComponent(id));if(g!==docGeneration)return;current=d.document;language=current.bodyZh?'zh':'original';drawDocument();document.querySelector('.library').classList.add('reading');history.replaceState(null,'','#doc='+encodeURIComponent(id));if(matchMedia('(max-width:780px)').matches)$('reader').scrollIntoView({block:'start'});
+  }catch(e){toast(e.message);}
+ }
+ async function openDocumentUrl(url){try{const d=await request('/api/knowledge?url='+encodeURIComponent(url));openDocument(d.document.id);}catch(e){toast(e.status===404?'这篇关联文档尚未归档。请更新资料后再阅读。':e.message);}}
+ async function translateDocument(doc,isCancelled,progress){
+  let d=doc;while(!d.bodyZh){if(isCancelled())throw new Error('翻译已暂停，已完成部分会保留。');const r=await request('/api/knowledge/translate',{id:d.id});d={...doc,...r.document,images:doc.images};if(isCancelled())throw new Error('翻译已暂停，已完成部分会保留。');progress?.(r.progress);if(r.done)break;}return d;
+ }
+ async function translateCurrent(){
+  if(!current)return null;if(current.bodyZh){language='zh';drawDocument();return current;}
+  const id=current.id,g=++translationGeneration;$('translation-progress').hidden=false;$('translation-bar').value=0;$('translation-label').textContent='正在翻译，完成后自动保存…';$('translate').disabled=true;
+  try{const d=await translateDocument(current,()=>g!==translationGeneration||current?.id!==id,n=>{$('translation-bar').value=n;$('translation-label').textContent=`正在翻译 ${n}% · 可暂停后继续` ;});if(g!==translationGeneration||current?.id!==id)return null;current=d;language='zh';drawDocument();toast('中文译文已保存。');loadResults();return d;
+  }catch(e){if(g===translationGeneration)toast(e.message);return null;}finally{if(g===translationGeneration){$('translation-progress').hidden=true;$('translate').disabled=false;}}
+ }
+ function fileName(title,lang,extension){return (title||'OTTO文档').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,100)+'-'+(lang==='zh'?'中文':'原文')+'.'+extension;}
+ function download(content,name,type){const href=URL.createObjectURL(new Blob(['\ufeff',content],{type})),a=make('a');a.href=href;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);}
+ function exportDocs(docs,lang,format,title){const text=format==='html'?C.htmlExport(docs,lang):docs.map(d=>C.textExport(d,lang)).join('\n\n'+'─'.repeat(60)+'\n\n');download(text,fileName(title||docs[0]?.titleZh||docs[0]?.title,lang,format),format==='html'?'text/html;charset=utf-8':'text/plain;charset=utf-8');}
+ async function downloadCurrent(lang){if(!current)return;if(lang==='zh'&&!current.bodyZh){const d=await translateCurrent();if(!d)return;}exportDocs([current],lang,$('download-format').value);}
+ async function bulkDownload(){
+  if(bulkBusy)return;const g=++bulkGeneration,lang=$('bulk-language').value,format=$('bulk-format').value,docs=[];bulkBusy=true;$('bulk-start').disabled=true;$('bulk-cancel').textContent='暂停并关闭';$('bulk-language').disabled=true;$('bulk-format').disabled=true;$('bulk-progress').hidden=false;
+  try{const ids=[];let start=0,expected=0;do{const page=await request('/api/knowledge?'+params(start,100));expected=page.total;ids.push(...page.results.map(d=>d.id));start+=100;if(g!==bulkGeneration)return;}while(start<expected);
+   if(!ids.length)throw new Error('当前没有可下载的文档。');
+   for(const [i,id]of [...new Set(ids)].entries()){
+    if(g!==bulkGeneration)return;$('bulk-message').textContent=`正在准备 ${i+1} / ${ids.length} 篇${lang==='zh'?'（包含中文翻译）':''}…`;
+    let d=(await request('/api/knowledge?id='+encodeURIComponent(id))).document;if(lang==='zh')d=await translateDocument(d,()=>g!==bulkGeneration,n=>{$('bulk-message').textContent=`第 ${i+1} / ${ids.length} 篇 · 翻译 ${n}%`;});docs.push(d);$('bulk-progress').value=Math.floor(docs.length/ids.length*100);
+   }
+   if(g!==bulkGeneration)return;exportDocs(docs,lang,format,'OTTO-'+(query||(category?C.categoryName(category):'文档合集')));$('bulk-message').textContent=`已生成 ${docs.length} 篇文档的${lang==='zh'?'中文':'原文'}合集。`;loadResults();
+  }catch(e){if(g===bulkGeneration)$('bulk-message').textContent=e.message;}finally{bulkBusy=false;$('bulk-start').disabled=false;$('bulk-language').disabled=false;$('bulk-format').disabled=false;$('bulk-cancel').textContent='关闭';}
+ }
+ async function importArchive(){
+  if(!importFile||importing)return;importing=true;$('import-start').disabled=true;$('import-file').disabled=true;
+  try{
+   if(importFile.size>200*1024*1024)throw new Error('文件超过 200 MB，请按采集批次拆分导入。');let data;try{data=JSON.parse(await importFile.text());}catch{throw new Error('文件不是有效的 JSON 归档包。');}
+   if(data.schema!=='otto-knowledge-v1'||!Array.isArray(data.documents)||!data.documents.length)throw new Error('请选择 OTTO 文档采集器生成的归档包。');
+   let imported=0;for(const doc of data.documents){$('import-message').textContent=`正在保存 ${imported+1} / ${data.documents.length} 篇…`;const d=await request('/api/knowledge/import',{documents:[doc],...(imported===data.documents.length-1?{manifest:data.manifest}: {})},120000);imported++;if(d.status)drawStatus(d.status);}
+   $('import-message').textContent=`已保存 ${imported} 篇文档。中文搜索和原文下载现在可用。`;importFile=null;$('import-file').value='';$('import-filename').textContent='';offset=0;await loadResults();
+  }catch(e){$('import-message').textContent=e.message+' 已成功导入的文档会保留，可重新导入继续。';}finally{importing=false;$('import-start').disabled=!importFile;$('import-file').disabled=false;}
+ }
+ $('search-form').onsubmit=e=>{e.preventDefault();clearTimeout(searchTimer);query=$('search').value.trim();offset=0;loadResults();};
+ $('search').oninput=()=>{$('search-clear').hidden=!$('search').value;clearTimeout(searchTimer);searchTimer=setTimeout(()=>{query=$('search').value.trim();offset=0;loadResults();},600);};
+ $('search-clear').onclick=()=>{$('search').value='';query='';offset=0;loadResults();$('search').focus();};
+ document.querySelectorAll('[data-query]').forEach(b=>b.onclick=()=>{$('search').value=b.dataset.query;query=b.dataset.query;offset=0;loadResults();});
+ $('scope').onchange=()=>{scope=$('scope').value;offset=0;loadResults();};$('prev').onclick=()=>{offset=Math.max(0,offset-24);loadResults();};$('next').onclick=()=>{offset+=24;loadResults();};
+ $('reset').onclick=()=>{query='';category='';scope='all';offset=0;$('search').value='';$('scope').value='all';loadResults();};$('refresh').onclick=()=>loadResults();
+ $('original').onclick=()=>{translationGeneration++;$('translation-progress').hidden=true;$('translate').disabled=false;language='original';drawDocument();};$('translate').onclick=translateCurrent;$('translation-cancel').onclick=()=>{translationGeneration++;$('translation-progress').hidden=true;$('translate').disabled=false;toast('已暂停，可再次点击继续翻译。');};
+ $('download-original').onclick=()=>downloadCurrent('original');$('download-zh').onclick=()=>downloadCurrent('zh');$('back-results').onclick=()=>{document.querySelector('.library').classList.remove('reading');document.title='OTTO 文档与问题库 · ICEMEN';history.replaceState(null,'',location.pathname);};
+ $('manage').onclick=()=>{if(!token){toast('请先登录工作台。');return;}$('manage-dialog').showModal();};document.querySelectorAll('[data-close]').forEach(b=>b.onclick=()=>{if(b.dataset.close==='manage-dialog'&&importing){toast('正在保存资料，请等待完成。');return;}$(b.dataset.close).close();});
+ $('manage-dialog').addEventListener('cancel',e=>{if(importing)e.preventDefault();});$('import-file').onchange=()=>{importFile=$('import-file').files[0]||null;$('import-start').disabled=!importFile;$('import-filename').textContent=importFile?.name||'';$('import-message').textContent='';};$('import-start').onclick=importArchive;
+ $('bulk-open').onclick=()=>{$('bulk-description').textContent=`将下载当前${query?'搜索结果':category?C.categoryName(category):'全部资料'}中的 ${total} 篇文档。`;$('bulk-message').textContent='';$('bulk-progress').hidden=true;$('bulk-dialog').showModal();};$('bulk-start').onclick=bulkDownload;
+ function closeBulk(){bulkGeneration++;$('bulk-dialog').close();} $('bulk-cancel').onclick=closeBulk;$('bulk-dialog').querySelector('[data-close]').onclick=closeBulk;$('bulk-dialog').addEventListener('cancel',()=>bulkGeneration++);
+ $('login-form').onsubmit=async e=>{e.preventDefault();const b=$('login-form').querySelector('button');b.disabled=true;$('login-message').textContent='';try{const r=await fetch(api+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:$('password').value}),credentials:'omit',cache:'no-store'}),d=await r.json();if(!r.ok)throw new Error(d.message||'登录失败。');saveSession({token:d.token,until:d.expiresAt});$('password').value='';$('login').hidden=true;$('app').hidden=false;await loadResults();}catch(e){$('login-message').textContent=e.message;}finally{b.disabled=false;}};
+ document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&token){e.preventDefault();$('search').focus();}});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token&&Date.now()>=until)lock('登录已过期，请重新进入。');});
+ async function initialize(){try{const config=await (await fetch('./site-config.json',{cache:'no-store'})).json(),u=new URL(config.authApi);if(u.protocol!=='https:'&&!(location.hostname==='127.0.0.1'&&u.hostname==='127.0.0.1'))throw new Error('文档服务地址无效。');api=u.href.replace(/\/$/,'');let saved;try{saved=JSON.parse(sessionStorage.getItem(SESSION)||'null');}catch{}if(saved?.token&&saved.until>Date.now()){token=saved.token;until=saved.until;$('app').hidden=false;await loadResults();const id=new URLSearchParams(location.hash.slice(1)).get('doc');if(id)await openDocument(id);}else lock();}catch(e){lock(e.message);}}
+ initialize();
+})();

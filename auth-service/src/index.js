@@ -6,6 +6,7 @@ import { handleWorkspaceData,hasAnalyticsAccess } from './workspace-data.js';
 import { handleOtto, isOttoError } from './otto-data.js';
 import { handleOttoAnalysis } from './otto-analysis.js';
 import { handleOttoOperations } from './otto-operations.js';
+export { OttoKnowledgeState } from './otto-knowledge.js';
 
 const ALLOWED_ORIGINS = new Set([
   'https://icemen.bond',
@@ -126,6 +127,9 @@ function route(request) {
     '/api/otto/ads/product-performance': 'GET',
     '/api/otto/ads/report': 'POST',
     '/api/otto/ads/report-status': 'GET',
+    '/api/knowledge': 'GET',
+    '/api/knowledge/import': 'POST',
+    '/api/knowledge/translate': 'POST',
   };
   const method = methods[pathname];
   if (!method) throw new ApiError(404, 'not_found', '接口不存在。');
@@ -253,6 +257,18 @@ export class AuthState {
   }
 
   fetch(request) {
+    if (new URL(request.url).pathname.startsWith('/api/knowledge')) {
+      // Validate in order with password changes, then release the auth queue while AI runs.
+      const validated = this.queue.then(async () => {
+        await this.ready;
+        route(request);
+        await this.session(request);
+        if (!this.env.OTTO_KNOWLEDGE) throw new ApiError(503, 'knowledge_not_configured', '知识库服务尚未配置。');
+        return this.env.OTTO_KNOWLEDGE.get(this.env.OTTO_KNOWLEDGE.idFromName('otto-helpdesk'));
+      });
+      this.queue = validated.then(() => undefined, () => undefined);
+      return validated.then(object => object.fetch(request)).catch(error => errorResponse(request, error));
+    }
     // Serialize authentication changes, including asynchronous PBKDF2 operations.
     const result = this.queue.then(async () => {
       try {

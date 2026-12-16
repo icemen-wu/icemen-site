@@ -1,0 +1,116 @@
+import '../../assets/otto-knowledge-core.js';
+const C=globalThis.OttoKnowledgeCore;
+const SOURCES=['https://account.otto.market/s/faq-overview','https://account.otto.market/s/helpdesk'];
+const MODEL='@cf/meta/m2m100-1.2b';
+const fail=(status,code,message)=>{const error=new Error(message);Object.assign(error,{status,code});throw error;};
+const sourceUrl=value=>{try{const u=new URL(value);if(u.protocol!=='https:'||u.hostname!=='account.otto.market'||u.username||u.password||!/^\/s\/article\/[a-zA-Z0-9_%.-]+$/.test(u.pathname)||u.search||u.hash)return null;return u.href;}catch{return null;}};
+const clean=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
+const safeLink=value=>{try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password)return '';for(const key of [...u.searchParams.keys()])if(/token|session|auth|signature|sid/i.test(key))u.searchParams.delete(key);return u.href;}catch{return '';}};
+async function digest(text){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),x=>x.toString(16).padStart(2,'0')).join('');}
+export async function normalizeArticle(input){
+ if(!input||typeof input!=='object')fail(400,'invalid_article','文档格式不正确。');
+ const url=sourceUrl(input.url),title=clean(input.title,500),body=clean(input.body,160000);
+ if(!url||!title||!body||body.length<12)fail(400,'invalid_article','文档须包含有效的 OTTO 文章地址、标题和完整正文。');
+ if(input.body.length>160000)fail(413,'article_too_large','单篇正文超过 160,000 字符，请拆分后导入。');
+ if(typeof input.bodyZh==='string'&&input.bodyZh.length>160000)fail(413,'article_too_large','中文正文超过 160,000 字符。');
+ const images=(Array.isArray(input.images)?input.images:[]).filter(i=>i&&typeof i==='object').slice(0,100).map(i=>({alt:clean(i.alt,500),data:typeof i.data==='string'&&/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(i.data)&&i.data.length<1400000?i.data:'',url:safeLink(clean(i.url,2000))}));
+ if(JSON.stringify(images).length>8000000)fail(413,'images_too_large','单篇图片过大。');
+ const links=(Array.isArray(input.links)?input.links:[]).filter(l=>l&&typeof l==='object').slice(0,200).map(l=>({name:clean(l.name,500),url:safeLink(clean(l.url,2000))})).filter(l=>l.url);
+ const hash=await digest(title+'\n'+body),id='doc-'+(await digest(url)).slice(0,24);
+ return {id,url,assetsVerified:input.assetsVerified===true,aliases:[...new Set((Array.isArray(input.aliases)?input.aliases:[]).map(sourceUrl).filter(Boolean))].slice(0,100),title,body,hash,titleZh:clean(input.titleZh,500),bodyZh:clean(input.bodyZh,160000),category:clean(input.category,100)||'Uncategorized',subcategory:clean(input.subcategory,200),language:['en','de'].includes(input.language)?input.language:'en',sources:(Array.isArray(input.sources)?input.sources:[]).filter(x=>SOURCES.includes(x)),capturedAt:Number.isFinite(Date.parse(input.capturedAt))?new Date(input.capturedAt).toISOString():new Date().toISOString(),sourceUpdatedAt:clean(input.sourceUpdatedAt,100),links,images,missingAssets:Math.max(Number.isSafeInteger(input.missingAssets)?Math.max(0,input.missingAssets):0,images.filter(i=>!i.data).length)};
+}
+function json(request,data,status=200){const headers={'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',Vary:'Origin'};const origin=request.headers.get('Origin');if(['https://icemen.bond','http://127.0.0.1:8778'].includes(origin))headers['Access-Control-Allow-Origin']=origin;return new Response(JSON.stringify(data),{status,headers});}
+export class OttoKnowledgeState{
+ constructor(ctx,env){
+  this.ctx=ctx;this.env=env;this.sql=ctx.storage.sql;this.translating=new Map();
+  this.sql.exec('CREATE TABLE IF NOT EXISTS articles (id TEXT PRIMARY KEY,url TEXT UNIQUE,title TEXT NOT NULL,title_zh TEXT NOT NULL DEFAULT \'\',body TEXT NOT NULL,body_zh TEXT NOT NULL DEFAULT \'\',category TEXT NOT NULL,record TEXT NOT NULL,hash TEXT NOT NULL,captured_at TEXT NOT NULL)');
+  this.sql.exec('CREATE INDEX IF NOT EXISTS articles_category ON articles(category)');
+  this.sql.exec('CREATE TABLE IF NOT EXISTS translations (id TEXT NOT NULL,hash TEXT NOT NULL,part INTEGER NOT NULL,text TEXT NOT NULL,PRIMARY KEY(id,hash,part))');
+  this.sql.exec('CREATE TABLE IF NOT EXISTS aliases (url TEXT PRIMARY KEY,id TEXT NOT NULL)');
+  this.sql.exec('CREATE TABLE IF NOT EXISTS images (id TEXT NOT NULL,position INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(id,position))');
+ }
+ rows(sql,...args){return this.sql.exec(sql,...args).toArray();}
+ document(id){const row=this.rows('SELECT record,title_zh,body_zh FROM articles WHERE id=?',id)[0];if(!row)fail(404,'document_not_found','文档不存在或尚未采集。');return {...JSON.parse(row.record),titleZh:row.title_zh,bodyZh:row.body_zh};}
+ async status(){
+  const totals=this.rows('SELECT count(*) total,sum(CASE WHEN body_zh<>\'\' THEN 1 ELSE 0 END) translated FROM articles')[0];
+  const categories=this.rows('SELECT category,count(*) count FROM articles GROUP BY category ORDER BY category').map(c=>({...c,label:C.categoryName(c.category)}));
+  const manifest=await this.ctx.storage.get('manifest')||{completed:false,discoveredUrls:[],failedUrls:[],sources:SOURCES};
+  const urls=new Set([...this.rows('SELECT url FROM articles'),...this.rows('SELECT url FROM aliases')].map(d=>d.url)),missing=manifest.discoveredUrls.filter(u=>!urls.has(u));
+  return {total:totals.total,translated:totals.translated||0,categories,sources:SOURCES,coverage:{discovered:manifest.discoveredUrls.length,archived:manifest.discoveredUrls.filter(u=>urls.has(u)).length,missing:missing.length,failed:(manifest.failedUrls||[]).length,complete:!!manifest.completed&&missing.length===0&&!(manifest.failedUrls||[]).length&&manifest.discoveredUrls.length>0,lastCapturedAt:manifest.capturedAt||null,assetMissing:this.rows('SELECT record FROM articles').reduce((n,r)=>n+(JSON.parse(r.record).missingAssets||0),0)},assetsUnverified:this.rows('SELECT record FROM articles').filter(r=>!JSON.parse(r.record).assetsVerified).length,translationAvailable:!!this.env.AI};
+ }
+ async query(url){
+  const q=clean(url.searchParams.get('q'),160),category=clean(url.searchParams.get('category'),100),scope=clean(url.searchParams.get('scope'),20),limit=Math.min(100,Math.max(1,Number(url.searchParams.get('limit'))||24)),offset=Math.min(10000,Math.max(0,Math.floor(Number(url.searchParams.get('offset'))||0)));
+  let translatedQuery='',translationWarning='';
+  if(/[\u3400-\u9fff]/.test(q)&&this.env.AI){
+   const key='query:'+(await digest(q)).slice(0,24),cached=await this.ctx.storage.get(key);
+   if(cached?.until>Date.now())translatedQuery=cached.text;else try{const result=await this.env.AI.run(MODEL,{text:q,source_lang:'chinese',target_lang:'english'});translatedQuery=clean(result.translated_text,500);if(translatedQuery)await this.ctx.storage.put(key,{text:translatedQuery,until:Date.now()+86400000*7});}catch{translationWarning='搜索翻译暂时不可用，已使用中文正文和中英术语匹配。';}
+  }
+  const terms=C.searchTerms(q,translatedQuery),args=[],conditions=[];
+  const score=terms.length?terms.map(t=>{args.push(t,t);return '(CASE WHEN instr(lower(title_zh||\' \'||title),?)>0 THEN 10 WHEN instr(lower(body_zh||\' \'||body),?)>0 THEN 1 ELSE 0 END)';}).join('+'):'0';
+  if(category){conditions.push('category=?');args.push(category);}
+  if(scope==='faq'){conditions.push('instr(record,?)>0');args.push(SOURCES[0]);}
+  if(scope==='translated')conditions.push('body_zh<>\'\'');
+  const inner='SELECT id,url,title,title_zh titleZh,category,captured_at capturedAt,body,body_zh bodyZh,('+score+') score FROM articles'+(conditions.length?' WHERE '+conditions.join(' AND '):'');
+  const where=q?' WHERE score>0':'';
+  const total=this.rows('SELECT count(*) total FROM ('+inner+')'+where,...args)[0].total;
+  const rows=this.rows('SELECT id,url,title,titleZh,category,capturedAt,CASE WHEN bodyZh<>\'\' THEN 1 ELSE 0 END translated,substr(CASE WHEN bodyZh<>\'\' THEN bodyZh ELSE body END,1,260) excerpt,score FROM ('+inner+')'+where+' ORDER BY score DESC,titleZh,title LIMIT ? OFFSET ?',...args,limit,offset);
+  return {results:rows,total,offset,limit,query:q,translatedQuery,translationWarning,terms, ...(offset===0?{status:await this.status()}:{})};
+ }
+ async ingest(input){
+  if(!Array.isArray(input.documents)||!input.documents.length||input.documents.length>25)fail(400,'invalid_import','每批可导入 1–25 篇文档。');
+  const documents=await Promise.all(input.documents.map(normalizeArticle));
+  this.ctx.storage.transactionSync(()=>{for(const d of documents){
+   const alias=this.rows('SELECT a.id,a.url FROM aliases x JOIN articles a ON a.id=x.id WHERE x.url=?',d.url)[0],same=this.rows('SELECT id,url FROM articles WHERE hash=?',d.hash)[0];if(alias){d.aliases.push(d.url);d.id=alias.id;d.url=alias.url;}else if(same){d.aliases.push(d.url);d.id=same.id;d.url=same.url;}
+   const old=this.rows('SELECT hash,title_zh,body_zh,record FROM articles WHERE id=?',d.id)[0],unchanged=old?.hash===d.hash;
+   if(old){const previous=JSON.parse(old.record);d.aliases=[...new Set([...d.aliases,...(previous.aliases||[]),previous.url])];d.sources=[...new Set([...d.sources,...(previous.sources||[])])];if(unchanged){d.assetsVerified=d.assetsVerified||previous.assetsVerified===true;const previousImages=this.rows('SELECT payload FROM images WHERE id=? ORDER BY position',d.id).map(r=>JSON.parse(r.payload));if(previousImages.filter(i=>i.data).length>d.images.filter(i=>i.data).length){d.images=previousImages;d.missingAssets=previous.missingAssets;}}}
+   d.titleZh=d.titleZh||(unchanged?old.title_zh:'');d.bodyZh=d.bodyZh||(unchanged?old.body_zh:'');
+   this.sql.exec('INSERT INTO articles(id,url,title,title_zh,body,body_zh,category,record,hash,captured_at) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET url=excluded.url,title=excluded.title,title_zh=excluded.title_zh,body=excluded.body,body_zh=excluded.body_zh,category=excluded.category,record=excluded.record,hash=excluded.hash,captured_at=excluded.captured_at',d.id,d.url,d.title,d.titleZh,d.body,d.bodyZh,d.category,JSON.stringify({...d,images:[]}),d.hash,d.capturedAt);
+   // Image payloads are stored separately so list and full-text search never scan them.
+   this.sql.exec('DELETE FROM images WHERE id=?',d.id);for(const [position,image]of d.images.entries())this.sql.exec('INSERT INTO images(id,position,payload) VALUES(?,?,?)',d.id,position,JSON.stringify(image));
+   for(const url of [d.url,...d.aliases])this.sql.exec('INSERT OR REPLACE INTO aliases(url,id) VALUES(?,?)',url,d.id);
+   if(!unchanged)this.sql.exec('DELETE FROM translations WHERE id=?',d.id);
+  }});
+  if(input.manifest){
+   const m=input.manifest,urls=Array.isArray(m.discoveredUrls)?[...new Set(m.discoveredUrls.map(sourceUrl).filter(Boolean))].slice(0,10000):[];
+   const failedUrls=(Array.isArray(m.failedUrls)?m.failedUrls:[]).map(sourceUrl).filter(Boolean).slice(0,10000);
+   const previous=await this.ctx.storage.get('manifest');
+   // A partial batch cannot replace a previously completed inventory with a shorter list.
+   await this.ctx.storage.put('manifest',{completed:!!m.completed&&urls.length>0,discoveredUrls:m.completed?urls:[...new Set([...(previous?.discoveredUrls||[]),...urls])],failedUrls,capturedAt:new Date().toISOString(),sources:SOURCES});
+  }
+  return {imported:documents.length,status:await this.status()};
+ }
+ async translate(id){
+  const d=this.document(id);if(d.bodyZh)return {document:d,done:true,progress:100};
+  if(!this.env.AI)fail(503,'translation_not_configured','中文翻译服务尚未连接，请联系管理员配置 Workers AI。');
+  if(this.translating.has(id))return this.translating.get(id);
+  const operation=this.translatePart(d).finally(()=>this.translating.delete(id));this.translating.set(id,operation);return operation;
+ }
+ async translatePart(d){
+  const parts=[d.title,...C.chunks(d.body)],saved=new Map(this.rows('SELECT part,text FROM translations WHERE id=? AND hash=?',d.id,d.hash).map(r=>[r.part,r.text]));
+  const index=parts.findIndex((_,i)=>!saved.has(i));
+  if(index>=0){
+   let result;try{result=await this.env.AI.run(MODEL,{text:parts[index],source_lang:d.language==='de'?'german':'english',target_lang:'chinese'});}catch{fail(502,'translation_failed','翻译服务暂时不可用。已完成部分已保存，可重试继续。');}
+   const text=clean(result.translated_text,8000);if(!text)fail(502,'translation_empty','翻译未返回正文，请重试。');
+   const current=this.rows('SELECT hash FROM articles WHERE id=?',d.id)[0];if(current?.hash!==d.hash)fail(409,'document_changed','原文已更新，请重新开始翻译。');
+   this.sql.exec('INSERT OR REPLACE INTO translations(id,hash,part,text) VALUES(?,?,?,?)',d.id,d.hash,index,text);saved.set(index,text);
+  }
+  const done=saved.size===parts.length;
+  if(done)this.sql.exec('UPDATE articles SET title_zh=?,body_zh=? WHERE id=? AND hash=?',saved.get(0),parts.slice(1).map((_,i)=>saved.get(i+1)).join('\n\n'),d.id,d.hash);
+  else if(saved.has(0))this.sql.exec('UPDATE articles SET title_zh=? WHERE id=? AND hash=?',saved.get(0),d.id,d.hash);
+  return {document:this.document(d.id),done,progress:Math.floor(saved.size/parts.length*100),completedParts:saved.size,totalParts:parts.length};
+ }
+ async fetch(request){try{
+  const u=new URL(request.url),path=u.pathname;
+  if(path==='/api/knowledge'&&request.method==='GET'){
+   if(u.searchParams.get('id')||u.searchParams.get('url')){let id=u.searchParams.get('id');if(!id){const url=sourceUrl(u.searchParams.get('url'));id=this.rows('SELECT id FROM aliases WHERE url=?',url||'')[0]?.id||this.rows('SELECT id FROM articles WHERE url=?',url||'')[0]?.id;}const d=this.document(id||'');d.images=this.rows('SELECT payload FROM images WHERE id=? ORDER BY position',d.id).map(r=>JSON.parse(r.payload));return json(request,{document:d});}
+   return json(request,await this.query(u));
+  }
+  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))fail(415,'json_required','请使用 JSON 请求。');
+  const length=Number(request.headers.get('Content-Length'));if(length>12*1024*1024)fail(413,'import_too_large','单批导入内容过大。');
+  const text=await request.text();if(new TextEncoder().encode(text).length>12*1024*1024)fail(413,'import_too_large','单批导入内容过大。');let input;try{input=JSON.parse(text);}catch{fail(400,'invalid_json','请求格式不正确。');}
+  if(!input||typeof input!=='object'||Array.isArray(input))fail(400,'invalid_json','请求格式不正确。');
+  if(path==='/api/knowledge/import'&&request.method==='POST')return json(request,await this.ingest(input));
+  if(path==='/api/knowledge/translate'&&request.method==='POST')return json(request,await this.translate(clean(input.id,80)));
+  fail(404,'not_found','接口不存在。');
+ }catch(error){return json(request,{error:error.code||'knowledge_unavailable',message:error.code?error.message:'知识库服务暂时不可用，请重试。'},error.status||503);}}
+}

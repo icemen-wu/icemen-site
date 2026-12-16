@@ -1,0 +1,40 @@
+// Converts already-read native accessibility captures into a private import package.
+// This script does not control a browser, authenticate, or make network requests.
+import {readFile,readdir,writeFile} from 'node:fs/promises';
+import {resolve,join} from 'node:path';
+import {normalizeArticle} from '../auth-service/src/otto-knowledge.js';
+const input=resolve(process.argv[2]||''),output=resolve(process.argv[3]||join(input,'archive.json'));
+if(!process.argv[2])throw Error('Usage: node tools/prepare-otto-archive.mjs <private capture directory> [output JSON]');
+const categories=globalThis.OttoKnowledgeCore.categories.map(([en])=>en),captures=[];
+for(const name of await readdir(input)){if(!name.endsWith('.json')||name==='links.json'||resolve(input,name)===output)continue;try{const value=JSON.parse(await readFile(join(input,name),'utf8'));if(value.tree)captures.push({name,...value});}catch{}}
+const inventory=new Map();
+for(const capture of captures){let category='';const documentUrl=capture.tree.match(/document \(文档\).*? Value: (https:\/\/account\.otto\.market\/s\/[^\s]+)/)?.[1];
+ if(!documentUrl||documentUrl.includes('/s/article/'))continue;
+ if(capture.name.startsWith('payments-directory'))category='OTTO Payments';
+ for(const line of capture.tree.split('\n')){
+  const text=line.match(/text \(文本\) (.*)$/)?.[1]?.trim();if(categories.includes(text))category=text;
+  const m=line.match(/hyperlink \(链接\) (.*?) Value: (https:\/\/account\.otto\.market\/s\/article\/[^\s#?]+)/);if(!m)continue;
+  const previous=inventory.get(m[2]);inventory.set(m[2],{url:m[2],title:m[1],category:previous?.category||category,sources:[...new Set([...(previous?.sources||[]),documentUrl.includes('faq-overview')?'https://account.otto.market/s/faq-overview':'https://account.otto.market/s/helpdesk'])]});
+ }
+}
+const docs=new Map(),skipped=[];
+for(const capture of captures){const m=capture.tree.match(/document \(文档\) (.*?) Value: (https:\/\/account\.otto\.market\/s\/article\/[^\s#?]+) ID: RootWebArea/);if(!m)continue;
+ const [,title,url]=m;let text=capture.document_text||'';
+ if(!text.includes('Homepage'))text=capture.tree.match(/Document text: ```\n([\s\S]*?)\n```/)?.[1]||'';
+ const crumb=text.indexOf('Homepage');const start=text.indexOf(title,crumb);
+ const ends=['\nChatter Publisher','\nYou might also be interested in these articles','\nLegal Notes'].map(t=>text.indexOf(t,start+title.length)).filter(i=>i>=0);const end=ends.length?Math.min(...ends):-1;
+ if(start<0||end<0){skipped.push({file:capture.name,url,reason:'body boundaries not verified'});continue;}
+ const body=text.slice(start+title.length,end).replace(/\ufffc/g,'').replace(/\n[ \t\u00a0]*\n/g,'\n\n').trim();
+ if(body.length<12){skipped.push({file:capture.name,url,reason:'empty body'});continue;}
+ const related=capture.tree.split('group (主要)')[1]?.split('group (页脚)')[0]||'';
+ const links=[...related.matchAll(/hyperlink \(链接\) (.*?) Value: (https:\/\/[^\s]+)/g)].map(m=>({name:m[1],url:m[2]})).filter(l=>!['OTTO Helpdesk','Legal Notes','Data protection','Terms and Conditions','Return','Commission','Review','1087320'].includes(l.name));
+ const normalizeTitle=t=>t.normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
+ const matches=[...inventory.values()].filter(item=>item.url===url||normalizeTitle(item.title)===normalizeTitle(title));
+ const meta=inventory.get(url)||matches[0]||{};const doc=await normalizeArticle({url,title,body,aliases:matches.map(item=>item.url),category:meta.category||(capture.name==='payment-fee.json'?'OTTO Payments':'Uncategorized'),sources:matches.length?[...new Set(matches.flatMap(item=>item.sources))]:['https://account.otto.market/s/helpdesk'],capturedAt:capture.capturedAt,images:capture.images||[],missingAssets:capture.missingAssets||(capture.name==='payment-fee.json'?2:0),assetsVerified:capture.assetsVerified===true,language:capture.language||'en',links});
+ if(!docs.has(url)||docs.get(url).capturedAt<doc.capturedAt)docs.set(url,doc);
+}
+const manifest={completed:false,capturedAt:new Date().toISOString(),discoveredUrls:[...new Set([...inventory.keys(),...docs.keys()])],failedUrls:[],inventoryComplete:{faq:captures.some(c=>c.name==='faq-overview-full.json'&&!/button \(按钮\) Show all/.test(c.tree)),helpdesk:false}};
+await writeFile(output,JSON.stringify({schema:'otto-knowledge-v1',documents:[...docs.values()],manifest},null,2));
+const archivedUrls=new Set([...docs.values()].flatMap(doc=>[doc.url,...doc.aliases]));
+await writeFile(join(input,'capture-progress.json'),JSON.stringify({documents:docs.size,discovered:manifest.discoveredUrls.length,missing:manifest.discoveredUrls.filter(u=>!archivedUrls.has(u)),skipped,inventoryComplete:manifest.inventoryComplete},null,2));
+console.log(JSON.stringify({output,documents:docs.size,discovered:manifest.discoveredUrls.length,skipped,inventoryComplete:manifest.inventoryComplete},null,2));
