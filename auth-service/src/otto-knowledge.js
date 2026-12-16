@@ -2,6 +2,7 @@ import '../../assets/otto-knowledge-core.js';
 const C=globalThis.OttoKnowledgeCore;
 const SOURCES=['https://account.otto.market/s/faq-overview','https://account.otto.market/s/helpdesk'];
 const MODEL='@cf/qwen/qwen3.8-27b';
+const QUOTA_MESSAGE='当天免费翻译额度已用尽，请稍后重试。已保存的中文仍可搜索、阅读和下载。';
 const fail=(status,code,message)=>{const error=new Error(message);Object.assign(error,{status,code});throw error;};
 const sourceUrl=value=>{try{const u=new URL(value);if(u.protocol!=='https:'||u.hostname!=='account.otto.market'||u.username||u.password||!/^\/s\/article\/[a-zA-Z0-9_%.-]+$/.test(u.pathname)||u.search||u.hash)return null;return u.href;}catch{return null;}};
 const clean=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
@@ -57,7 +58,7 @@ export class OttoKnowledgeState{
   let translatedQuery='',translationWarning='';
   if(/[\u3400-\u9fff]/.test(q)&&this.env.AI){
    const key='query:'+(await digest(q)).slice(0,24),cached=await this.ctx.storage.get(key);
-   if(cached?.until>Date.now()&&cached.model===MODEL)translatedQuery=cached.text;else try{translatedQuery=clean(await translateText(this.env.AI,q,'Chinese','English'),500);if(translatedQuery)await this.ctx.storage.put(key,{text:translatedQuery,model:MODEL,until:Date.now()+86400000*7});}catch{translationWarning='搜索翻译暂时不可用，已使用中文正文和中英术语匹配。';}
+   if(cached?.until>Date.now()&&cached.model===MODEL)translatedQuery=cached.text;else try{translatedQuery=clean(await this.translateWithCooldown(q,'Chinese','English'),500);if(translatedQuery)await this.ctx.storage.put(key,{text:translatedQuery,model:MODEL,until:Date.now()+86400000*7});}catch(error){translationWarning=error.code==='translation_quota_exhausted'?'当天免费翻译额度已用尽，已使用已保存的中文正文和中英术语搜索。':'搜索翻译暂时不可用，已使用中文正文和中英术语匹配。';}
   }
   const terms=C.searchTerms(q,translatedQuery),args=[],conditions=[];
   const score=terms.length?terms.map(t=>{args.push(t,t);return '(CASE WHEN instr(lower(title_zh||\' \'||title),?)>0 THEN 10 WHEN instr(lower(body_zh||\' \'||body),?)>0 THEN 1 ELSE 0 END)';}).join('+'):'0';
@@ -100,6 +101,16 @@ export class OttoKnowledgeState{
   }
   return {imported:documents.length,status:await this.status()};
  }
+ async translateWithCooldown(text,source,target){
+  if((await this.ctx.storage.get('aiQuotaUntil'))>Date.now())fail(503,'translation_quota_exhausted',QUOTA_MESSAGE);
+  try{return await translateText(this.env.AI,text,source,target);}catch(error){
+   if(/\b4006\b|daily free allocation/i.test(String(error?.message||error))){
+    await this.ctx.storage.put('aiQuotaUntil',Date.now()+15*60*1000);
+    fail(503,'translation_quota_exhausted',QUOTA_MESSAGE);
+   }
+   throw error;
+  }
+ }
  async translate(id){
   const d=this.document(id);if(d.bodyZh)return {document:d,done:true,progress:100};
   if(!this.env.AI)fail(503,'translation_not_configured','中文翻译服务尚未连接，请联系管理员配置 Workers AI。');
@@ -110,7 +121,7 @@ export class OttoKnowledgeState{
   const parts=[d.title,...C.chunks(d.body)],saved=new Map(this.rows('SELECT part,text FROM translations WHERE id=? AND hash=?',d.id,d.hash).map(r=>[r.part,r.text]));
   const index=parts.findIndex((_,i)=>!saved.has(i));
   if(index>=0){
-   let text;try{text=await translateText(this.env.AI,parts[index],d.language==='de'?'German':'English','Simplified Chinese');}catch{fail(502,'translation_failed','翻译服务暂时不可用或完整性检查未通过。已完成部分已保存，可重试继续。');}
+   let text;try{text=await this.translateWithCooldown(parts[index],d.language==='de'?'German':'English','Simplified Chinese');}catch(error){if(error.code==='translation_quota_exhausted')throw error;fail(502,'translation_failed','翻译服务暂时不可用或完整性检查未通过。已完成部分已保存，可重试继续。');}
    const current=this.rows('SELECT hash FROM articles WHERE id=?',d.id)[0];if(current?.hash!==d.hash)fail(409,'document_changed','原文已更新，请重新开始翻译。');
    this.sql.exec('INSERT OR REPLACE INTO translations(id,hash,part,text) VALUES(?,?,?,?)',d.id,d.hash,index,text);saved.set(index,text);
   }

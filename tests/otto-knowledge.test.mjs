@@ -55,6 +55,18 @@ test('partial translation resumes after failure, and changed source cannot recei
  await obj.ingest({documents:[{...doc,body:doc.body+' Changed.'}]});obj.env.AI.run=()=>new Promise(r=>release=r);const translating=obj.translate(id);
  await obj.ingest({documents:[{...doc,body:doc.body+' Changed again.'}]});release(completion('过期译文'));await assert.rejects(()=>translating,{code:'document_changed'});assert.equal(obj.document(id).bodyZh,'');
 });
+
+test('AI quota exhaustion preserves saved Chinese search and avoids repeated provider requests',async()=>{
+ let requests=0;const {obj,store}=setup({run:async()=>{requests++;throw Error('4006: you have used up your daily free allocation of 10,000 neurons');}});
+ await obj.ingest({documents:[doc,{...doc,url:doc.url+'-saved',title:'Saved return policy',body:doc.body+' Saved version.',titleZh:'退货规则',bodyZh:'客户退货后退还运费。'}]});
+ const id=(await normalizeArticle(doc)).id;
+ const response=await call(obj,'/api/knowledge/translate',{id});assert.equal(response.status,503);assert.equal((await response.json()).error,'translation_quota_exhausted');
+ const results=await obj.query(new URL('https://test/?q='+encodeURIComponent('退货')));assert.ok(results.total>0);assert.match(results.translationWarning,/额度已用尽/);
+ await assert.rejects(()=>obj.translate(id),{code:'translation_quota_exhausted'});assert.equal(requests,1);
+ const saved=(await normalizeArticle({...doc,url:doc.url+'-saved'})).id;assert.equal((await obj.translate(saved)).done,true);
+ await store.put('aiQuotaUntil',Date.now()-1);obj.env.AI.run=async()=>{requests++;return completion('已翻译');};
+ await obj.translate(id);assert.equal((await obj.translate(id)).done,true);assert.equal(requests,3);
+});
 test('invalid URLs, HTML injection, image persistence and truthful partial inventory',async()=>{
  for(const url of ['https://evil.example/s/article/foo','https://account.otto.market/s/article/foo?token=secret','https://account.otto.market/s/case/foo'])await assert.rejects(()=>normalizeArticle({...doc,url}));
  const {obj}=setup();const images=[{data:'data:image/png;base64,YQ==',alt:'image',url:'https://account.otto.market/a?session=secret'}];await obj.ingest({documents:[{...doc,images}],manifest:{completed:true,discoveredUrls:[doc.url]}});

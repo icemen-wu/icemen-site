@@ -9,11 +9,11 @@ if(!process.argv[2])throw Error('Usage: node tools/prepare-otto-archive.mjs <pri
 const categories=globalThis.OttoKnowledgeCore.categories.map(([en])=>en),captures=[];
 for(const name of await readdir(input)){if(!name.endsWith('.json')||name==='links.json'||resolve(input,name)===output)continue;try{const value=JSON.parse(await readFile(join(input,name),'utf8'));if(value.tree)captures.push({name,...value});}catch{}}
 const inventory=new Map();
-for(const capture of captures){let category='';const documentUrl=capture.tree.match(/document \(文档\).*? Value: (https:\/\/account\.otto\.market\/s\/[^\s]+)/)?.[1];
+for(const capture of captures){let category=capture.category||'';const documentUrl=capture.tree.match(/document \(文档\).*? Value: (https:\/\/account\.otto\.market\/s\/[^\s]+)/)?.[1];
  if(!documentUrl||documentUrl.includes('/s/article/'))continue;
  if(capture.name.startsWith('payments-directory'))category='OTTO Payments';
  for(const line of capture.tree.split('\n')){
-  const text=line.match(/text \(文本\) (.*)$/)?.[1]?.trim();if(categories.includes(text))category=text;
+  const text=line.match(/text \(文本\) (.*)$/)?.[1]?.trim();if(!capture.category&&categories.includes(text))category=text;
   const m=line.match(/hyperlink \(链接\) (.*?) Value: (https:\/\/account\.otto\.market\/s\/article\/[^\s#?]+)/);if(!m)continue;
   const previous=inventory.get(m[2]);inventory.set(m[2],{url:m[2],title:m[1],category:previous?.category||category,sources:[...new Set([...(previous?.sources||[]),documentUrl.includes('faq-overview')?'https://account.otto.market/s/faq-overview':'https://account.otto.market/s/helpdesk'])]});
  }
