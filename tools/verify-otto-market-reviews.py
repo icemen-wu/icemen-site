@@ -1,0 +1,41 @@
+"""Independently verify immutable HTML SHA, ordered review IDs and review fields."""
+import argparse,gzip,hashlib,json,re
+from pathlib import Path
+from lxml import html
+ap=argparse.ArgumentParser();ap.add_argument('--data',required=True);ap.add_argument('--output',required=True);args=ap.parse_args()
+payload=json.loads(Path(args.data).read_text(encoding='utf8'));checks=[]
+def cls(c):return 'contains(concat(" ",normalize-space(@class)," ")," '+c+' ")'
+def text(n):return ' '.join(n.itertext()).strip()
+def value(n,c):
+ a=n.xpath('.//*['+cls(c)+']');return text(a[0]) if a else ''
+for target in payload['products']:
+ assert target['attempted'] is True
+ pages=target.get('pages',[]);allids=[]
+ for page in pages:
+  raw=gzip.decompress(Path(page['rawPath']).read_bytes());assert hashlib.sha256(raw).hexdigest()==page['sha256'],page['rawPath']
+  tree=html.fromstring(raw);roots=tree.xpath('//*[@id="cr-review-list"]')
+  if 'ids' not in page:continue
+  assert len(roots)==1
+  cards=roots[0].xpath('.//*['+cls('pdp_cr-item-content')+'][@data-review-id][@data-product-id]')
+  assert [c.get('data-review-id') for c in cards]==page['ids']
+  records=[r for r in target['items'] if r['page']==page['page']];assert len(cards)==len(records)
+  for card,r in zip(cards,records):
+   assert card.get('data-review-id')==r['id'] and card.get('data-product-id')==r['productId']
+   stars=len(card.xpath('.//*['+cls('js_pdp_cr-item__ratingStar')+'][@type="rating-filled"]'))
+   assert stars==r['stars']==int(card.get('data-rating')) and 1<=stars<=5
+   assert value(card,'js_pdp_cr-item__reviewText')==r['body']
+   assert value(card,'js_pdp_cr-item__title')==r['title']
+   assert value(card,'js_pdp_cr-item__dimensions')==r['variant']
+   customer=value(card,'js_pdp_cr-item__customer');m=re.search(r'\bam\s+(\d{2})\.(\d{2})\.(\d{4})',customer)
+   assert (f'{m[3]}-{m[2]}-{m[1]}' if m else None)==r['date']
+   for field,selector in [('author','js_pdp_cr-item__customer'),('seller','js_pdp_cr-item__retailer')]:
+    nodes=card.xpath('.//*['+cls(selector)+']//b');assert (text(nodes[0]) if nodes else '')==r[field]
+  allids.extend(page['ids'])
+ assert len(allids)==len(set(allids))==len(target['items'])
+ if target['coverage']=='complete':
+  assert target['identityEvidence']['verified'] and target['paginationComplete']
+  assert len(allids)==target['publicCount']
+  if target.get('histogram'):assert sum(h['count'] for h in target['histogram'])==target['publicCount']
+ checks.append({'productId':target['productId'],'pages':len(pages),'records':len(allids),'coverage':target['coverage']})
+result={'verified':True,'sourceSha256':hashlib.sha256(Path(args.data).read_bytes()).hexdigest(),'targets':len(checks),'pages':sum(c['pages'] for c in checks),'records':sum(c['records'] for c in checks),'checks':checks}
+Path(args.output).write_text(json.dumps(result,ensure_ascii=False),encoding='utf8');print(json.dumps({k:v for k,v in result.items() if k!='checks'}))

@@ -1,0 +1,106 @@
+"""Read public OTTO review HTML and its documented frontend pagination endpoint.
+Raw responses are immutable gzip files with SHA256 of the original bytes.
+Requires lxml. No browser sessions or private shop data are used.
+"""
+import argparse, concurrent.futures, datetime, gzip, hashlib, json, os, re, threading, time, urllib.request, urllib.parse
+from pathlib import Path
+from lxml import html
+
+ap=argparse.ArgumentParser();ap.add_argument('--catalog',required=True);ap.add_argument('--work-dir',required=True);ap.add_argument('--workers',type=int,default=4);ap.add_argument('--only');ap.add_argument('--no-summary',action='store_true');args=ap.parse_args()
+root=Path(args.work_dir);root.mkdir(parents=True,exist_ok=True)
+catalog=json.loads(Path(args.catalog).read_text(encoding='utf8'));products=catalog['snapshots'][-1]['products']
+targets={}
+for p in products: targets.setdefault(p['productId'],[]).append(p['key'])
+if args.only: targets={k:v for k,v in targets.items() if k in args.only.split(',')}
+priority={'S070Z0S0':0,'S01G5050':1}
+known={p['productId']:p.get('reviews') for p in products}
+ordered=sorted(targets,key=lambda k:(priority.get(k,2),-(known.get(k) or 0)))
+UTC=datetime.timezone.utc
+now=lambda:datetime.datetime.now(UTC).isoformat(timespec='milliseconds').replace('+00:00','Z')
+today=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=8))).date().isoformat()
+lock=threading.Lock()
+def cls(name):return 'contains(concat(" ",normalize-space(@class)," ")," '+name+' ")'
+def find(node,name):return node.xpath('.//*['+cls(name)+']')
+def text(node):return ' '.join(node.itertext()).strip() if node is not None else ''
+def tx(node,name):
+ a=find(node,name);return text(a[0]) if a else ''
+def integer(value):
+ m=re.search(r'\d+',str(value).replace('.',''));return int(m[0]) if m else None
+def pathid(url):
+ m=re.search(r'-([A-Za-z0-9]+)\/?$',urllib.parse.urlsplit(url or '').path)
+ return m[1].removeprefix('C') if m else None
+def fetch(url,directory,name):
+ request=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36','Accept-Language':'de-DE,de;q=0.9'})
+ started=now()
+ with urllib.request.urlopen(request,timeout=35) as response: raw=response.read();status=response.status;actual=response.url
+ directory.mkdir(parents=True,exist_ok=True);file=directory/(name+'.html.gz')
+ with file.open('xb') as f:f.write(gzip.compress(raw))
+ return html.fromstring(raw),{'url':actual,'requestedUrl':url,'status':status,'attemptedAt':started,'observedAt':now(),'rawPath':str(file),'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw)}
+def parse_items(tree):
+ roots=tree.xpath('//*[@id="cr-review-list"]')
+ if len(roots)!=1:raise ValueError('Missing or ambiguous cr-review-list root')
+ cards=roots[0].xpath('.//*['+cls('pdp_cr-item-content')+'][@data-review-id][@data-product-id]');items=[]
+ for e in cards:
+  customer=tx(e,'js_pdp_cr-item__customer');match=re.search(r'\bam\s+(\d{2})\.(\d{2})\.(\d{4})',customer)
+  rating=int(e.get('data-rating') or '0');filled=len(e.xpath('.//*['+cls('js_pdp_cr-item__ratingStar')+'][@type="rating-filled"]'))
+  if rating not in range(1,6) or filled!=rating:raise ValueError('Review star evidence does not match')
+  author=e.xpath('.//*['+cls('js_pdp_cr-item__customer')+']//b');seller=e.xpath('.//*['+cls('js_pdp_cr-item__retailer')+']//b')
+  body=tx(e,'js_pdp_cr-item__reviewText');title=tx(e,'js_pdp_cr-item__title')
+  items.append({'id':e.get('data-review-id'),'productId':e.get('data-product-id'),'stars':rating,'filledStars':filled,'body':body,'title':title,'dateText':match[0].removeprefix('am ') if match else '', 'date':f'{match[3]}-{match[2]}-{match[1]}' if match else None,'author':text(author[0]) if author else '', 'seller':text(seller[0]) if seller else '', 'variant':tx(e,'js_pdp_cr-item__dimensions'),'bodyStatus':'provided' if body else 'not_provided'})
+ return items
+def collect(product_id):
+ directory=root/'raw'/product_id;output=root/'targets'/(product_id+'.json');output.parent.mkdir(parents=True,exist_ok=True)
+ if output.exists():
+  old=json.loads(output.read_text(encoding='utf8'))
+  if old.get('date')!=today:raise ValueError('Cannot resume another date')
+  return old
+ url=f'https://www.otto.de/kundenbewertungen/{product_id}/?sort=byDate'
+ result={'productId':product_id,'targetKeys':targets[product_id],'date':today,'attempted':True,'attemptedAt':now(),'status':'error','coverage':'unavailable','url':url,'items':[],'pages':[],'errors':[],'sourceMode':'public_http_HTML_and_site_frontend_pagination'}
+ try:
+  tree,evidence=fetch(url,directory,'page-0001');result['pages'].append(evidence)
+  wrappers=tree.xpath('//*['+cls('cr_list-wrapper')+'][@data-product-id]')
+  backlink=tree.xpath('//*['+cls('js_cr_sidebar__headline-link')+']/@href')
+  if not wrappers:
+   zero=tree.xpath('//*['+cls('cr_list-wrapper--no-review')+']');visible=' '.join(text(n) for n in zero)
+   if not ('noch keine Bewertung abgegeben' in visible and backlink and pathid(backlink[0])==product_id):raise ValueError('Review collection identity or explicit zero confirmation unavailable')
+   result.update(status='observed',coverage='complete',publicCount=0,records=0,bodyCount=0,paginationComplete=True,collectionProductId=product_id,identityEvidence={'verified':True,'backlink':backlink[0],'zeroText':visible})
+  else:
+   wrapper=wrappers[0];collection=wrapper.get('data-product-id');offer=wrapper.get('data-offer-id') or '';allowed={product_id,collection,offer,offer.removeprefix('C')}
+   if not backlink or pathid(backlink[0]) not in allowed:raise ValueError('Review sidebar does not identify target or explicit offer')
+   public=integer(tx(tree,'js_pdp_cr-rating--review-count'))
+   if public is None: public=integer(wrapper.get('data-tracked-review-count'))
+   last=integer(tx(tree,'js_cr_list-wrapper__pagination-last-page'))
+   if last is None:last=1 if public is not None and public<=30 else None
+   if last is None or last>2000:raise ValueError('No verifiable page count')
+   histogram=[{'stars':int(e.get('data-num-of-stars')),'count':int(e.get('data-num-of-reviews'))} for e in tree.xpath('//*[@id="pdp_cr_histogram"]//*[@data-num-of-stars][@data-num-of-reviews]')]
+   result.update(collectionProductId=collection,offerId=offer,publicCount=public,pageCount=last,histogram=histogram,identityEvidence={'verified':True,'requestedProductId':product_id,'collectionProductId':collection,'offerId':offer,'backlink':backlink[0]})
+   scores=tree.xpath('//*['+cls('js_pdp_cr-rating-score')+']//*['+cls('oc-display-200')+']');result['rating']=float(text(scores[0]).replace(',','.')) if scores else None
+   seen=set()
+   for page in range(1,last+1):
+    if page>1:
+     # Endpoint and page parameter are read from the site's own list-wrapper JS.
+     request=f'https://www.otto.de/dcs/cr/reviews/{offer or collection}?sort=byDate&page={page}'
+     tree,evidence=fetch(request,directory,f'page-{page:04d}');result['pages'].append(evidence)
+    items=parse_items(tree)
+    if not items and public:raise ValueError('Pagination returned no cards before confirmed end')
+    if any(r['id'] in seen for r in items):raise ValueError('Duplicate ID across review pages')
+    seen.update(r['id'] for r in items);evidence.update(page=page,ids=[r['id'] for r in items],itemCount=len(items))
+    for item in items:item.update(targetIds=[product_id],collectionProductId=collection,offerId=offer,sourceUrl=url+(f'&page={page}' if page>1 else ''),requestUrl=evidence['url'],observedAt=evidence['observedAt'],page=page)
+    result['items'].extend(items)
+    if page<last:time.sleep(.1)
+   result['paginationComplete']=True;result['records']=len(seen);result['bodyCount']=sum(bool(r['body']) for r in result['items']);result['status']='observed'
+   result['coverage']='complete' if len(seen)==public and (not histogram or sum(v['count'] for v in histogram)==public) else 'partial'
+   if result['coverage']=='partial':result['errors'].append(f'Public count {public}; unique cards {len(seen)}; histogram count {sum(v["count"] for v in histogram)}')
+ except Exception as error:
+  result['errors'].append(str(error));result['status']='observed' if result['items'] else 'error';result['coverage']='partial' if result['items'] else 'unavailable'
+  result['records']=len(result['items']);result['bodyCount']=sum(bool(r['body']) for r in result['items'])
+ result['completedAt']=now()
+ with output.open('x',encoding='utf8') as f:json.dump(result,f,ensure_ascii=False)
+ with lock:print(json.dumps({'productId':product_id,'status':result['status'],'coverage':result['coverage'],'count':result.get('records'),'public':result.get('publicCount'),'pages':len(result['pages']),'error':result['errors'][:1]},ensure_ascii=True),flush=True)
+ return result
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,min(args.workers,6))) as pool:results=list(pool.map(collect,ordered))
+summary={'schema':'otto-market-reviews-v2','date':today,'startedAt':min(r['attemptedAt'] for r in results),'completedAt':now(),'targets':len(targets),'attempted':len(results),'complete':sum(r['coverage']=='complete' for r in results),'partial':sum(r['coverage']=='partial' for r in results),'failed':sum(r['coverage']=='unavailable' for r in results),'products':results}
+if not args.no_summary:
+ with (root/'reviews-current.json').open('x',encoding='utf8') as f:json.dump(summary,f,ensure_ascii=False)
+print(json.dumps({k:v for k,v in summary.items() if k!='products'}),flush=True)
