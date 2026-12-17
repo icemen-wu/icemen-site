@@ -1,13 +1,34 @@
 {
   "modules": [
     {
+      "id": "otto-category-monitor",
+      "name": "OTTO 类目监测",
+      "path": "./otto-market.html",
+      "view": "market",
+      "description": "自行车类目与品牌分析、购买理由多标签、参数筛选、评论与销量代理趋势。",
+      "category": "市场研究",
+      "tags": [
+        "OTTO",
+        "品类",
+        "品牌",
+        "购买理由",
+        "参数筛选"
+      ]
+    },
+    {
       "id": "otto-knowledge",
       "name": "OTTO 文档与问题库",
       "path": "./otto-knowledge.html",
       "view": "knowledge",
       "description": "站内阅读 OTTO FAQ 与帮助中心资料，中文搜索问题、查看译文并下载中文或原文。",
       "category": "工具与资料",
-      "tags": ["OTTO", "帮助中心", "FAQ", "中文搜索", "文档下载"]
+      "tags": [
+        "OTTO",
+        "帮助中心",
+        "FAQ",
+        "中文搜索",
+        "文档下载"
+      ]
     },
     {
       "id": "otto-operations",
@@ -16,7 +37,12 @@
       "view": "otto",
       "description": "店铺与广告分析、优化规则、建议审核、处理记录及数据同步。新标签页打开。",
       "category": "运营工作台",
-      "tags": ["OTTO", "优化规则", "建议审核", "公司内部"]
+      "tags": [
+        "OTTO",
+        "优化规则",
+        "建议审核",
+        "公司内部"
+      ]
     },
     {
       "id": "dashboard-2027",

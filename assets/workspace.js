@@ -99,7 +99,7 @@
       if (typeof item.name !== 'string' || !item.name.trim() || typeof item.path !== 'string' || !item.path.trim()) throw new Error('模块需要填写 name 和 path。');
       const url = new URL(item.path, location.href);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('模块路径必须为网页地址或文件相对路径。');
-      ids.add(item.id); return {id:item.id, name:item.name, path:item.path, view:['otto','knowledge'].includes(item.view) ? item.view : undefined, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : []};
+      ids.add(item.id); return {id:item.id, name:item.name, path:item.path, view:['otto','knowledge','market'].includes(item.view) ? item.view : undefined, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : []};
     });
     return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'./data-panel.html',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款']}];
   }
@@ -116,14 +116,14 @@
     operationsAccessPending=requestApi('/api/otto/operations/access',{}).then(result=>{if(!unlocked||generation!==sessionGeneration)throw new Error('请重新登录后打开运营工作台。');operationsAccess=result.token;buildModules();renderFiles();return result.token;}).finally(()=>operationsAccessPending=null);
     return operationsAccessPending;
   }
-  function moduleHref(item){const access=pageAccess();return item.view&&item.view!=='knowledge'&&/^analytics_[a-f0-9]{64}$/.test(access)?item.path+'#access='+access+(item.id==='otto-operations'&&operationsAccess?'&operations='+encodeURIComponent(operationsAccess):''):item.path;}
+  function moduleHref(item){const access=pageAccess();return item.view&&!['knowledge','market'].includes(item.view)&&/^analytics_[a-f0-9]{64}$/.test(access)?item.path+'#access='+access+(item.id==='otto-operations'&&operationsAccess?'&operations='+encodeURIComponent(operationsAccess):''):item.path;}
   function openTool(item){
-    if(item.view==='knowledge'){location.assign(item.path);return;}
+    if(['knowledge','market'].includes(item.view)){location.assign(item.path);return;}
     if(!item.view||/^analytics_[a-f0-9]{64}$/.test(pageAccess())&&(item.id!=='otto-operations'||operationsAccess)){window.open(moduleHref(item),'_blank','noopener,noreferrer');return;}
     const opened=window.open('about:blank','_blank');if(!opened){announce('请允许本站打开新标签页。');return;}opened.opener=null;
     Promise.all([ensureAnalyticsAccess(),...(item.id==='otto-operations'?[ensureOperationsAccess()]:[])]).then(()=>{if(!opened.closed)opened.location.replace(moduleHref(item));}).catch(error=>{opened.close();announce(error.message);});
   }
-  function openModule(event,item){if(item.view==='knowledge'){event.preventDefault();openTool(item);return;}if(item.view){$('details-panel').classList.remove('is-open');if(!/^analytics_[a-f0-9]{64}$/.test(pageAccess())||item.id==='otto-operations'&&!operationsAccess){event.preventDefault();openTool(item);}}}
+  function openModule(event,item){if(['knowledge','market'].includes(item.view)){event.preventDefault();openTool(item);return;}if(item.view){$('details-panel').classList.remove('is-open');if(!/^analytics_[a-f0-9]{64}$/.test(pageAccess())||item.id==='otto-operations'&&!operationsAccess){event.preventDefault();openTool(item);}}}
   function buildModules() {
     $('module-nav').replaceChildren(); modules.forEach(item => {
       const link = make('a', 'module-item'); link.href = moduleHref(item);link.target='_blank';link.rel='noopener noreferrer'; link.title = item.name; if(item.view){link.dataset.view=item.view;if(activeView===item.view)link.setAttribute('aria-current','page');} link.addEventListener('click',event=>openModule(event,item));link.append(icon('file'), make('span', 'nav-label', item.name)); $('module-nav').append(link);
@@ -141,7 +141,7 @@
     const favorite = favorites.has(item.id); $('detail-favorite').classList.toggle('is-favorite', favorite);
     $('detail-favorite').setAttribute('aria-pressed', String(favorite)); $('detail-favorite').setAttribute('aria-label', (favorite ? '取消收藏' : '收藏') + item.name); $('detail-favorite').title = favorite ? '取消收藏' : '收藏';
     $('detail-type').textContent = fileType(item.path);
-    $('detail-open').querySelector('span').textContent = item.view==='knowledge' ? '打开文档库' : item.view ? '打开数据面板' : /\.html?$/i.test(item.path) ? '打开工具' : '打开文件';
+    $('detail-open').querySelector('span').textContent = ['knowledge','market'].includes(item.view) ? (item.view==='market'?'打开类目监测':'打开文档库') : item.view ? '打开数据面板' : /\.html?$/i.test(item.path) ? '打开工具' : '打开文件';
     $('detail-update').hidden=!!item.view; $('detail-delete').hidden=!!item.view;
     if(item.view)$('detail-filename').textContent='独立数据面板页面';
     $('detail-update').disabled = fileActionBusy(); $('detail-delete').disabled = fileActionBusy();
@@ -489,7 +489,7 @@
   }
   async function initialize() {
     try {
-      const [navigationResponse,siteResponse] = await Promise.all([fetch('./navigation.json?v=20261216-knowledge1',{cache:'default'}),fetch('./site-config.json',{cache:'default'})]);
+      const [navigationResponse,siteResponse] = await Promise.all([fetch('./navigation.json?v=20261217-market1',{cache:'default'}),fetch('./site-config.json',{cache:'default'})]);
       if (!navigationResponse.ok || !siteResponse.ok) throw new Error('无法读取网站配置，请刷新重试。');
       modules = normalizeModules(await navigationResponse.json()); const config = await siteResponse.json();
       if (!config.authApi) throw new Error('尚未配置统一口令服务。');
