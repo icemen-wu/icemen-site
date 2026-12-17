@@ -26,7 +26,10 @@ for(const target of run.products){
  }
 }
 data.reviews=[...reviews.values()].sort((a,b)=>(b.date||'').localeCompare(a.date||'')||a.id.localeCompare(b.id));data.reviewCoverage=coverage;
+data.meta.originalSourceReportReviewIds??=data.meta.sourceReviewIds;data.meta.originalSourceReportReviewBodies??=data.meta.sourceReviewBodies;
+data.meta.sourceReviewIds=reviews.size;data.meta.sourceReviewBodies=data.reviews.filter(r=>r.body).length;
 data.meta.reviews={date:run.date,startedAt:run.startedAt,completedAt:run.completedAt,targets:run.targets,attempted:run.attempted,complete:run.complete,partial:run.partial,failed:run.failed,uniqueIds:reviews.size,bodies:data.reviews.filter(r=>r.body).length,rawPages:verification.pages,sourceSha256:sha,baseline:true,note:'首次完整补采基线；历史发表评价不代表本次新发布。评论集合可能跨商品/变体聚合，汇总按平台评价编号去重。'};
+if(run.textDecodingRepair){const {performedAt,sourceSha256,encoding,changedRecords,changedFields,rawPagesChecked}=run.textDecodingRepair;data.meta.reviews.textDecodingRepair={performedAt,sourceSha256,encoding,changedRecords,changedFields,rawPagesChecked,note:'由原始字节修正解码，保留原采集时间；不作为评论编辑事件。'};}
 data.meta.builtAt=new Date().toISOString();data.meta.note='卖点与实际评论共同形成标签；评论主题不等于认可或已证实购买原因。';
 // Persist all tags for non-JS exports; the UI rebuilds review-derived tags for each publication-date range.
 data.snapshots.at(-1).products=C.enrichReviewTags(products,data.reviews);

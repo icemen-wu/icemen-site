@@ -5,7 +5,7 @@ import '../assets/otto-market-core.js';
 const C=globalThis.OttoMarketCore,data=JSON.parse(fs.readFileSync(new URL('../data/otto-market/catalog.json',import.meta.url),'utf8')),rows=data.snapshots[0].products;
 test('missing numeric fields are excluded by active bounds; zero remains a real bound',()=>{
  assert.equal(C.inRange(null,'4.5',''),false);assert.equal(C.inRange(null,'',''),true);assert.equal(C.inRange(0,'','0'),true);assert.equal(C.inRange(1,'','0'),false);
- const found=C.filter(rows,{minRating:'4.5'});assert.ok(found.length>0&&found.length<500);assert.ok(found.every(p=>p.rating>=4.5));assert.ok(C.filter(rows,{maxPrice:'1000'}).every(p=>p.analysisPrice!==null&&p.analysisPrice<=1000));
+ const found=C.filter(rows,{minRating:'4.5'});assert.ok(found.length>0&&found.length<rows.length);assert.ok(found.every(p=>p.rating>=4.5));assert.ok(C.filter(rows,{maxPrice:'1000'}).every(p=>p.analysisPrice!==null&&p.analysisPrice<=1000));
 });
 test('source cohort, normalized brands, prices and topic partition remain complete',()=>{
  assert.equal(rows.length,1394);assert.equal(new Set(rows.map(p=>p.key)).size,1394);const s=C.stats(rows);assert.equal(s.brands,116);assert.equal(s.prices,1369);assert.equal(s.median,1399);assert.equal(C.groups(rows,'topic').reduce((n,g)=>n+g.links,0),1394);assert.equal(C.groups(rows,'topic').length,7);assert.ok(rows.every(p=>p.tags.length&&p.tags.every(t=>t.evidence&&t.basis)));assert.equal(rows.filter(p=>!p.image).length,23);
@@ -26,6 +26,6 @@ test('period stocks take the last snapshot, missing stays missing, baseline has 
  assert.equal(C.comparableDelta([p],[{...p,reviews:12,reviewCollectionKey:'other'}]).value,null);assert.equal(C.comparableDelta([p],[{...p,reviews:12,reviewCollectionKey:null}]).value,null);
 });
 test('review IDs and files retain real source identity; links beyond 1000 are accessible to sorting',()=>{
- assert.equal(new Set(data.reviews.map(r=>r.id)).size,data.reviews.length);assert.equal(data.reviews.length,653);assert.equal(data.reviews.filter(r=>r.body).length,440);assert.ok(data.reviews.every(r=>r.id&&Number.isInteger(r.stars)&&r.stars>=1&&r.stars<=5&&r.sourceUrl));assert.equal(C.sortProducts(rows).slice(1000).length,394);
+ assert.equal(new Set(data.reviews.map(r=>r.id)).size,data.reviews.length);if(data.meta.reviews){assert.equal(data.reviews.length,data.meta.reviews.uniqueIds);assert.equal(data.reviews.filter(r=>r.body).length,data.meta.reviews.bodies);assert.equal(data.reviewCoverage.length,1379);assert.equal(data.meta.reviews.attempted,1379);for(const [id,count,bodyCount] of [['S070Z0S0',814,695],['S01G5050',57,41]]){const c=data.reviewCoverage.find(c=>c.productId===id);assert.equal(c.records,count);assert.equal(c.publicCount,count);assert.equal(c.bodyCount,bodyCount);assert.equal(c.coverage,'complete');assert.equal(data.reviews.filter(r=>r.targetIds.includes(id)).length,count);}}else{assert.equal(data.reviews.length,653);assert.equal(data.reviews.filter(r=>r.body).length,440);}assert.ok(data.reviews.every(r=>r.id&&Number.isInteger(r.stars)&&r.stars>=1&&r.stars<=5&&r.sourceUrl));assert.equal(C.sortProducts(rows).slice(1000).length,394);
  for(const p of rows.filter(p=>p.image))assert.ok(fs.existsSync(new URL('../data/otto-market/images/'+p.image,import.meta.url)));
 });

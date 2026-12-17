@@ -30,7 +30,7 @@ function parameters(p){
  result.tireWidthInch.values=[...new Set(result.tireWidthInch.values)].filter(v=>v>0);
  result.gears=spec('Gänge',/(\d+)\s*(?:Gang|Gänge)?/gi);if(result.gears.source==='列表标题')result.gears.values=extract(title,/(\d+)\s*-?\s*Gang/gi);result.gears.values=result.gears.values.filter(v=>v<=40);
  result.maxLoadKg=spec('Gesamtgewicht|Belastbarkeit',/(\d+(?:[.,]\d+)?)\s*kg\b/gi);
- if(result.maxLoadKg.source==='列表标题')result.maxLoadKg.values=extract(title,/(?:max\.?\s*(?:Belastung\s*)?|Belastbarkeit\s*:?\s*|Gesamtgewicht\s*:?\s*)(\d+(?:[.,]\d+)?)\s*kg\b/gi);
+ if(result.maxLoadKg.source==='列表标题')result.maxLoadKg.values=extract(title,/(?:max\.?\s*(?:(?:Belastung|Traglast)\s*)?|Belastbarkeit\s*:?\s*|Gesamtgewicht\s*:?\s*)(\d+(?:[.,]\d+)?)\s*kg\b/gi);
  result.frameHeightCm=spec('Rahmenhöhe',/(\d+(?:[.,]\d+)?)\s*cm\b/gi);if(result.frameHeightCm.source==='列表标题')result.frameHeightCm.values=[];
  return result;
 }
@@ -48,9 +48,14 @@ for(const p of raw.products.filter(p=>p.isBicycle)){
 for(const p of products){
  p.tags=p.tags.filter(t=>t.label!=='品牌传动部件');
  const component=p.title.match(/\b(?:Shimano|SRAM|Enviolo|Rohloff)\b/ig);
- for(const key of [...new Set((component||[]).map(n=>n.toLowerCase()))]){const name={shimano:'Shimano',sram:'SRAM',enviolo:'Enviolo',rohloff:'Rohloff'}[key];p.tags.push({label:name+' 变速组件声明',basis:'列表标题声明；组件型号按原文，未做实物核验',evidence:p.title});}
+ const componentNames=[...new Set((component||[]).map(n=>n.toLowerCase()))].map(key=>({shimano:'Shimano',sram:'SRAM',enviolo:'Enviolo',rohloff:'Rohloff'}[key]));
+ const transmissionKnown=/Gang|Schalt|Nexus|Tourney|Kett|Deore|GRX|Ultegra|Altus|Acera|Alivio|Cues|Enviolo|Rohloff|(?:Shimano|SRAM)[\s-]*\d|Speed/i.test(p.title);
+ for(const name of componentNames)p.tags.push({label:name+(transmissionKnown?' 变速组件声明':' 组件声明（类型未核实）'),basis:'列表标题声明；组件型号按原文，未做实物核验',evidence:p.title});
+ p.sellingPoints=p.sellingPoints.replace(/品牌传动部件/g,componentNames.length?componentNames.join(' / ')+(transmissionKnown?' 变速组件声明':' 组件声明（类型未核实）'):'组件品牌未核实');
  const value=rx=>p.parameters.filter(x=>rx.test(x.label)).map(x=>x.value).join(' / ')||'未取得';
  p.frameMaterial=value(/^Rahmen$/i);p.transmission=value(/^Schaltung$/i);
+ if(p.frameMaterial==='未取得'){const m=p.title.match(/Aluminiumrahmen|Alurahmen|Alu-Rahmen|Stahlrahmen|Carbonrahmen|Carbon-Rahmen/i);if(m)p.frameMaterial=m[0]+'（标题声明）';}
+ if(p.transmission==='未取得'){const m=p.title.match(/Kettenschaltung|Nabenschaltung|Riemenantrieb|Riemenschaltung/ig);if(m)p.transmission=[...new Set(m)].join(' / ')+'（标题声明）';}
  p.brakes=[...new Set((p.title.match(/(?:hydraulische[nr]?\s+)?Scheibenbremsen?|V-Bremsen?|Rücktrittbremsen?|Hydraulikbremsen?/ig)||[]))].join(' / ')||'未取得';
  p.differentiation=p.differentiation.replace(/(?:续航|Reichweite)[^；;。]*25\s*km\s*\/\s*h[^；;。]*/gi,'助力速度声明 25 km/h');
 }
@@ -58,4 +63,5 @@ const ids=new Set(products.map(p=>p.productId)),reviews=raw.reviews.filter(r=>(r
 const data={schema:'otto-market-v1',meta:{asOf:date,source:'https://www.otto.de/fahrraeder/e-bikes/',builtAt:new Date().toISOString(),sourceSha256:crypto.createHash('sha256').update(rawText).digest('hex'),sourcePages:14,detailStatus:'3 次详情探针返回 OTTO 错误页；详情未全量采集',sourceReviewIds:raw.report.reviewIds,sourceReviewBodies:raw.report.reviewBodies,note:'此入口中的非电动车来自相关推荐，不代表完整非电动市场。购买理由标签为页面卖点/车型推断，未经购买动机调查证实。'},snapshots:[{date,capturedAt:raw.report.collectedAt,products}],reviews,reviewCoverage:raw.reviewCoverage.filter(x=>ids.has(x.productId)).map(({target,...x})=>x)};
 await fs.writeFile(path.join(out,'catalog.json'),JSON.stringify(data));
 if(args.includes('--review-data'))execFileSync(process.execPath,[fileURLToPath(new URL('./integrate-otto-market-reviews.mjs',import.meta.url)),'--catalog',path.join(out,'catalog.json'),'--review-data',option('--review-data'),'--verification',option('--verification')],{stdio:'inherit'});
-console.log(JSON.stringify({date,products:products.length,brands:new Set(products.filter(p=>p.brandKnown).map(p=>p.brandNorm)).size,images:products.filter(p=>p.image).length,reviews:reviews.length,bodies:reviews.filter(r=>r.body).length,tags:new Set(products.flatMap(p=>p.tags.map(t=>t.label))).size}));
+const finalData=args.includes('--review-data')?JSON.parse(await fs.readFile(path.join(out,'catalog.json'),'utf8')):data;
+console.log(JSON.stringify({date,products:products.length,brands:new Set(products.filter(p=>p.brandKnown).map(p=>p.brandNorm)).size,images:products.filter(p=>p.image).length,reviews:finalData.reviews.length,bodies:finalData.reviews.filter(r=>r.body).length,tags:new Set(finalData.snapshots.at(-1).products.flatMap(p=>p.tags.map(t=>t.label))).size}));

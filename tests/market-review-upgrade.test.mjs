@@ -15,6 +15,9 @@ test('review concern is not automatically a positive reason, and tags react to p
  const positive=C.reviewInsights(reviews[1]);assert.equal(positive.find(i=>i.topic==='舒适与适配').reason,'评论认可·舒适与适配');
  const rows=C.enrichReviewTags(products,reviews,{to:'2025-01-01'});assert.ok(rows[0].tags.some(t=>t.label==='评论关注·电池与续航'));assert.ok(!rows[0].tags.some(t=>t.label==='评论认可·舒适与适配'));assert.ok(rows[0].tags.some(t=>t.label==='页面卖点'));assert.ok(!C.enrichReviewTags(rows,reviews,{from:'2025-02-01'})[0].tags.some(t=>t.reviewDerived));assert.deepEqual(C.reviewInsights(reviews[2]),[]);
  const qualified=C.reviewInsights({id:'x',body:'Gute Qualität der Verarbeitung, die Leistung ist nicht nur gut sondern super.'});assert.equal(qualified.find(i=>i.topic==='质量与耐用').sentiment,'正面表述');
+ const assembly=C.reviewInsights({id:'assembly',body:'Es ist gut verpackt angekommen und das zusammenbauen war für uns kein Peoblem.'});assert.ok(assembly.every(i=>i.sentiment==='正面表述'));
+ assert.equal(C.reviewInsights({id:'assembly2',body:'Der Aufbau war problemlos.'}).find(i=>i.topic==='装配与说明').sentiment,'正面表述');
+ assert.equal(C.reviewInsights({id:'bad',body:'Die Lieferung war schnell, aber der Akku war schnell kaputt.'}).find(i=>i.topic==='电池与续航').sentiment,'负面表述');
 });
 class Storage{values=new Map();async get(k){return structuredClone(this.values.get(k));}async put(k,v){this.values.set(k,structuredClone(v));}}
 const completion=text=>({choices:[{finish_reason:'stop',message:{content:text}}]});

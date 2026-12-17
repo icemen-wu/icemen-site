@@ -2,7 +2,7 @@
 Raw responses are immutable gzip files with SHA256 of the original bytes.
 Requires lxml. No browser sessions or private shop data are used.
 """
-import argparse, concurrent.futures, datetime, gzip, hashlib, json, os, re, threading, time, urllib.request, urllib.parse
+import argparse, concurrent.futures, datetime, gzip, hashlib, json, os, re, threading, time, urllib.request, urllib.parse, urllib.error
 from pathlib import Path
 from lxml import html
 
@@ -32,10 +32,14 @@ def pathid(url):
 def fetch(url,directory,name):
  request=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36','Accept-Language':'de-DE,de;q=0.9'})
  started=now()
- with urllib.request.urlopen(request,timeout=35) as response: raw=response.read();status=response.status;actual=response.url
+ try:
+  with urllib.request.urlopen(request,timeout=35) as response: raw=response.read();status=response.status;actual=response.url
+ except urllib.error.HTTPError as response:raw=response.read();status=response.code;actual=response.url
  directory.mkdir(parents=True,exist_ok=True);file=directory/(name+'.html.gz')
  with file.open('xb') as f:f.write(gzip.compress(raw))
- return html.fromstring(raw),{'url':actual,'requestedUrl':url,'status':status,'attemptedAt':started,'observedAt':now(),'rawPath':str(file),'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw)}
+ # Pagination fragments omit the document charset; OTTO serves UTF-8 bytes.
+ # Decode strictly before lxml so umlauts are not interpreted as Latin-1.
+ return html.fromstring(raw.decode('utf-8-sig')),{'url':actual,'requestedUrl':url,'status':status,'attemptedAt':started,'observedAt':now(),'rawPath':str(file),'sha256':hashlib.sha256(raw).hexdigest(),'bytes':len(raw),'textEncoding':'utf-8'}
 def parse_items(tree):
  roots=tree.xpath('//*[@id="cr-review-list"]')
  if len(roots)!=1:raise ValueError('Missing or ambiguous cr-review-list root')
@@ -58,6 +62,7 @@ def collect(product_id):
  result={'productId':product_id,'targetKeys':targets[product_id],'date':today,'attempted':True,'attemptedAt':now(),'status':'error','coverage':'unavailable','url':url,'items':[],'pages':[],'errors':[],'sourceMode':'public_http_HTML_and_site_frontend_pagination'}
  try:
   tree,evidence=fetch(url,directory,'page-0001');result['pages'].append(evidence)
+  if evidence['status']>=400:raise ValueError(f'HTTP {evidence["status"]}; raw error response archived')
   wrappers=tree.xpath('//*['+cls('cr_list-wrapper')+'][@data-product-id]')
   backlink=tree.xpath('//*['+cls('js_cr_sidebar__headline-link')+']/@href')
   if not wrappers:
@@ -81,6 +86,7 @@ def collect(product_id):
      # Endpoint and page parameter are read from the site's own list-wrapper JS.
      request=f'https://www.otto.de/dcs/cr/reviews/{offer or collection}?sort=byDate&page={page}'
      tree,evidence=fetch(request,directory,f'page-{page:04d}');result['pages'].append(evidence)
+     if evidence['status']>=400:raise ValueError(f'HTTP {evidence["status"]}; raw error response archived')
     items=parse_items(tree)
     if not items and public:raise ValueError('Pagination returned no cards before confirmed end')
     if any(r['id'] in seen for r in items):raise ValueError('Duplicate ID across review pages')
