@@ -22,11 +22,12 @@
  }
  function escapeHtml(text){return String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
  function assetWarning(doc){return doc.missingAssets?'归档提示：本文有 '+doc.missingAssets+' 项图片或附件尚未保存。':!doc.assetsVerified?'归档提示：本文图片及附件尚未核对完整。':'';}
- function textExport(doc,language='original'){
+ function textExport(doc,language='original',{includeLinks=true}={}){
   const zh=language==='zh';if(zh&&!doc.bodyZh)throw new Error('请先完成中文翻译。');
-  return `${zh?(doc.titleZh||doc.title):doc.title}\n${'='.repeat(36)}\n分类：${categoryName(doc.category)}\n来源：${doc.url}\n归档时间：${doc.capturedAt||'未提供'}\n${zh?'中文机器译文，业务规则以原文为准。':'OTTO 官方原文归档。'}\n${assetWarning(doc)}\n\n${zh?doc.bodyZh:doc.body}\n\n${(doc.links||[]).map(l=>`${l.name}: ${l.url}`).join('\n')}`;
+  return `${zh?(doc.titleZh||doc.title):doc.title}\n${'='.repeat(36)}\n分类：${categoryName(doc.category)}\n来源：${doc.url}\n归档时间：${doc.capturedAt||'未提供'}\n${zh?'中文机器译文，业务规则以原文为准。':'OTTO 官方原文归档。'}\n${assetWarning(doc)}\n\n${zh?doc.bodyZh:doc.body}${includeLinks&&doc.links?.length?'\n\n文中链接与相关资料\n'+doc.links.map(l=>`${l.name}: ${l.url}`).join('\n'):''}`;
  }
- function htmlExport(docs,language='original'){
+ function htmlExport(docs,language='original',{includeLinks=true}={}){
+  if(!includeLinks)docs=docs.map(doc=>({...doc,links:[]}));
   const zh=language==='zh';if(zh&&docs.some(d=>!d.bodyZh))throw new Error('部分文档尚未完成中文翻译。');
   return '<!doctype html><html lang="'+(zh?'zh-CN':'en')+'"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>OTTO 知识库归档</title><style>body{font:16px/1.9 system-ui,sans-serif;color:#202b40;max-width:900px;margin:40px auto;padding:0 24px}article{padding-bottom:50px;page-break-after:always}h1{font-size:26px}p{white-space:pre-wrap;overflow-wrap:anywhere}small{color:#64748b}img{max-width:100%;height:auto}a{color:#245cce}@media print{article:last-child{page-break-after:auto}}</style><body>'+docs.map(doc=>'<article><h1>'+escapeHtml(zh?(doc.titleZh||doc.title):doc.title)+'</h1><small>'+escapeHtml(categoryName(doc.category))+' · '+escapeHtml(doc.capturedAt)+'</small><p>'+escapeHtml(assetWarning(doc))+'</p><p>'+escapeHtml(zh?doc.bodyZh:doc.body)+'</p>'+((doc.images||[]).map(i=>/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(i.data||'')?'<figure><img src="'+i.data+'" alt="'+escapeHtml(i.alt)+'"><figcaption>'+escapeHtml(i.alt)+'</figcaption></figure>':'').join(''))+'<p>'+((doc.links||[]).map(l=>/^https:\/\//.test(l.url)?'<a href="'+escapeHtml(l.url)+'">'+escapeHtml(l.name)+'</a>':'').join('<br>'))+'</p><small>来源：'+escapeHtml(doc.url)+'<br>'+ (zh?'中文机器译文，业务规则以原文为准。':'OTTO 官方原文归档。')+'</small></article>').join('')+'</body></html>';
  }

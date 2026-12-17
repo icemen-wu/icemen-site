@@ -1,6 +1,6 @@
 # OTTO 文档与问题库
 
-入口 `otto-knowledge.html`，属于工作台“工具与资料”。页面沿用工作台会话，支持目录、中文搜索、原文/中文阅读、断点翻译、单篇、多板块勾选和筛选结果的 HTML/TXT 下载。HTML 包含已归档图片，可在本地阅读。
+入口 `otto-knowledge.html`，属于工作台“工具与资料”。页面沿用工作台会话，支持目录、中文搜索、原文/中文阅读、断点翻译、单篇、多板块勾选和筛选结果的 DOCX/HTML/TXT 下载。Word 和 HTML 可包含已归档图片，在本地离线阅读。
 
 正文和图片保存在独立 SQLite Durable Object `OttoKnowledgeState`，不放入公开静态目录或 Git。所有接口先校验现有工作台会话；独立存储的翻译请求不会阻塞工作台认证队列。
 
@@ -51,7 +51,11 @@
 
 搜索列表不带图片字节。阅读时使用 IntersectionObserver，在图片接近视口 200px 时开始加载，最多两个并行请求；切换文章和退出会话会中止请求并释放 Blob URL，切换语言复用已加载图片。图片加载失败可单独重试。
 
-批量下载可多选已有板块，或下载当前搜索和筛选结果。板块选择读取所选板块的全部已归档文档，分页取数并按文档 ID 去重，不受当前搜索词限制。可选择中文/原文、HTML/TXT，以及 HTML 是否包含图片。TXT 不取图片字节。导出期间锁定选择、支持暂停；内存估算超过 60 MB 时提示分批下载。
+批量下载可多选已有板块，或下载当前搜索和筛选结果。板块选择读取所选板块的全部已归档文档，分页取数并按文档 ID 去重，不受当前搜索词限制。可选择中文/原文、DOCX/HTML/TXT。单篇 Word 下载为可编辑 DOCX，多篇 Word 下载为每篇一个 DOCX 的 ZIP 压缩包，支持中文文件名。
+
+单篇和批量下载均独立提供“包含已归档图片”和“包含文中链接与相关资料”开关。相关资料默认不勾选，只导出正文及所选图片；该开关排除独立的相关资料区域，保留正文原有文字与来源信息，不自动下载链接目标文件。TXT 不取图片字节。导出期间锁定选择、支持暂停；内存估算超过 60 MB 时提示分批下载。
+
+Word 导出组件仅在下载 DOCX 时动态加载，在浏览器本地生成标准 OOXML，不增加首次加载依赖。JPEG/PNG 原字节嵌入，GIF/WebP 仅在导出时转换为 PNG。已用页面夹具验证两种语言、单篇及多板块、图片与链接开关、取消和手机布局；独立验证 DOCX 的 ZIP CRC、XML、可编辑正文与图片一致性，并渲染实际图文文档核对排版。
 
 ## 翻译与搜索
 
@@ -64,7 +68,7 @@ Workers AI 绑定 `AI`，模型 `@cf/qwen/qwen3.8-27b`。每次请求翻译标�
 - `GET /api/knowledge?q=&category=&scope=&offset=&limit=`：搜索及覆盖状态。
 - `GET /api/knowledge?id=` 或 `?url=`：完整归档正文和图片元数据，不返回图片字节。
 - `GET /api/knowledge/image?id=&position=`：鉴权后返回单张归档图片。
-- `GET /api/knowledge?id=&includeImages=1`：离线 HTML 导出时显式读取内嵌图片。
+- `GET /api/knowledge?id=&includeImages=1`：Word/HTML 导出选择包含图片时显式读取内嵌图片。
 - `POST /api/knowledge/import`：受保护导入，1–25 篇一批。
 - `POST /api/knowledge/translate`：`{"id":"doc-..."}`，继续翻译一段。
 
