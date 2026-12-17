@@ -12,8 +12,8 @@
   const end=new Uint8Array(22),v=new DataView(end.buffer);v.setUint32(0,0x06054b50,true);v.setUint16(8,files.length,true);v.setUint16(10,files.length,true);v.setUint32(12,centralSize,true);v.setUint32(16,offset,true);
   const result=new Uint8Array(offset+centralSize+end.length);let position=0;for(const chunk of [...chunks,...central,end]){result.set(chunk,position);position+=chunk.length;}return result;
  }
- function paragraph(text,style='Normal',extra=''){
-  return '<w:p><w:pPr><w:pStyle w:val="'+style+'"/></w:pPr>'+extra+String(text).split('\n').map((line,i)=>'<w:r>'+(i?'<w:br/>':'')+'<w:t xml:space="preserve">'+xml(line)+'</w:t></w:r>').join('')+'</w:p>';
+ function paragraph(text,style='Normal',extra='',newPage=false){
+  return '<w:p><w:pPr><w:pStyle w:val="'+style+'"/>'+(newPage?'<w:pageBreakBefore/>':'')+'</w:pPr>'+extra+String(text).split('\n').map((line,i)=>'<w:r>'+(i?'<w:br/>':'')+'<w:t xml:space="preserve">'+xml(line)+'</w:t></w:r>').join('')+'</w:p>';
  }
  function imageBytes(image){const m=String(image.data||'').match(/^data:image\/(png|jpeg);base64,([A-Za-z0-9+/=]+)$/);if(!m)return null;const data=Uint8Array.from(atob(m[2]),c=>c.charCodeAt(0));let width=640,height=360;
   if(m[1]==='png'&&data.length>24){const v=new DataView(data.buffer);width=v.getUint32(16);height=v.getUint32(20);}
@@ -25,10 +25,12 @@
   if(typeof createImageBitmap!=='function')throw Error('此浏览器无法转换图片，请取消包含图片或改用 HTML。');
   const blob=await (await fetch(image.data)).blob(),bitmap=await createImageBitmap(blob),canvas=document.createElement('canvas');canvas.width=bitmap.width;canvas.height=bitmap.height;canvas.getContext('2d').drawImage(bitmap,0,0);bitmap.close();return {...image,data:canvas.toDataURL('image/png')};
  }
- async function build(doc,language='original',{includeLinks=true,includeImages=true}={}){
-  const zh=language==='zh';if(zh&&!doc.bodyZh)throw Error('请先完成中文翻译。');
+ async function build(input,language='original',{includeLinks=true,includeImages=true,isCancelled=()=>false}={}){
+  const docs=Array.isArray(input)?input:[input],zh=language==='zh';if(!docs.length)throw Error('请选择需要下载的文档。');if(zh&&docs.some(d=>!d.bodyZh))throw Error('请先完成中文翻译。');
   const relationships=[{id:'styles',type:'styles',target:'styles.xml'}],media=[],parts=[];let sequence=0;
-  parts.push(paragraph(zh?(doc.titleZh||doc.title):doc.title,'Title'));
+  for(const [index,doc]of docs.entries()){
+  if(isCancelled())return null;
+  parts.push(paragraph(zh?(doc.titleZh||doc.title):doc.title,'Title','',index>0));
   parts.push(paragraph('分类：'+C.categoryName(doc.category)+'\n归档时间：'+(doc.capturedAt||'未提供'),'Metadata'));
   if(doc.missingAssets||!doc.assetsVerified)parts.push(paragraph(doc.missingAssets?'归档提示：有 '+doc.missingAssets+' 项图片或附件尚未保存。':'归档提示：图片及附件尚未核对完整。','Metadata'));
   for(const line of String(zh?doc.bodyZh:doc.body).replace(/\r/g,'').split(/\n+/).filter(Boolean)){
@@ -43,6 +45,9 @@
   }
   if(includeLinks&&doc.links?.length){parts.push(paragraph('文中链接与相关资料','Heading1'));for(const link of doc.links){if(!/^https:\/\//.test(link.url))continue;const id='link'+(++sequence);relationships.push({id,type:'hyperlink',target:link.url,external:true});parts.push(paragraph('', 'Normal','<w:hyperlink r:id="'+id+'"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t>'+xml(link.name||link.url)+'</w:t></w:r></w:hyperlink>'));}}
   parts.push(paragraph('来源：'+doc.url+'\n'+(zh?'中文辅助译文，业务规则以原文为准。':'OTTO 官方原文归档。'),'Metadata'));
+  await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  if(isCancelled())return null;
   const documentXml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><w:body>'+parts.join('')+'<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>';
   const rels='<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+relationships.map(r=>'<Relationship Id="'+r.id+'" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/'+r.type+'" Target="'+xml(r.target)+'"'+(r.external?' TargetMode="External"':'')+'/>').join('')+'</Relationships>';
   const styles='<?xml version="1.0" encoding="UTF-8"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:eastAsia="Microsoft YaHei"/><w:sz w:val="24"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="120" w:line="264" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style><w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:after="240"/></w:pPr><w:rPr><w:b/><w:sz w:val="36"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:outlineLvl w:val="0"/><w:spacing w:before="240" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="30"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Metadata"><w:name w:val="Metadata"/><w:basedOn w:val="Normal"/><w:rPr><w:sz w:val="20"/><w:color w:val="666666"/></w:rPr></w:style><w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Metadata"/></w:style><w:style w:type="character" w:styleId="Hyperlink"><w:name w:val="Hyperlink"/><w:rPr><w:color w:val="245CCE"/><w:u w:val="single"/></w:rPr></w:style></w:styles>';

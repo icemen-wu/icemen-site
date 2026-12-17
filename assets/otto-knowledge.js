@@ -79,11 +79,10 @@
  function fileName(title,lang,extension){return (title||'OTTO文档').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,100)+'-'+(lang==='zh'?'中文':'原文')+'.'+extension;}
  function download(content,name,type){const href=URL.createObjectURL(new Blob(typeof content==='string'?['\ufeff',content]:[content],{type})),a=make('a');a.href=href;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(href),30000);}
  let docxLoader;
- function loadDocx(){if(globalThis.OttoKnowledgeDocx)return Promise.resolve(globalThis.OttoKnowledgeDocx);if(!docxLoader)docxLoader=new Promise((resolve,reject)=>{const script=make('script');script.src='./assets/otto-knowledge-docx.js?v=20261217-1';script.onload=()=>resolve(globalThis.OttoKnowledgeDocx);script.onerror=()=>{docxLoader=null;script.remove();reject(Error('Word 导出组件加载失败，请重试。'));};document.head.append(script);});return docxLoader;}
- async function exportDocs(docs,lang,format,title,options={},isCancelled=()=>!token,bundle=false){
+ function loadDocx(){if(globalThis.OttoKnowledgeDocx)return Promise.resolve(globalThis.OttoKnowledgeDocx);if(!docxLoader)docxLoader=new Promise((resolve,reject)=>{const script=make('script');script.src='./assets/otto-knowledge-docx.js?v=20261217-2';script.onload=()=>resolve(globalThis.OttoKnowledgeDocx);script.onerror=()=>{docxLoader=null;script.remove();reject(Error('Word 导出组件加载失败，请重试。'));};document.head.append(script);});return docxLoader;}
+ async function exportDocs(docs,lang,format,title,options={},isCancelled=()=>!token){
   if(format==='docx'){
-   const writer=await loadDocx(),files=[];for(const [i,doc]of docs.entries()){if(isCancelled())return;const name=(bundle?String(i+1).padStart(3,'0')+'-':'')+fileName(lang==='zh'?(doc.titleZh||doc.title):doc.title,lang,'docx');files.push({name,data:await writer.build(doc,lang,options)});await new Promise(r=>setTimeout(r,0));}
-   if(isCancelled())return;if(bundle)download(writer.zip(files),fileName(title,lang,'zip'),'application/zip');else download(files[0].data,files[0].name,'application/vnd.openxmlformats-officedocument.wordprocessingml.document');return;
+   const writer=await loadDocx();if(isCancelled())return;const data=await writer.build(docs,lang,{...options,isCancelled});if(isCancelled()||!data)return;download(data,fileName(title||(lang==='zh'?(docs[0]?.titleZh||docs[0]?.title):docs[0]?.title),lang,'docx'),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');return;
   }
   const text=format==='html'?C.htmlExport(docs,lang,options):docs.map(d=>C.textExport(d,lang,options)).join('\n\n'+'─'.repeat(60)+'\n\n');if(!isCancelled())download(text,fileName(title||docs[0]?.titleZh||docs[0]?.title,lang,format),format==='html'?'text/html;charset=utf-8':'text/plain;charset=utf-8');
  }
@@ -99,7 +98,7 @@
     if(g!==bulkGeneration)return;$('bulk-message').textContent=`正在准备 ${i+1} / ${unique.length} 篇${lang==='zh'?'（包含中文翻译）':''}…`;
     let d=(await request('/api/knowledge?id='+encodeURIComponent(id)+(includeImages?'&includeImages=1':''))).document;if(lang==='zh')d=await translateDocument(d,()=>g!==bulkGeneration,n=>{$('bulk-message').textContent=`第 ${i+1} / ${unique.length} 篇 · 翻译 ${n}%`;});if(!includeImages)d={...d,images:[]};bytes+=JSON.stringify(d).length*2;if(bytes>60*1024*1024)throw new Error('所选图文资料较大，请减少板块或取消包含图片后分批下载。');docs.push(d);$('bulk-progress').value=Math.floor(docs.length/unique.length*100);
    }
-   if(g!==bulkGeneration)return;$('bulk-message').textContent='正在生成下载文件…';await exportDocs(docs,lang,format,'OTTO-'+(sections?chosen.map(C.categoryName).join('、'):query||C.categoryName(category)||'文档合集'),{includeLinks,includeImages},()=>g!==bulkGeneration,true);if(g!==bulkGeneration)return;$('bulk-message').textContent=`已生成 ${docs.length} 篇文档的${lang==='zh'?'中文':'原文'}${format==='docx'?' Word 文档压缩包':'合集'}。`;loadResults();
+   if(g!==bulkGeneration)return;$('bulk-message').textContent='正在生成下载文件…';await exportDocs(docs,lang,format,'OTTO-'+(sections?chosen.map(C.categoryName).join('、'):query||C.categoryName(category)||'文档合集'),{includeLinks,includeImages},()=>g!==bulkGeneration);if(g!==bulkGeneration)return;$('bulk-message').textContent=`已生成 ${docs.length} 篇文档的${lang==='zh'?'中文':'原文'}${format==='docx'?' Word 合集（一个文档）':'合集'}。`;loadResults();
   }catch(e){if(g===bulkGeneration)$('bulk-message').textContent=e.message;}finally{bulkBusy=false;for(const n of $('bulk-dialog').querySelectorAll('input,select,.selection-actions button'))n.disabled=false;updateBulkSelection();$('bulk-cancel').textContent='关闭';}
  }
  async function importArchive(){
