@@ -1,6 +1,20 @@
 {
   "modules": [
     {
+      "id": "otto-operations",
+      "name": "OTTO 智能运营",
+      "path": "./otto-operations.html",
+      "view": "otto",
+      "description": "店铺与广告分析、优化规则、建议审核、处理记录及数据同步。新标签页打开。",
+      "category": "运营工作台",
+      "tags": [
+        "OTTO",
+        "优化规则",
+        "建议审核",
+        "公司内部"
+      ]
+    },
+    {
       "id": "otto-knowledge",
       "name": "OTTO 文档与问题库",
       "path": "./otto-knowledge.html",
@@ -37,20 +51,6 @@
         "width": 1,
         "height": 300
       }
-    },
-    {
-      "id": "otto-operations",
-      "name": "OTTO 智能运营",
-      "path": "./otto-operations.html",
-      "view": "otto",
-      "description": "店铺与广告分析、优化规则、建议审核、处理记录及数据同步。新标签页打开。",
-      "category": "运营工作台",
-      "tags": [
-        "OTTO",
-        "优化规则",
-        "建议审核",
-        "公司内部"
-      ]
     },
     {
       "id": "dashboard-2027",
