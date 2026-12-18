@@ -11,7 +11,7 @@
   let githubConfigured = false, repositoryHead = '', uploadContext = null, uploadBusy = false, deleteContext = null, deleteBusy = false, fileActionPreparing = false, publishTimer, publishGeneration = 0, dialogPublishSha = '', dialogPublishKind = 'save';
   const MAX_FILE_BYTES = 10 * 1024 * 1024;
   const ALLOWED_FILES = /\.(html?|pdf|txt|csv|xlsx?|docx|pptx|zip|png|jpe?g|webp|gif)$/i;
-  let favorites = new Set(), layout = read(LAYOUT_KEY) === 'grid' ? 'grid' : 'list', fileEditing=false, draggingFileId='', editingToolId='', editRequestId='', editExpectedHead='', toastTimer, sessionTimer, checkingSession = false, sessionUntil = 0, sessionGeneration = 0;
+  let favorites = new Set(), layout = read(LAYOUT_KEY) === 'grid' ? 'grid' : 'list', fileEditing=false, editingToolId='', editRequestId='', editExpectedHead='', suppressToolClickUntil=0, toastTimer, sessionTimer, checkingSession = false, sessionUntil = 0, sessionGeneration = 0;
   try { const saved = JSON.parse(read(FAVORITES_KEY) || '[]'); if (Array.isArray(saved)) favorites = new Set(saved.filter(x => typeof x === 'string')); } catch (_) {}
   if (read('icemen.navigation.favorite.price') === 'true' && read(FAVORITES_KEY) === null) favorites.add('price');
   const cards = new window.IcemenCards({request:requestApi, assetRequest:requestCardAsset, announce,
@@ -119,7 +119,7 @@
   function make(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
   const toolsEditButton=make('button','secondary-button','开启编辑');toolsEditButton.id='tools-edit-toggle';toolsEditButton.type='button';$('upload-create').after(toolsEditButton);
   toolsEditButton.onclick=()=>{fileEditing=!fileEditing;if(fileEditing)layout='grid';renderFiles();};
-  const toolDialog=make('dialog','cards-dialog');toolDialog.id='tool-card-editor';toolDialog.innerHTML='<form id="tool-card-form"><h2>编辑工具卡片</h2><label for="tool-card-name">名称</label><input id="tool-card-name" maxlength="120" required><label for="tool-card-description">卡片文字</label><textarea id="tool-card-description" rows="4" maxlength="2000"></textarea><label for="tool-card-width">卡片宽度</label><select id="tool-card-width"><option value="1">标准</option><option value="2">加宽</option><option value="3">整行</option></select><label for="tool-card-height">卡片高度</label><select id="tool-card-height"><option value="300">紧凑</option><option value="360">标准</option><option value="460">加高</option><option value="600">大卡片</option></select><p class="cards-feedback" id="tool-card-feedback" role="status"></p><div class="cards-dialog-actions"><button class="secondary-button" type="button" id="tool-card-cancel">取消</button><button class="primary-button" type="submit" id="tool-card-save">保存修改</button></div></form>';document.body.append(toolDialog);
+  const toolDialog=make('dialog','cards-dialog');toolDialog.id='tool-card-editor';toolDialog.innerHTML='<form id="tool-card-form"><h2>编辑工具卡片</h2><label for="tool-card-name">名称</label><input id="tool-card-name" maxlength="120" required><label for="tool-card-description">卡片文字</label><textarea id="tool-card-description" rows="4" maxlength="2000"></textarea><label for="tool-card-width">卡片宽度</label><select id="tool-card-width"><option value="4">标准</option><option value="6">中等</option><option value="8">加宽</option><option value="12">整行</option></select><label for="tool-card-height">卡片高度</label><select id="tool-card-height"><option value="300">紧凑</option><option value="360">标准</option><option value="460">加高</option><option value="600">大卡片</option></select><p class="cards-feedback" id="tool-card-feedback" role="status"></p><div class="cards-dialog-actions"><button class="secondary-button" type="button" id="tool-card-cancel">取消</button><button class="primary-button" type="submit" id="tool-card-save">保存修改</button></div></form>';document.body.append(toolDialog);
   $('tool-card-cancel').onclick=()=>{if(!fileActionBusy())toolDialog.close();};toolDialog.oncancel=e=>{if(fileActionBusy())e.preventDefault();};$('tool-card-form').onsubmit=e=>{e.preventDefault();saveToolEditor();};
   function fileArtwork(item) {
     if (item.id === 'otto-operations') return 'dashboard';
@@ -192,6 +192,38 @@
     try { localStorage.setItem(FAVORITES_KEY, JSON.stringify([...next])); favorites = next; renderFiles(); announce(next.has(id) ? '已加入收藏' : '已取消收藏'); }
     catch (_) { announce('浏览器未允许保存收藏，请检查本站存储权限。'); }
   }
+  function toolColumns(){return matchMedia('(max-width: 680px)').matches?4:matchMedia('(max-width: 1000px)').matches?8:12;}
+  function toolSpan(item){return Math.max(3,Math.min(toolColumns(),item.cardSize?.span||Math.max(1,Math.min(3,item.cardSize?.width||1))*4));}
+  function startToolMove(event,row,item){
+    if(!fileEditing||layout!=='grid'||fileActionBusy()||event.button!==0)return;
+    const grid=$('file-items'),origin=[...grid.children].map(card=>card.dataset.fileId),startX=event.clientX,startY=event.clientY;
+    let started=false,target=null,after=false,lastX=startX,lastY=startY,frame=0;
+    row.setPointerCapture(event.pointerId);
+    const update=()=>{frame=0;if(!started)return;grid.querySelectorAll('.is-drop-before,.is-drop-after').forEach(card=>card.classList.remove('is-drop-before','is-drop-after'));
+      const bounds=grid.getBoundingClientRect(),own=row.getBoundingClientRect();target=null;if(lastX<bounds.left-25||lastX>bounds.right+25||lastY<bounds.top-30||lastY>bounds.bottom+30||lastX>=own.left&&lastX<=own.right&&lastY>=own.top&&lastY<=own.bottom)return;
+      const choices=[...grid.querySelectorAll('.file-row')].filter(card=>card!==row&&!card.dataset.fileId.startsWith('builtin-')).map(card=>{const rect=card.getBoundingClientRect(),dx=Math.max(rect.left-lastX,0,lastX-rect.right),dy=Math.max(rect.top-lastY,0,lastY-rect.bottom);return {card,rect,distance:dx*dx+dy*dy};}).sort((a,b)=>a.distance-b.distance);
+      const choice=choices[0];if(!choice)return;target=choice.card;const sameRow=Math.abs(own.top-choice.rect.top)<30;
+      after=sameRow?lastX>choice.rect.left+choice.rect.width/2:lastY>choice.rect.top+choice.rect.height/2;target.classList.add(after?'is-drop-after':'is-drop-before');};
+    const move=e=>{if(e.pointerId!==event.pointerId)return;lastX=e.clientX;lastY=e.clientY;if(!started&&Math.hypot(lastX-startX,lastY-startY)<6)return;
+      if(!started){started=true;row.classList.add('is-moving');document.body.classList.add('tool-cards-moving');}e.preventDefault();if(!frame)frame=requestAnimationFrame(update);};
+    const finish=e=>{if(e.pointerId!==event.pointerId)return;cancelAnimationFrame(frame);if(started)update();row.removeEventListener('pointermove',move);row.removeEventListener('pointerup',finish);row.removeEventListener('pointercancel',finish);
+      row.classList.remove('is-moving');document.body.classList.remove('tool-cards-moving');grid.querySelectorAll('.is-drop-before,.is-drop-after').forEach(card=>card.classList.remove('is-drop-before','is-drop-after'));
+      if(row.hasPointerCapture(event.pointerId))row.releasePointerCapture(event.pointerId);if(!started)return;suppressToolClickUntil=performance.now()+350;
+      if(e.type==='pointerup'&&target){after?target.after(row):target.before(row);const next=[...grid.children].map(card=>card.dataset.fileId);if(next.some((id,index)=>id!==origin[index]))moveToolCard(item.id,target.dataset.fileId,after);}};
+    row.addEventListener('pointermove',move);row.addEventListener('pointerup',finish);row.addEventListener('pointercancel',finish);
+  }
+  function startToolResize(event,row,item){
+    if(!fileEditing||layout!=='grid'||fileActionBusy()||event.button!==0)return;event.preventDefault();event.stopPropagation();
+    const handle=event.currentTarget,grid=$('file-items'),columns=toolColumns(),gap=parseFloat(getComputedStyle(grid).columnGap)||0,step=(grid.clientWidth+gap)/columns;
+    const initial={width:item.cardSize?.width||1,span:toolSpan(item),height:item.cardSize?.height||Math.round(row.getBoundingClientRect().height)};
+    let size={...initial},frame=0,lastX=event.clientX,lastY=event.clientY;const startX=lastX,startY=lastY;handle.setPointerCapture(event.pointerId);row.classList.add('is-resizing');
+    const preview=()=>{frame=0;size={width:initial.width,span:Math.max(Math.min(3,columns),Math.min(columns,initial.span+Math.round((lastX-startX)/step))),height:Math.max(240,Math.min(900,Math.round((initial.height+lastY-startY)/10)*10))};row.style.gridColumn='span '+size.span;row.style.height=size.height+'px';};
+    const move=e=>{if(e.pointerId!==event.pointerId)return;lastX=e.clientX;lastY=e.clientY;e.preventDefault();if(!frame)frame=requestAnimationFrame(preview);};
+    const finish=e=>{if(e.pointerId!==event.pointerId)return;cancelAnimationFrame(frame);preview();handle.removeEventListener('pointermove',move);handle.removeEventListener('pointerup',finish);handle.removeEventListener('pointercancel',finish);
+      row.classList.remove('is-resizing');if(handle.hasPointerCapture(event.pointerId))handle.releasePointerCapture(event.pointerId);
+      if(e.type==='pointerup'&&(size.span!==initial.span||size.height!==initial.height))resizeToolCard(item.id,size);else{row.style.gridColumn='span '+initial.span;row.style.height=initial.height+'px';}};
+    handle.addEventListener('pointermove',move);handle.addEventListener('pointerup',finish);handle.addEventListener('pointercancel',finish);
+  }
   function createRow(item) {
     const row = make('article', 'file-row' + (selectedId === item.id ? ' is-selected' : '')); row.dataset.fileId = item.id; row.setAttribute('aria-label', item.name);
     row.dataset.artwork = fileArtwork(item);
@@ -206,31 +238,13 @@
     remove.type = 'button'; remove.setAttribute('aria-label', '删除' + item.name); remove.disabled = fileActionBusy();
     update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); actions.append(rename);if(!item.view)actions.append(update, remove);actions.append(star);
     row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) {if(item.view){$('details-panel').classList.remove('is-open');openTool(item);}else selectFile(item.id);} });
+    row.addEventListener('click',event=>{if(performance.now()<suppressToolClickUntil){event.preventDefault();event.stopImmediatePropagation();}},true);
     if(fileEditing&&layout==='grid'&&!item.id.startsWith('builtin-')){
-      const move=make('button','tool-move-handle','⠿ 移动'),resize=make('button','tool-resize-handle','↘');
-      move.type=resize.type='button';move.setAttribute('aria-label','拖动调整'+item.name+'的顺序');resize.setAttribute('aria-label','拖动调整'+item.name+'的大小');
-      move.title='按住并拖动，调整卡片顺序';resize.title='按住并拖动，调整卡片宽度与高度';
-      move.addEventListener('pointerdown',event=>{
-        if(event.button!==0||fileActionBusy())return;event.preventDefault();event.stopPropagation();move.setPointerCapture(event.pointerId);row.classList.add('is-moving');
-        let target=null,after=false;
-        const clear=()=>{document.querySelectorAll('.file-row.is-drop-target').forEach(node=>node.classList.remove('is-drop-target'));};
-        move.onpointermove=e=>{if(!move.hasPointerCapture(e.pointerId))return;clear();const hit=document.elementFromPoint(e.clientX,e.clientY)?.closest('.file-row');target=hit&&hit!==row&&!hit.dataset.fileId.startsWith('builtin-')?hit:null;if(target){const bounds=target.getBoundingClientRect();after=e.clientX>bounds.left+bounds.width/2;target.classList.add('is-drop-target');}};
-        const finish=e=>{move.onpointermove=null;move.onpointerup=null;move.onpointercancel=null;row.classList.remove('is-moving');clear();if(e.type==='pointerup'&&target)moveToolCard(item.id,target.dataset.fileId,after);};
-        move.onpointerup=finish;move.onpointercancel=finish;
-      });
-      resize.addEventListener('pointerdown',event=>{
-        if(event.button!==0||fileActionBusy())return;event.preventDefault();event.stopPropagation();resize.setPointerCapture(event.pointerId);row.classList.add('is-resizing');
-        const grid=$('file-items'),columns=matchMedia('(max-width: 680px)').matches?1:matchMedia('(max-width: 1000px)').matches?2:3;
-        const styles=getComputedStyle(grid),gap=parseFloat(styles.columnGap)||0,step=(grid.clientWidth+gap)/columns;
-        const initial={width:Math.min(columns,item.cardSize?.width||1),height:item.cardSize?.height||Math.round(row.getBoundingClientRect().height)};
-        let size={...initial};const startX=event.clientX,startY=event.clientY;
-        resize.onpointermove=e=>{if(!resize.hasPointerCapture(e.pointerId))return;size={width:Math.max(1,Math.min(columns,initial.width+Math.round((e.clientX-startX)/step))),height:Math.max(240,Math.min(720,Math.round((initial.height+e.clientY-startY)/10)*10))};row.style.gridColumn='span '+size.width;row.style.minHeight=size.height+'px';};
-        const finish=e=>{resize.onpointermove=null;resize.onpointerup=null;resize.onpointercancel=null;row.classList.remove('is-resizing');if(e.type==='pointerup'&&(size.width!==initial.width||size.height!==initial.height))resizeToolCard(item.id,size);else renderFiles();};
-        resize.onpointerup=finish;resize.onpointercancel=finish;
-      });
-      move.addEventListener('click',e=>e.stopPropagation());resize.addEventListener('click',e=>e.stopPropagation());row.append(move,resize);
+      const resize=make('button','tool-resize-handle','↘');resize.type='button';resize.setAttribute('aria-label','拖动调整'+item.name+'的大小');resize.title='拖动调整卡片宽度与高度';
+      resize.addEventListener('pointerdown',event=>startToolResize(event,row,item));resize.addEventListener('click',event=>event.stopPropagation());row.append(resize);
+      row.addEventListener('pointerdown',event=>{if(!event.target.closest('button,a,input,select,textarea'))startToolMove(event,row,item);});row.ondragstart=event=>event.preventDefault();
     }
-    if(layout==='grid'&&item.cardSize){row.style.gridColumn='span '+Math.max(1,Math.min(3,item.cardSize.width||1));row.style.minHeight=Math.max(240,Math.min(720,item.cardSize.height||360))+'px';}
+    if(layout==='grid'){row.style.gridColumn='span '+toolSpan(item);row.style.height=Math.max(240,Math.min(900,item.cardSize?.height||300))+'px';}
     return row;
   }
   function renderFiles() {
@@ -323,13 +337,16 @@
   function openToolEditor(moduleId){
     if(!unlocked||fileActionBusy())return;const item=modules.find(entry=>entry.id===moduleId);if(!item||item.id.startsWith('builtin-'))return;
     editingToolId=moduleId;editRequestId='';editExpectedHead='';$('tool-card-name').value=item.name;$('tool-card-description').value=item.description||'';
-    $('tool-card-width').value=String(item.cardSize?.width||1);$('tool-card-height').value=String(item.cardSize?.height||360);
+    const span=item.cardSize?.span||Math.max(1,Math.min(3,item.cardSize?.width||1))*4,width=$('tool-card-width'),height=$('tool-card-height');
+    width.querySelector('.custom-size')?.remove();height.querySelector('.custom-size')?.remove();
+    if(![4,6,8,12].includes(span)){const option=make('option','custom-size','自定义 · '+span+'/12');option.value=String(span);width.append(option);}width.value=String(span);
+    const currentHeight=item.cardSize?.height||360;if(![300,360,460,600].includes(currentHeight)){const option=make('option','custom-size','自定义 · '+currentHeight+'px');option.value=String(currentHeight);height.append(option);}height.value=String(currentHeight);
     $('tool-card-feedback').textContent='';toolDialog.showModal();$('tool-card-name').focus();
   }
   async function saveToolEditor(){
     if(!unlocked||fileActionBusy()||!editingToolId)return;
     const name=$('tool-card-name').value.trim(),description=$('tool-card-description').value.trim();if(!name){$('tool-card-feedback').textContent='请输入卡片名称。';return;}
-    const size={width:Number($('tool-card-width').value),height:Number($('tool-card-height').value)};
+    const size={width:Math.max(1,Math.min(3,Math.round(Number($('tool-card-width').value)/4))),span:Number($('tool-card-width').value),height:Number($('tool-card-height').value)};
     const generation=sessionGeneration;fileActionPreparing=true;$('tool-card-save').disabled=true;$('tool-card-feedback').textContent='正在保存到 GitHub…';renderFiles();
     try{
       if(!githubConfigured){const state=await requestApi('/api/github/status');if(!unlocked||generation!==sessionGeneration)return;githubConfigured=!!state.configured;
@@ -341,26 +358,18 @@
     }catch(error){if(unlocked&&generation===sessionGeneration){$('tool-card-feedback').textContent=error.message||'保存失败，请重试。';if(error.code==='head_changed'){editExpectedHead='';editRequestId='';}if(error.status===401)lock('登录已过期，请重新进入。');}}
     finally{fileActionPreparing=false;$('tool-card-save').disabled=false;if(unlocked)renderFiles();}
   }
-  async function moveToolCard(moduleId,targetId,after){
-    if(!unlocked||fileActionBusy())return;draggingFileId='';const generation=sessionGeneration;fileActionPreparing=true;renderFiles();
+  async function persistToolLayout(change,message){
+    if(!unlocked||fileActionBusy())return;const generation=sessionGeneration;fileActionPreparing=true;announce('正在保存布局…');
     try{
       if(!githubConfigured){const state=await requestApi('/api/github/status');if(!unlocked||generation!==sessionGeneration)return;githubConfigured=!!state.configured;if(!githubConfigured){announce('请先在设置中连接 GitHub 仓库。');return;}}
-      await loadRepositoryFiles();if(!unlocked||generation!==sessionGeneration)return;
-      const result=await requestApi('/api/files/rename',{moduleId,targetId,after,expectedHead:repositoryHead,requestId:crypto.randomUUID()},token,120000);
-      if(!unlocked||generation!==sessionGeneration)return;modules=normalizeModules({modules:result.modules});repositoryHead=result.sha;buildModules();announce('卡片位置已保存。');
-    }catch(error){if(unlocked&&generation===sessionGeneration)announce(error.message||'移动失败，请重试。');}
+      const latest=await requestApi('/api/files');if(!unlocked||generation!==sessionGeneration)return;
+      const result=await requestApi('/api/files/rename',{...change,expectedHead:latest.headSha,requestId:crypto.randomUUID()},token,120000);
+      if(!unlocked||generation!==sessionGeneration)return;modules=normalizeModules({modules:result.modules});repositoryHead=result.sha;buildModules();announce(message);
+    }catch(error){if(unlocked&&generation===sessionGeneration)announce(error.message||'布局保存失败，已恢复原位置。');}
     finally{fileActionPreparing=false;if(unlocked)renderFiles();}
   }
-  async function resizeToolCard(moduleId,size){
-    if(!unlocked||fileActionBusy())return;const generation=sessionGeneration;fileActionPreparing=true;renderFiles();
-    try{
-      if(!githubConfigured){const state=await requestApi('/api/github/status');if(!unlocked||generation!==sessionGeneration)return;githubConfigured=!!state.configured;if(!githubConfigured){announce('请先在设置中连接 GitHub 仓库。');return;}}
-      await loadRepositoryFiles();if(!unlocked||generation!==sessionGeneration)return;
-      const result=await requestApi('/api/files/rename',{moduleId,size,expectedHead:repositoryHead,requestId:crypto.randomUUID()},token,120000);
-      if(!unlocked||generation!==sessionGeneration)return;modules=normalizeModules({modules:result.modules});repositoryHead=result.sha;buildModules();announce('卡片大小已保存。');
-    }catch(error){if(unlocked&&generation===sessionGeneration)announce(error.message||'调整大小失败，请重试。');}
-    finally{fileActionPreparing=false;if(unlocked)renderFiles();}
-  }
+  function moveToolCard(moduleId,targetId,after){return persistToolLayout({moduleId,targetId,after},'卡片位置已保存。');}
+  function resizeToolCard(moduleId,size){return persistToolLayout({moduleId,size},'卡片大小已保存。');}
   async function refreshGitHubState() {
     const generation = sessionGeneration;
     try {

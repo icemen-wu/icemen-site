@@ -280,7 +280,7 @@ export class GitHubFiles {
     const name = body.name === undefined ? undefined : textField(body.name, '', 120, '名称');
     const description = body.description === undefined ? undefined : textField(body.description, '', 2000, '描述');
     const size = body.size;
-    if (size !== undefined && (!size || !Number.isInteger(size.width) || size.width < 1 || size.width > 3 || !Number.isInteger(size.height) || size.height < 240 || size.height > 720)) fail(400,'invalid_size','卡片尺寸无效。');
+    if (size !== undefined && (!size || !Number.isInteger(size.width) || size.width < 1 || size.width > 3 || (size.span !== undefined && (!Number.isInteger(size.span) || size.span < 3 || size.span > 12)) || !Number.isInteger(size.height) || size.height < 240 || size.height > 900)) fail(400,'invalid_size','卡片尺寸无效。');
     if (body.targetId !== undefined && (typeof body.targetId !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(body.targetId) || typeof body.after !== 'boolean')) fail(400,'invalid_target','移动位置无效。');
     if (name === undefined && description === undefined && size === undefined && body.targetId === undefined) fail(400,'invalid_request','请选择要修改的内容。');
     const identity = await fingerprint(encoder.encode(JSON.stringify({mode:'rename',moduleId:body.moduleId,name,description,size,targetId:body.targetId,after:body.after,expectedHead:body.expectedHead})));
@@ -297,7 +297,7 @@ export class GitHubFiles {
     if (!module) fail(404, 'module_not_found', '卡片已不存在，请刷新列表。');
     if(name !== undefined)module.name = name;
     if(description !== undefined)module.description = description;
-    if(size !== undefined)module.cardSize = {width:size.width,height:size.height};
+    if(size !== undefined)module.cardSize = {width:size.width,height:size.height,...(size.span===undefined?{}:{span:size.span})};
     if(body.targetId !== undefined){
       const target=modules.find(item=>item.id===body.targetId);
       if(!target || target.id===module.id)fail(400,'invalid_target','请选择另一张目标卡片。');

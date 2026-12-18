@@ -25,4 +25,7 @@ assert.equal(savedNavigation.modules[1].description,'新说明');
 assert.deepEqual(savedNavigation.modules[1].cardSize,{width:2,height:460});
 assert.deepEqual(await github.rename(request),result);
 await assert.rejects(()=>github.rename({...request,requestId:'invalid-size-123',size:{width:4,height:460}}),{code:'invalid_size'});
+const flexible=await github.rename({...request,requestId:'flexible-size-123',size:{width:2,span:7,height:530}});
+assert.deepEqual(flexible.module.cardSize,{width:2,span:7,height:530});
+await assert.rejects(()=>github.rename({...request,requestId:'invalid-span-123',size:{width:2,span:13,height:460}}),{code:'invalid_size'});
 console.log('PASS: tool card metadata, size and order are committed together with retry safety');
