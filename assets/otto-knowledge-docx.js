@@ -28,16 +28,19 @@
  async function build(input,language='original',{includeLinks=true,includeImages=true,isCancelled=()=>false}={}){
   const docs=Array.isArray(input)?input:[input],zh=language==='zh';if(!docs.length)throw Error('请选择需要下载的文档。');if(zh&&docs.some(d=>!d.bodyZh))throw Error('请先完成中文翻译。');
   const relationships=[{id:'styles',type:'styles',target:'styles.xml'}],media=[],parts=[];let sequence=0;
+  const targets=new Map();for(const [n,d]of docs.entries())for(const url of [d.url,...(d.aliases||[])])targets.set(C.articleUrl(url),'otto_article_'+n);
+  function hyperlink(link,label){const target=targets.get(C.articleUrl(link.url)),href=C.linkHref(link.url);if(!target&&!href)return '<w:r><w:t xml:space="preserve">'+xml(label)+'</w:t></w:r>';let attributes;if(target)attributes=' w:anchor="'+target+'"';else{const id='link'+(++sequence);relationships.push({id,type:'hyperlink',target:href,external:true});attributes=' r:id="'+id+'"';}return '<w:hyperlink'+attributes+'><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t xml:space="preserve">'+xml(label)+'</w:t></w:r></w:hyperlink>';}
   for(const [index,doc]of docs.entries()){
   if(isCancelled())return null;
-  parts.push(paragraph(zh?(doc.titleZh||doc.title):doc.title,'Title','',index>0));
+  parts.push(paragraph(zh?(doc.titleZh||doc.title):doc.title,'Title','<w:bookmarkStart w:id="'+index+'" w:name="otto_article_'+index+'"/><w:bookmarkEnd w:id="'+index+'"/>',index>0));
   parts.push(paragraph('分类：'+C.categoryName(doc.category)+'\n归档时间：'+(doc.capturedAt||'未提供'),'Metadata'));
   if(doc.missingAssets||!doc.assetsVerified)parts.push(paragraph(doc.missingAssets?'归档提示：有 '+doc.missingAssets+' 项图片或附件尚未保存。':'归档提示：图片及附件尚未核对完整。','Metadata'));
   for(const block of C.contentBlocks(doc,language,{includeImages})){
   if(block.type!=='image'){
-  for(const line of block.text.replace(/\r/g,'').split(/\n+/).filter(Boolean)){
+  for(const match of block.text.matchAll(/[^\r\n]+/g)){const line=match[0];
    const heading=line.length<100&&/^(?:\d+(?:\.\d+)*[.)、\s]|[一二三四五六七八九十]+[、.]|Overview:|概述[：:]|注意[：:]|Note:)/i.test(line);
-   parts.push(paragraph(line,heading?'Heading1':'Normal'));
+   const runs=block.type==='text'?C.inlineRuns(doc,language,block.start+match.index,block.start+match.index+line.length,includeLinks):[{text:line}];
+   parts.push(paragraph('',heading?'Heading1':'Normal',runs.map(r=>r.link?hyperlink(r.link,r.text):'<w:r><w:t xml:space="preserve">'+xml(r.text)+'</w:t></w:r>').join('')));
   }
   }else{const image=await normalizeImage(block.image),parsed=imageBytes(image);if(!parsed)continue;const n=++sequence,id='image'+n,target='media/image'+n+'.'+parsed.extension;
    media.push({name:'word/'+target,data:parsed.data});relationships.push({id,type:'image',target});
@@ -46,7 +49,7 @@
    if(image.alt)parts.push(paragraph(image.alt,'Caption'));
   }
   }
-  if(includeLinks&&doc.links?.length){parts.push(paragraph('文中链接与相关资料','Heading1'));for(const link of doc.links){if(!/^https:\/\//.test(link.url))continue;const id='link'+(++sequence);relationships.push({id,type:'hyperlink',target:link.url,external:true});parts.push(paragraph('', 'Normal','<w:hyperlink r:id="'+id+'"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t>'+xml(link.name||link.url)+'</w:t></w:r></w:hyperlink>'));}}
+  const related=C.relatedLinks(doc);if(includeLinks&&related.length){parts.push(paragraph('相关文章','Heading1'));for(const link of related){if(!C.linkHref(link.url))continue;parts.push(paragraph('','Normal',hyperlink(link,C.linkLabel(link,language))));}}
   parts.push(paragraph('来源：'+doc.url+'\n'+(zh?'中文辅助译文，业务规则以原文为准。':'OTTO 官方原文归档。'),'Metadata'));
   await new Promise(resolve=>setTimeout(resolve,0));
   }

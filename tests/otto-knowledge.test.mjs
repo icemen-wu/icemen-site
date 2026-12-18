@@ -5,6 +5,7 @@ import {pbkdf2Sync} from 'node:crypto';
 import worker,{AuthState} from '../auth-service/src/index.js';
 import {OttoKnowledgeState,normalizeArticle} from '../auth-service/src/otto-knowledge.js';
 import {nativeArticleBody} from '../tools/otto-native-text.mjs';
+import {nativeArticleLinks} from '../tools/otto-native-links.mjs';
 const C=globalThis.OttoKnowledgeCore;
 class Storage{
  values=new Map(); db=new DatabaseSync(':memory:');
@@ -20,6 +21,27 @@ function storage(){const s=new Storage();s.sql.exec=(sql,...params)=>{const p=s.
 const completion=text=>({choices:[{finish_reason:'stop',message:{content:text}}]});
 const source='https://account.otto.market/s/helpdesk',faq='https://account.otto.market/s/faq-overview';
 const doc={url:'https://account.otto.market/s/article/Returns',title:'Return shipping cost refund',body:'Customers receive a refund of the shipping cost when all products are returned.',category:'Returns',sources:[source],images:[],capturedAt:'2026-12-16T00:00:00Z'};
+test('source hyperlinks keep repeated inline labels separate from recommended articles',()=>{
+ const tree='0 group (文章)\n 1 hyperlink (链接) here Value: https://account.otto.market/s/article/First\n 2 hyperlink (链接) here Value: https://account.otto.market/s/article/Second\n3 group (区域) Chatter Publisher\n4 text (标题) You might also be interested in these articles\n 5 hyperlink (链接) Next article Value: https://account.otto.market/s/article/Next\n6 group (页脚)';
+ const links=nativeArticleLinks(tree,'Read here. Then here.');assert.deepEqual(links.map(l=>[l.kind,l.start]),[['inline',5],['inline',16],['related',undefined]]);
+});
+test('link translations align with saved Chinese, keep aliases local and reject stale updates',async()=>{
+ const {obj}=setup({run:async()=>completion(JSON.stringify({links:[{index:0,nameZh:'退货说明',textZh:'退货说明',occurrence:0},{index:1,nameZh:'外部指南'}]}))});
+ const body='Please read Returns for more information.',bodyZh='更多信息请阅读退货说明。',links=[{kind:'inline',name:'Returns',text:'Returns',start:12,url:doc.url},{kind:'related',name:'External guide',url:'https://example.test/guide'}];
+ const d=await normalizeArticle({...doc,body,bodyZh,links});await obj.ingest({documents:[d]});const translated=await obj.translate(d.id);assert.equal(translated.done,true);assert.equal(translated.document.bodyZh,bodyZh);assert.equal(C.inlineRuns(translated.document,'zh').find(r=>r.link).text,'退货说明');assert.equal(C.relatedLinks(translated.document).length,1);
+ assert.match(C.inlineHtml(translated.document,'zh'),/otto-knowledge\.html#url=/);assert.doesNotMatch(C.inlineHtml(translated.document,'zh'),/>Returns</);
+ assert.equal((await call(obj,'/api/knowledge/links',{id:d.id,hash:'stale',links:[]})).status,409);const update=await call(obj,'/api/knowledge/links',{id:d.id,hash:d.hash,links:translated.document.links});assert.equal(update.status,200);assert.equal(obj.document(d.id).bodyZh,bodyZh);
+});
+test('invalid AI link alignment cannot rewrite Chinese body or create a guessed hyperlink',async()=>{
+ const {obj}=setup({run:async()=>completion(JSON.stringify({links:[{index:0,nameZh:'说明',textZh:'不存在的文字'}]}))});const d=await normalizeArticle({...doc,bodyZh:'请阅读退货说明。',links:[{kind:'inline',name:'refund',text:'refund',start:20,url:doc.url}]});await obj.ingest({documents:[d]});const r=await obj.translate(d.id);assert.equal(r.done,false);assert.equal(r.document.bodyZh,d.bodyZh);assert.equal(C.linkRange(r.document,r.document.links[0],'zh'),null);
+});
+test('repeated Chinese labels cannot give two different hyperlinks the same text range',async()=>{
+ const {obj}=setup({run:async()=>completion(JSON.stringify({links:[{index:0,nameZh:'说明一',textZh:'这里',occurrence:0},{index:1,nameZh:'说明二',textZh:'这里',occurrence:0}]}))});
+ const d=await normalizeArticle({...doc,body:'Read here first, then here again.',bodyZh:'先读这里，再读这里。',links:[{kind:'inline',name:'here',text:'here',start:5,url:doc.url},{kind:'inline',name:'here',text:'here',start:22,url:doc.url+'-second'}]});await obj.ingest({documents:[d]});const r=await obj.translate(d.id);assert.equal(r.done,false);assert.equal(C.inlineRuns(r.document,'zh').filter(x=>x.link).length,1);
+ const duplicate={...r.document,links:r.document.links.map(l=>({...l,nameZh:'说明',textZh:'这里',startZh:2}))};assert.equal(C.linksTranslated(duplicate),false);
+ const normalized=await normalizeArticle(duplicate);assert.equal(C.linkRange(normalized,normalized.links[1],'zh'),null);
+ obj.env.AI.run=async()=>completion(JSON.stringify({links:[{index:1,nameZh:'说明二',textZh:'这里',occurrence:1}]}));const fixed=await obj.translate(d.id);assert.equal(fixed.done,true);assert.equal(C.inlineRuns(fixed.document,'zh').filter(x=>x.link).length,2);
+});
 test('native capture retains prose surrounding links, clauses and table cell relationships',()=>{
  const tree='0 group (文章)\n\t1 list item (列表项目) Further reasons appear in the Agreement, sections §14 and §15.\n\t\t2 hyperlink (链接) Agreement Value: https://account.otto.market/s/article/Agreement\n\t3 table (表格)\n\t\t4 data item (行)\n\t\t\t5 data item (项) Document\n\t\t\t6 data item (项) Allowed?\n\t\t7 data item (行)\n\t\t\t8 data item (项) Invoice\n\t\t\t9 data item (项) No\n\t10 image (图形) diagram\n11 group (区域) Chatter Publisher';
  const result=nativeArticleBody(tree);assert.match(result.body,/Further reasons.*§14 and §15/);assert.equal(result.body.match(/Agreement/g).length,1);assert.match(result.body,/Document \| Allowed\? \|\nInvoice \| No/);assert.equal(result.missingAssets,1);
@@ -102,7 +124,7 @@ test('all knowledge routes require the existing workspace session',async()=>{
  const s=storage(),salt='ab'.repeat(16),password='Test-only-password';let forwarded=0;
  const obj=new AuthState({storage:s,blockConcurrencyWhile:fn=>fn()},{INITIAL_PASSWORD_SALT:salt,INITIAL_PASSWORD_HASH:pbkdf2Sync(password,Buffer.from(salt,'hex'),100000,32,'sha256').toString('hex'),OTTO_KNOWLEDGE:{idFromName:n=>n,get:()=>({fetch:async()=>{forwarded++;return Response.json({ok:true});}})}});
  const env={AUTH_STATE:{idFromName:n=>n,get:()=>obj}};
- for(const [path,method]of [['/api/knowledge','GET'],['/api/knowledge/image','GET'],['/api/knowledge/import','POST'],['/api/knowledge/translate','POST']]){const r=await worker.fetch(new Request('https://api.icemen.bond'+path,{method,headers:{Origin:'https://icemen.bond','Content-Type':'application/json'},...(method==='POST'?{body:'{}'}:{})}),env);assert.equal(r.status,401);}
+ for(const [path,method]of [['/api/knowledge','GET'],['/api/knowledge/image','GET'],['/api/knowledge/import','POST'],['/api/knowledge/links','POST'],['/api/knowledge/translate','POST']]){const r=await worker.fetch(new Request('https://api.icemen.bond'+path,{method,headers:{Origin:'https://icemen.bond','Content-Type':'application/json'},...(method==='POST'?{body:'{}'}:{})}),env);assert.equal(r.status,401);}
  assert.equal(forwarded,0);
  const login=await worker.fetch(new Request('https://api.icemen.bond/api/login',{method:'POST',headers:{Origin:'https://icemen.bond','Content-Type':'application/json'},body:JSON.stringify({password})}),env);const {token}=await login.json();
  let release,started;const waiting=new Promise(r=>started=r);obj.env.OTTO_KNOWLEDGE.get=()=>({fetch:()=>{started();return new Promise(r=>release=r);}});

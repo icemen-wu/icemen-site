@@ -1,0 +1,11 @@
+{
+  "$schema": "../auth-service/node_modules/wrangler/config-schema.json",
+  "name": "icemen-otto-knowledge",
+  "main": "../auth-service/src/knowledge-worker.js",
+  "compatibility_date": "2025-01-01",
+  "workers_dev": true,
+  "ai": {"binding": "AI"},
+  "services": [{"binding": "AUTH_SERVICE", "service": "icemen-auth"}],
+  "durable_objects": {"bindings": [{"name": "OTTO_KNOWLEDGE", "class_name": "OttoKnowledgeState"}]},
+  "migrations": [{"tag": "v1-knowledge-service", "new_sqlite_classes": ["OttoKnowledgeState"]}]
+}

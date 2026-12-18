@@ -135,6 +135,7 @@ function route(request) {
     '/api/knowledge': 'GET',
     '/api/knowledge/image': 'GET',
     '/api/knowledge/import': 'POST',
+    '/api/knowledge/links': 'POST',
     '/api/knowledge/translate': 'POST',
   };
   const method = methods[pathname];

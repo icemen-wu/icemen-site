@@ -57,7 +57,15 @@ test('Word and HTML place figures between their source paragraphs in both langua
    assert.ok(output.indexOf(middle)<output.indexOf('Second figure'));
    assert.ok(output.indexOf('Second figure')<output.indexOf(last));
   }
-  const blocks=OttoKnowledgeCore.contentBlocks(doc,lang,{includeImages:false});assert.deepEqual(blocks,[{type:'text',text:lang==='zh'?doc.bodyZh:doc.body}]);
+  const body=lang==='zh'?doc.bodyZh:doc.body,blocks=OttoKnowledgeCore.contentBlocks(doc,lang,{includeImages:false});assert.deepEqual(blocks,[{type:'text',text:body,start:0,end:body.length}]);
+ }
+});
+test('inline hyperlinks retain Chinese text and navigate within combined HTML and Word',async()=>{
+ const target={...documents[1],id:'target',aliases:['https://account.otto.market/s/article/Alias']},source={...documents[0],id:'source',body:'Read the next article here, then continue.',bodyZh:'请阅读下一篇文章，然后继续。',links:[{kind:'inline',name:'next article',text:'next article',start:9,nameZh:'下一篇文章',textZh:'下一篇文章',startZh:3,url:target.aliases[0]},{kind:'related',name:'Related guide',nameZh:'相关指南',url:'https://example.test/guide'}]};
+ for(const lang of ['original','zh']){
+  const label=lang==='zh'?'下一篇文章':'next article',html=OttoKnowledgeCore.htmlExport([source,target],lang),files=unpack(await OttoKnowledgeDocx.build([source,target],lang)),xml=files.get('word/document.xml').toString();
+  assert.ok(html.includes('<a href="#target">'+label+'</a>'));assert.ok(xml.includes('<w:hyperlink w:anchor="otto_article_1">'));assert.ok(xml.includes(label));assert.ok(xml.indexOf(label)<xml.indexOf('then continue')||lang==='zh');
+  const plain=OttoKnowledgeCore.htmlExport([source,target],lang,{includeLinks:false}),word=unpack(await OttoKnowledgeDocx.build([source,target],lang,{includeLinks:false})).get('word/document.xml').toString();assert.doesNotMatch(plain,/<a href=/);assert.doesNotMatch(word,/<w:hyperlink/);assert.ok(plain.includes(label));
  }
 });
 
