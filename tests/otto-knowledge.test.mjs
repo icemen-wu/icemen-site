@@ -32,6 +32,11 @@ test('link translations align with saved Chinese, keep aliases local and reject 
  assert.match(C.inlineHtml(translated.document,'zh'),/otto-knowledge\.html#url=/);assert.doesNotMatch(C.inlineHtml(translated.document,'zh'),/>Returns</);
  assert.equal((await call(obj,'/api/knowledge/links',{id:d.id,hash:'stale',links:[]})).status,409);const update=await call(obj,'/api/knowledge/links',{id:d.id,hash:d.hash,links:translated.document.links});assert.equal(update.status,200);assert.equal(obj.document(d.id).bodyZh,bodyZh);
 });
+test('a plain heading with matching words cannot consume a later source hyperlink',()=>{
+ const body='Technical Requirements for Product Images\nOther requirements. See our Requirements for Product Images article.';
+ const tree='0 group (文章)\n\t1 text (文本) Technical Requirements for Product Images\n\t2 text (文本) Other requirements. See our \n\t3 hyperlink (链接) Requirements for Product Images Value: https://account.otto.market/s/article/Images\n\t4 text (文本)  article.\n5 group (区域) Chatter Publisher';
+ const links=nativeArticleLinks(tree,body);assert.equal(links.length,1);assert.equal(links[0].start,body.lastIndexOf('Requirements for Product Images'));
+});
 test('invalid AI link alignment cannot rewrite Chinese body or create a guessed hyperlink',async()=>{
  const {obj}=setup({run:async()=>completion(JSON.stringify({links:[{index:0,nameZh:'说明',textZh:'不存在的文字'}]}))});const d=await normalizeArticle({...doc,bodyZh:'请阅读退货说明。',links:[{kind:'inline',name:'refund',text:'refund',start:20,url:doc.url}]});await obj.ingest({documents:[d]});const r=await obj.translate(d.id);assert.equal(r.done,false);assert.equal(r.document.bodyZh,d.bodyZh);assert.equal(C.linkRange(r.document,r.document.links[0],'zh'),null);
 });

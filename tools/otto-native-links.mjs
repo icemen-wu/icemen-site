@@ -11,8 +11,12 @@ export function nativeArticleLinks(tree,body){
   const name=m[1].split(' Description: ')[0].trim(),description=m[1].match(/ Description: (https:\/\/account\.otto\.market\/s\/article\/[^\s]+)/)?.[1];let url=m[2];if(!name)continue;
   if(description&&url.startsWith('https://loop.usercontent.microsoft/'))url=description;
   if(i>=boundary){result.push({kind:'related',name,url});continue;}
-  let index=body.indexOf(name,cursor);
-  if(index<0){const normalized=body.replace(/\u00a0/g,' '),needle=name.replace(/\u00a0/g,' ');index=normalized.indexOf(needle,cursor);}
+  const normalized=body.replace(/\u00a0/g,' '),needle=name.replace(/\u00a0/g,' ');let anchor=cursor;
+  // A heading can contain the same words as a later hyperlink. Locate the
+  // preceding captured text span before choosing a repeated label.
+  for(let j=i-1;j>=Math.max(start,i-30);j--){if(/hyperlink \(链接\)/.test(lines[j]))break;const text=lines[j].match(/text \(文本\) (.+)$/)?.[1]?.replace(/\u00a0/g,' ');if(!text?.trim()||text.length>2000)continue;const at=normalized.indexOf(text,cursor);if(at>=0&&normalized.indexOf(text,at+1)<0){const end=at+text.length,next=normalized.indexOf(needle,end);if(next>=0&&next-end<500)anchor=end;break;}}
+  let index=body.indexOf(name,anchor);
+  if(index<0)index=normalized.indexOf(needle,anchor);
   if(index<0){if(!result.some(l=>l.kind==='inline'&&l.url===url))result.push({kind:'inline',name,url});continue;}
   result.push({kind:'inline',name,url,text:body.slice(index,index+name.length),start:index});cursor=index+name.length;
  }
