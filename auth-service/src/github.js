@@ -272,6 +272,35 @@ export class GitHubFiles {
     return { modules: snapshot.navigation.modules, headSha: snapshot.headSha };
   }
 
+  async rename(body) {
+    if (!body || typeof body !== 'object' || Array.isArray(body)) fail(400, 'invalid_request', '重命名请求无效。');
+    if (typeof body.moduleId !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(body.moduleId)) fail(400, 'invalid_module', '请选择要重命名的卡片。');
+    if (typeof body.requestId !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(body.requestId)) fail(400, 'invalid_request_id', '请求标识无效。');
+    if (typeof body.expectedHead !== 'string' || !SHA.test(body.expectedHead)) fail(400, 'invalid_head', '请刷新文件列表后重试。');
+    const name = textField(body.name, '', 120, '名称');
+    if (!name.trim()) fail(400, 'invalid_name', '请输入卡片名称。');
+    const identity = await fingerprint(encoder.encode(JSON.stringify({mode:'rename',moduleId:body.moduleId,name,expectedHead:body.expectedHead})));
+    const existing = await this.storage.get('fileUploadRequest:' + body.requestId);
+    if (existing) {
+      if (existing.fingerprint !== identity) fail(409, 'request_id_reused', '此请求标识已用于其他操作。');
+      if (existing.status === 'success') return existing.result;
+      const connection = await this.connection();
+      return this.resume(connection.token, existing);
+    }
+    const connection = await this.connection(), token = connection.token, snapshot = await this.snapshot(token);
+    if (snapshot.headSha !== body.expectedHead) fail(409, 'head_changed', '仓库已有新提交，请刷新后重新命名。');
+    const modules = snapshot.navigation.modules.map(item => ({...item})), module = modules.find(item => item.id === body.moduleId);
+    if (!module) fail(404, 'module_not_found', '卡片已不存在，请刷新列表。');
+    module.name = name.trim();
+    const commit = await this.api(token, 'GET', PREFIX + '/git/commits/' + snapshot.headSha);
+    const navigationBlob = await this.api(token, 'POST', PREFIX + '/git/blobs', {content:utf8Base64(JSON.stringify({...snapshot.navigation,modules},null,2)+'\n'),encoding:'base64'});
+    const tree = await this.api(token, 'POST', PREFIX + '/git/trees', {base_tree:sha(commit?.tree?.sha),tree:[{path:'navigation.json',mode:'100644',type:'blob',sha:sha(navigationBlob?.sha)}]});
+    const created = await this.api(token, 'POST', PREFIX + '/git/commits', {message:'Rename '+body.moduleId+' from ICEMEN workspace',tree:sha(tree?.sha),parents:[snapshot.headSha]});
+    const commitSha = sha(created?.sha),record={requestId:body.requestId,fingerprint:identity,status:'prepared',createdAt:Date.now(),baseHead:snapshot.headSha,commitSha,result:{ok:true,sha:commitSha,module,mode:'rename',publishStatus:'pending'}};
+    await this.saveRecord(record);
+    return this.resume(token,record);
+  }
+
   async saveRecord(record) {
     const saved = await this.storage.get('fileUploadRequestIds');
     const previous = Array.isArray(saved) ? saved : [];

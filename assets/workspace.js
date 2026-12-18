@@ -196,10 +196,11 @@
     link.addEventListener('click',event=>openModule(event,item));
     if(item.view){row.classList.add('file-tool');select.setAttribute('aria-label','打开'+item.name);select.removeAttribute('aria-pressed');}
     const star = make('button', 'icon-button favorite-button' + (favorites.has(item.id) ? ' is-favorite' : '')); star.type = 'button'; star.title = favorites.has(item.id) ? '取消收藏' : '收藏'; star.setAttribute('aria-label', (favorites.has(item.id) ? '取消收藏' : '收藏') + item.name); star.setAttribute('aria-pressed', String(favorites.has(item.id))); star.append(icon('star')); star.addEventListener('click', () => toggleFavorite(item.id));
-    const actions = make('div', 'file-actions'), update = make('button', 'file-update', '更新'), remove = make('button', 'file-update file-delete', '删除');
+    const actions = make('div', 'file-actions'), rename = make('button', 'file-update', '重命名'), update = make('button', 'file-update', '更新'), remove = make('button', 'file-update file-delete', '删除');
+    rename.type='button';rename.setAttribute('aria-label','重命名'+item.name);rename.disabled=fileActionBusy();rename.addEventListener('click',()=>renameFile(item.id));
     update.type = 'button'; update.setAttribute('aria-label', '更新' + item.name); update.disabled = fileActionBusy();
     remove.type = 'button'; remove.setAttribute('aria-label', '删除' + item.name); remove.disabled = fileActionBusy();
-    update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); if(!item.view)actions.append(update, remove);actions.append(star);
+    update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); actions.append(rename);if(!item.view)actions.append(update, remove);actions.append(star);
     row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) {if(item.view){$('details-panel').classList.remove('is-open');openTool(item);}else selectFile(item.id);} }); return row;
   }
   function renderFiles() {
@@ -288,6 +289,23 @@
     if (!unlocked || generation !== sessionGeneration || checkedToken !== token) return result;
     modules = normalizeModules({modules:result.modules}); repositoryHead = result.headSha; buildModules(); renderFiles(); loadModulePasswordState().catch(()=>{});
     return result;
+  }
+  async function renameFile(moduleId){
+    if(!unlocked||fileActionBusy())return;
+    const current=modules.find(item=>item.id===moduleId);if(!current)return;
+    const entered=prompt('卡片新名称',current.name);if(entered===null)return;
+    const name=entered.trim();if(!name||name===current.name)return;
+    if(name.length>120){announce('名称不能超过 120 个字符。');return;}
+    const generation=sessionGeneration;fileActionPreparing=true;renderFiles();
+    try{
+      if(!githubConfigured){const state=await requestApi('/api/github/status');if(!unlocked||generation!==sessionGeneration)return;githubConfigured=!!state.configured;
+        if(!githubConfigured){route('settings');$('github-message').textContent='请先连接 GitHub 仓库，再修改工具卡片名称。';return;}}
+      await loadRepositoryFiles();if(!unlocked||generation!==sessionGeneration)return;
+      const result=await requestApi('/api/files/rename',{moduleId,name,expectedHead:repositoryHead,requestId:crypto.randomUUID()});
+      if(!unlocked||generation!==sessionGeneration)return;
+      modules=modules.map(item=>item.id===moduleId?{...item,name:result.module.name}:item);repositoryHead=result.sha;buildModules();renderFiles();announce('名称已保存，网页发布后在其他设备可见。');
+    }catch(error){if(unlocked&&generation===sessionGeneration){announce(error.message||'重命名失败，请稍后重试。');if(error.status===401)lock('登录已过期，请重新进入。');}}
+    finally{fileActionPreparing=false;if(unlocked)renderFiles();}
   }
   async function refreshGitHubState() {
     const generation = sessionGeneration;
