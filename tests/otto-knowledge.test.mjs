@@ -84,6 +84,15 @@ test('image paragraph placement survives import, metadata reads and byte-inclusi
  }
  const dirty=await normalizeArticle({...doc,images:[{placement:{original:{edge:'invalid',after:4},zh:{edge:'start'},script:'<script>'}}]});assert.deepEqual(dirty.images[0].placement,{zh:{edge:'start'}});
 });
+test('a verified independent source can repair an incorrect alias without replacing the original article',async()=>{
+ const {obj}=setup(),url=doc.url+'-independent';const original=await normalizeArticle({...doc,aliases:[url],bodyZh:'已核验的原文章译文。',images:[{data:'data:image/png;base64,YQ=='}]});await obj.ingest({documents:[original]});
+ const independent=await normalizeArticle({...doc,url,title:'Independent source',body:'This is a separate source article with different guidance.'});
+ await assert.rejects(()=>obj.ingest({documents:[independent],detachAliases:[doc.url]}),{code:'invalid_alias_repair'});
+ await assert.rejects(()=>obj.ingest({documents:[original],detachAliases:[doc.url]}),{code:'canonical_alias_repair'});
+ await obj.ingest({documents:[independent],detachAliases:[url]});assert.equal((await obj.status()).total,2);
+ const read=await (await call(obj,'/api/knowledge?url='+encodeURIComponent(url))).json();assert.equal(read.document.id,independent.id);assert.equal(read.document.body,independent.body);
+ const previous=obj.document(original.id);assert.equal(previous.body,original.body);assert.equal(previous.bodyZh,original.bodyZh);assert.equal(previous.aliases.includes(url),false);assert.equal(obj.rows('SELECT payload FROM images WHERE id=?',original.id).length,1);
+});
 test('adding archived images reduces known missing assets while preserving unresolved attachments',async()=>{
  const {obj}=setup();const d=await normalizeArticle({...doc,missingAssets:4,assetsVerified:false});await obj.ingest({documents:[d]});
  await obj.ingest({documents:[{...d,missingAssets:0,images:[{data:'data:image/png;base64,YQ=='}]}]});assert.equal(obj.document(d.id).missingAssets,3);

@@ -93,7 +93,11 @@ export class OttoKnowledgeState{
  async ingest(input){
   if(!Array.isArray(input.documents)||!input.documents.length||input.documents.length>25)fail(400,'invalid_import','每批可导入 1–25 篇文档。');
   const documents=await Promise.all(input.documents.map(normalizeArticle));
-  this.ctx.storage.transactionSync(()=>{for(const d of documents){
+  const detached=Array.isArray(input.detachAliases)?[...new Set(input.detachAliases.map(sourceUrl))]:[];
+  if(detached.some(url=>!url||!documents.some(d=>d.url===url)||documents.some(d=>d.url!==url&&d.aliases.includes(url))))fail(400,'invalid_alias_repair','仅可修正本批独立来源文章的别名。');
+  this.ctx.storage.transactionSync(()=>{
+   for(const url of detached){const old=this.rows('SELECT a.id,a.url,a.record FROM aliases x JOIN articles a ON a.id=x.id WHERE x.url=?',url)[0];if(!old)continue;if(old.url===url)fail(400,'canonical_alias_repair','不能移除文章的原始地址。');const record=JSON.parse(old.record);record.aliases=(record.aliases||[]).filter(alias=>alias!==url);this.sql.exec('UPDATE articles SET record=? WHERE id=?',JSON.stringify(record),old.id);this.sql.exec('DELETE FROM aliases WHERE url=? AND id=?',url,old.id);}
+   for(const d of documents){
    const alias=this.rows('SELECT a.id,a.url FROM aliases x JOIN articles a ON a.id=x.id WHERE x.url=?',d.url)[0],same=this.rows('SELECT id,url FROM articles WHERE hash=?',d.hash)[0];if(alias){d.aliases.push(d.url);d.id=alias.id;d.url=alias.url;}else if(same){d.aliases.push(d.url);d.id=same.id;d.url=same.url;}
    const old=this.rows('SELECT hash,title_zh,body_zh,record FROM articles WHERE id=?',d.id)[0],unchanged=old?.hash===d.hash;
    if(old){
