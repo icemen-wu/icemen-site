@@ -6,6 +6,7 @@ import { handleWorkspaceData,hasAnalyticsAccess } from './workspace-data.js';
 import { handleOtto, isOttoError } from './otto-data.js';
 import { handleOttoAnalysis } from './otto-analysis.js';
 import { handleOttoOperations } from './otto-operations.js';
+import { handleModulePasswords } from './module-passwords.js';
 export { OttoKnowledgeState } from './otto-knowledge.js';
 
 const ALLOWED_ORIGINS = new Set([
@@ -101,6 +102,8 @@ function route(request) {
     '/api/cards/icons': 'POST',
     '/api/cards/asset/start': 'POST',
     '/api/cards/asset/chunk': 'POST',
+    '/api/module-passwords': ['GET', 'POST'],
+    '/api/module-password/access': 'POST',
     '/api/workspace/profile': ['GET', 'POST'],
     '/api/analytics': 'GET',
     '/api/analytics/sync': 'POST',
@@ -343,6 +346,22 @@ export class AuthState {
     return { token: body + '.' + base64url(new Uint8Array(signature)), expiresAt };
   }
 
+  async makeModuleToken(moduleId, revision) {
+    const now = Date.now(), expiresAt = now + SESSION_MS;
+    const body = base64url(encoder.encode(JSON.stringify({kind:'module',moduleId,revision,issuedAt:now,expiresAt,nonce:randomHex(16)})));
+    const signature = await crypto.subtle.sign('HMAC', await this.signingKey(), encoder.encode(body));
+    return body + '.' + base64url(new Uint8Array(signature));
+  }
+
+  async verifyModuleToken(moduleId, token, revision) {
+    try {
+      const parts = String(token).split('.'); if(parts.length!==2)return false;
+      const valid = await crypto.subtle.verify('HMAC', await this.signingKey(), decodeBase64url(parts[1]), encoder.encode(parts[0])); if(!valid)return false;
+      const data = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(decodeBase64url(parts[0])));
+      return data.kind==='module'&&data.moduleId===moduleId&&data.revision===revision&&Number.isSafeInteger(data.expiresAt)&&data.expiresAt>Date.now();
+    } catch (_) { return false; }
+  }
+
   async session(request) {
     const authorization = request.headers.get('Authorization') || '';
     const match = /^Bearer ([A-Za-z0-9_.-]+)$/.exec(authorization);
@@ -373,6 +392,14 @@ export class AuthState {
         await this.ctx.storage.put('otto:operations:access',value);
       }
       return jsonResponse(request,{token:value.token,expiresAt:value.expiresAt});
+    }
+    if (pathname === '/api/module-passwords' || pathname === '/api/module-password/access') {
+      return handleModulePasswords(request, this.ctx, {
+        readJson:value=>readJson(value, 8192), fail:(status,code,message)=>{throw new ApiError(status,code,message);},
+        json:(data,status=200)=>jsonResponse(request,data,status), session:requestValue=>this.session(requestValue),
+        makeToken:(moduleId,revision)=>this.makeModuleToken(moduleId,revision),
+        verifyToken:(moduleId,value,revision)=>this.verifyModuleToken(moduleId,value,revision),
+      });
     }
     if (pathname === '/api/otto/operations') {
       const value=await this.ctx.storage.get('otto:operations:access');

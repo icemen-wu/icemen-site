@@ -5,7 +5,7 @@
   const views = {home:'home',all:'tools',analytics:'analytics',favorites:'favorites',settings:'settings'};
   const hashView = () => Object.keys(views).find(view => '#'+views[view] === location.hash) || 'home';
   const read = key => { try { return localStorage.getItem(key); } catch (_) { return null; } };
-  let modules = [], apiBase = '', configLoaded = false, unlocked = false, activeView = 'home', selectedId = '', token = '';
+  let modules = [], apiBase = '', configLoaded = false, unlocked = false, activeView = 'home', selectedId = '', token = '', modulePasswordState = {revision:0,items:{}};
   let analyticsAccess='',analyticsAccessPending=null;
   let operationsAccess='',operationsAccessPending=null;
   let githubConfigured = false, repositoryHead = '', uploadContext = null, uploadBusy = false, deleteContext = null, deleteBusy = false, fileActionPreparing = false, publishTimer, publishGeneration = 0, dialogPublishSha = '', dialogPublishKind = 'save';
@@ -58,6 +58,42 @@
       if (error.name === 'AbortError' || error instanceof TypeError) throw new Error('无法连接服务，请检查网络后重试。');
       throw error;
     } finally { clearTimeout(timeout); }
+  }
+  async function loadModulePasswordState() {
+    const result = await requestApi('/api/module-passwords');
+    modulePasswordState = result && typeof result === 'object' ? result : {revision:0,items:{}};
+    return modulePasswordState;
+  }
+  function renderModulePasswordRows() {
+    const list = $('module-password-list'); list.replaceChildren();
+    for (const item of modules) {
+      const protectedModule = !!modulePasswordState.items?.[item.id]?.protected;
+      const row = make('div','module-password-row'); row.dataset.moduleId=item.id;
+      const title=make('div'); title.append(make('strong','',item.name),make('small','',item.path.replace(/^\.\//,'')));
+      const mode=document.createElement('select'); mode.dataset.moduleMode=''; mode.setAttribute('aria-label',item.name+'访问方式'); mode.innerHTML='<option value="public">公开访问（无口令）</option><option value="protected">需要口令</option>'; mode.value=protectedModule?'protected':'public';
+      const input=document.createElement('input'); input.type='password'; input.maxLength=64; input.autocomplete='new-password'; input.dataset.modulePassword=''; input.placeholder=protectedModule?'输入新口令；留空保持原口令':'设置口令（留空保持公开）'; input.disabled=!protectedModule;
+      mode.onchange=()=>{input.disabled=mode.value!=='protected';if(mode.value==='public')input.value='';};
+      row.append(title,mode,input);list.append(row);
+    }
+  }
+  async function openModulePasswords() {
+    if (!unlocked) return; const dialog=$('module-password-dialog'); $('module-password-feedback').textContent='正在读取模块状态…'; $('module-password-save').disabled=true;
+    try { await loadModulePasswordState(); renderModulePasswordRows(); $('module-password-feedback').textContent='公开访问表示无需口令；设置口令后，模块链接会先显示验证页。'; dialog.showModal(); }
+    catch(error){ $('module-password-feedback').textContent=error.message; if(error.status===401)lock('登录已过期，请重新进入。'); }
+    finally { $('module-password-save').disabled=false; }
+  }
+  async function saveModulePasswords() {
+    if (!unlocked) return; const dialog=$('module-password-dialog'),button=$('module-password-save'); button.disabled=true; dialog.setAttribute('aria-busy','true'); $('module-password-feedback').textContent='正在保存…';
+    try {
+      for (const row of dialog.querySelectorAll('.module-password-row')) {
+        const mode=row.querySelector('[data-module-mode]').value,input=row.querySelector('[data-module-password]'),protectedNow=!!modulePasswordState.items?.[row.dataset.moduleId]?.protected;
+        if(mode==='protected'&&!protectedNow&&!input.value)throw new Error('请为要保护的模块设置口令，或选择公开访问。');
+        const body={moduleId:row.dataset.moduleId}; if(mode==='public')body.password=''; else if(input.value)body.password=input.value;
+        const result=await requestApi('/api/module-passwords',body); modulePasswordState=result;
+      }
+      $('module-password-feedback').textContent='模块口令已保存。清空为公开访问后，新的链接访问无需输入口令。'; dialog.close();
+    } catch(error){ $('module-password-feedback').textContent=error.message; if(error.status===401)lock('登录已过期，请重新进入。'); }
+    finally {button.disabled=false;dialog.removeAttribute('aria-busy');}
   }
   async function checkSession() {
     if (!unlocked) return;
@@ -220,6 +256,9 @@
     } finally { submit.disabled = false; }
   });
   $('access-logout').addEventListener('click', () => { lock(); $('access-password').focus(); });
+  $('module-passwords-open').addEventListener('click', openModulePasswords);
+  $('module-password-save').addEventListener('click', saveModulePasswords);
+  ['module-password-cancel','module-password-close'].forEach(id => $(id).addEventListener('click', () => $('module-password-dialog').close()));
   function passwordError(id,message) { $(id).setAttribute('aria-invalid','true'); $('password-message').textContent = message; $(id).focus(); }
   ['current-password','new-password','confirm-password'].forEach(id => $(id).addEventListener('input', () => { $(id).removeAttribute('aria-invalid'); $('password-message').textContent = ''; }));
   $('password-form').addEventListener('submit', async event => {
@@ -247,7 +286,7 @@
     const generation = sessionGeneration, checkedToken = token;
     const result = await requestApi('/api/files');
     if (!unlocked || generation !== sessionGeneration || checkedToken !== token) return result;
-    modules = normalizeModules({modules:result.modules}); repositoryHead = result.headSha; buildModules(); renderFiles();
+    modules = normalizeModules({modules:result.modules}); repositoryHead = result.headSha; buildModules(); renderFiles(); loadModulePasswordState().catch(()=>{});
     return result;
   }
   async function refreshGitHubState() {

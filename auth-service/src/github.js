@@ -80,6 +80,18 @@ function utf8Base64(value) {
   return base64(encoder.encode(value));
 }
 
+function injectModuleGate(contentBase64, moduleId, path) {
+  if (!/\.html?$/i.test(path)) return contentBase64;
+  let html;
+  try { html = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(decodeBase64(contentBase64, MAX_FILE_BYTES)); }
+  catch (_) { return contentBase64; }
+  if (/module-gate\.js/i.test(html)) return contentBase64;
+  const nested = path.toLowerCase().startsWith('files/'), prefix = nested ? '../' : './';
+  const tag = `<script src="${prefix}assets/module-gate.js?v=20261218-1" data-module-id="${moduleId}" data-config="${prefix}site-config.json" defer></script>`;
+  const next = html.replace(/<head\b[^>]*>/i, match => match + tag);
+  return next === html ? contentBase64 : utf8Base64(next);
+}
+
 function decodeBase64(value, maxBytes) {
   if (typeof value === 'string' && value.length > 4 * Math.ceil(maxBytes / 3)) {
     fail(413, 'file_too_large', '文件不能超过 10 MiB。');
@@ -354,9 +366,10 @@ export class GitHubFiles {
       module.description = textField(body.description, module.description || '', 2000, '描述');
       module.category = textField(body.category, module.category || '工具与资料', 80, '分类');
     }
-    const fileContent = body.mode === 'update' && module.id === 'price' && path === '价格测算表.html'
+    let fileContent = body.mode === 'update' && module.id === 'price' && path === '价格测算表.html'
       ? preserveCalculatorSync(body.contentBase64)
       : body.contentBase64;
+    fileContent = injectModuleGate(fileContent, module.id, path);
     const commit = await this.api(token, 'GET', PREFIX + '/git/commits/' + snapshot.headSha);
     const baseTree = sha(commit?.tree?.sha);
     const fileBlob = await this.api(token, 'POST', PREFIX + '/git/blobs', { content: fileContent, encoding: 'base64' });
