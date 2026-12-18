@@ -277,9 +277,13 @@ export class GitHubFiles {
     if (typeof body.moduleId !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(body.moduleId)) fail(400, 'invalid_module', '请选择要重命名的卡片。');
     if (typeof body.requestId !== 'string' || !/^[A-Za-z0-9_-]{8,128}$/.test(body.requestId)) fail(400, 'invalid_request_id', '请求标识无效。');
     if (typeof body.expectedHead !== 'string' || !SHA.test(body.expectedHead)) fail(400, 'invalid_head', '请刷新文件列表后重试。');
-    const name = textField(body.name, '', 120, '名称');
-    if (!name.trim()) fail(400, 'invalid_name', '请输入卡片名称。');
-    const identity = await fingerprint(encoder.encode(JSON.stringify({mode:'rename',moduleId:body.moduleId,name,expectedHead:body.expectedHead})));
+    const name = body.name === undefined ? undefined : textField(body.name, '', 120, '名称');
+    const description = body.description === undefined ? undefined : textField(body.description, '', 2000, '描述');
+    const size = body.size;
+    if (size !== undefined && (!size || !Number.isInteger(size.width) || size.width < 1 || size.width > 3 || !Number.isInteger(size.height) || size.height < 240 || size.height > 720)) fail(400,'invalid_size','卡片尺寸无效。');
+    if (body.targetId !== undefined && (typeof body.targetId !== 'string' || !/^[a-z0-9][a-z0-9-]*$/.test(body.targetId) || typeof body.after !== 'boolean')) fail(400,'invalid_target','移动位置无效。');
+    if (name === undefined && description === undefined && size === undefined && body.targetId === undefined) fail(400,'invalid_request','请选择要修改的内容。');
+    const identity = await fingerprint(encoder.encode(JSON.stringify({mode:'rename',moduleId:body.moduleId,name,description,size,targetId:body.targetId,after:body.after,expectedHead:body.expectedHead})));
     const existing = await this.storage.get('fileUploadRequest:' + body.requestId);
     if (existing) {
       if (existing.fingerprint !== identity) fail(409, 'request_id_reused', '此请求标识已用于其他操作。');
@@ -291,12 +295,20 @@ export class GitHubFiles {
     if (snapshot.headSha !== body.expectedHead) fail(409, 'head_changed', '仓库已有新提交，请刷新后重新命名。');
     const modules = snapshot.navigation.modules.map(item => ({...item})), module = modules.find(item => item.id === body.moduleId);
     if (!module) fail(404, 'module_not_found', '卡片已不存在，请刷新列表。');
-    module.name = name.trim();
+    if(name !== undefined)module.name = name;
+    if(description !== undefined)module.description = description;
+    if(size !== undefined)module.cardSize = {width:size.width,height:size.height};
+    if(body.targetId !== undefined){
+      const target=modules.find(item=>item.id===body.targetId);
+      if(!target || target.id===module.id)fail(400,'invalid_target','请选择另一张目标卡片。');
+      modules.splice(modules.indexOf(module),1);
+      modules.splice(modules.indexOf(target)+(body.after?1:0),0,module);
+    }
     const commit = await this.api(token, 'GET', PREFIX + '/git/commits/' + snapshot.headSha);
     const navigationBlob = await this.api(token, 'POST', PREFIX + '/git/blobs', {content:utf8Base64(JSON.stringify({...snapshot.navigation,modules},null,2)+'\n'),encoding:'base64'});
     const tree = await this.api(token, 'POST', PREFIX + '/git/trees', {base_tree:sha(commit?.tree?.sha),tree:[{path:'navigation.json',mode:'100644',type:'blob',sha:sha(navigationBlob?.sha)}]});
-    const created = await this.api(token, 'POST', PREFIX + '/git/commits', {message:'Rename '+body.moduleId+' from ICEMEN workspace',tree:sha(tree?.sha),parents:[snapshot.headSha]});
-    const commitSha = sha(created?.sha),record={requestId:body.requestId,fingerprint:identity,status:'prepared',createdAt:Date.now(),baseHead:snapshot.headSha,commitSha,result:{ok:true,sha:commitSha,module,mode:'rename',publishStatus:'pending'}};
+    const created = await this.api(token, 'POST', PREFIX + '/git/commits', {message:'Edit '+body.moduleId+' from ICEMEN workspace',tree:sha(tree?.sha),parents:[snapshot.headSha]});
+    const commitSha = sha(created?.sha),record={requestId:body.requestId,fingerprint:identity,status:'prepared',createdAt:Date.now(),baseHead:snapshot.headSha,commitSha,result:{ok:true,sha:commitSha,module,modules,mode:'rename',publishStatus:'pending'}};
     await this.saveRecord(record);
     return this.resume(token,record);
   }
