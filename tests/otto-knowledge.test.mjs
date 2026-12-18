@@ -31,6 +31,14 @@ test('article metadata excludes image bytes; images are fetched separately or em
  const exported=await (await call(obj,'/api/knowledge?id='+d.id+'&includeImages=1')).json();assert.equal(exported.document.images[0].data,d.images[0].data);
  assert.equal((await call(obj,'/api/knowledge/image?id='+d.id+'&position=-1')).status,400);assert.equal((await call(obj,'/api/knowledge/image?id='+d.id+'&position=1')).status,404);
 });
+test('image paragraph placement survives import, metadata reads and byte-inclusive downloads',async()=>{
+ const {obj}=setup(),placement={original:{after:'Customers receive\n\n'},zh:{before:'\n结尾段落。'}};
+ const d=await normalizeArticle({...doc,images:[{data:'data:image/png;base64,YQ==',placement}]});await obj.ingest({documents:[d]});
+ for(const suffix of ['', '&includeImages=1']){
+  const read=await (await call(obj,'/api/knowledge?id='+d.id+suffix)).json();assert.deepEqual(read.document.images[0].placement,placement);assert.equal(read.document.images[0].position,0);
+ }
+ const dirty=await normalizeArticle({...doc,images:[{placement:{original:{edge:'invalid',after:4},zh:{edge:'start'},script:'<script>'}}]});assert.deepEqual(dirty.images[0].placement,{zh:{edge:'start'}});
+});
 function setup(ai){const store=storage(),obj=new OttoKnowledgeState({storage:store},{AI:ai});return {obj,store};}
 async function call(obj,path,body){return obj.fetch(new Request('https://api.icemen.bond'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{})}));}
 test('imports, aliases, Chinese search, complete coverage and translation invalidation',async()=>{

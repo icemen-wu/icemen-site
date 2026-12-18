@@ -33,15 +33,18 @@
   parts.push(paragraph(zh?(doc.titleZh||doc.title):doc.title,'Title','',index>0));
   parts.push(paragraph('分类：'+C.categoryName(doc.category)+'\n归档时间：'+(doc.capturedAt||'未提供'),'Metadata'));
   if(doc.missingAssets||!doc.assetsVerified)parts.push(paragraph(doc.missingAssets?'归档提示：有 '+doc.missingAssets+' 项图片或附件尚未保存。':'归档提示：图片及附件尚未核对完整。','Metadata'));
-  for(const line of String(zh?doc.bodyZh:doc.body).replace(/\r/g,'').split(/\n+/).filter(Boolean)){
+  for(const block of C.contentBlocks(doc,language,{includeImages})){
+  if(block.type!=='image'){
+  for(const line of block.text.replace(/\r/g,'').split(/\n+/).filter(Boolean)){
    const heading=line.length<100&&/^(?:\d+(?:\.\d+)*[.)、\s]|[一二三四五六七八九十]+[、.]|Overview:|概述[：:]|注意[：:]|Note:)/i.test(line);
    parts.push(paragraph(line,heading?'Heading1':'Normal'));
   }
-  if(includeImages)for(const raw of doc.images||[]){const image=await normalizeImage(raw),parsed=imageBytes(image);if(!parsed)continue;const n=++sequence,id='image'+n,target='media/image'+n+'.'+parsed.extension;
+  }else{const image=await normalizeImage(block.image),parsed=imageBytes(image);if(!parsed)continue;const n=++sequence,id='image'+n,target='media/image'+n+'.'+parsed.extension;
    media.push({name:'word/'+target,data:parsed.data});relationships.push({id,type:'image',target});
    const scale=Math.min(1,624/parsed.width,760/parsed.height),cx=Math.round(parsed.width*scale*9525),cy=Math.round(parsed.height*scale*9525);
    parts.push('<w:p><w:pPr><w:keepNext/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="'+cx+'" cy="'+cy+'"/><wp:docPr id="'+n+'" name="Image '+n+'" descr="'+xml(image.alt||'原文图片')+'"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="'+n+'" name="Image '+n+'"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="'+id+'"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="'+cx+'" cy="'+cy+'"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>');
    if(image.alt)parts.push(paragraph(image.alt,'Caption'));
+  }
   }
   if(includeLinks&&doc.links?.length){parts.push(paragraph('文中链接与相关资料','Heading1'));for(const link of doc.links){if(!/^https:\/\//.test(link.url))continue;const id='link'+(++sequence);relationships.push({id,type:'hyperlink',target:link.url,external:true});parts.push(paragraph('', 'Normal','<w:hyperlink r:id="'+id+'"><w:r><w:rPr><w:rStyle w:val="Hyperlink"/></w:rPr><w:t>'+xml(link.name||link.url)+'</w:t></w:r></w:hyperlink>'));}}
   parts.push(paragraph('来源：'+doc.url+'\n'+(zh?'中文辅助译文，业务规则以原文为准。':'OTTO 官方原文归档。'),'Metadata'));

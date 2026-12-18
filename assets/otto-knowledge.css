@@ -8,3 +8,5 @@
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 
 .download-options{display:flex;flex-wrap:wrap;gap:10px 20px;margin:-8px 0 20px}.download-options small{flex-basis:100%;font-size:10px;color:#8b9ab0}.include-images{margin-block:8px}.export-hint{font-size:10px;color:#8b9ab0}
+
+.article-body .inline-image{margin:22px 0;content-visibility:auto;contain-intrinsic-size:auto 160px}.inline-image img{display:block;max-width:100%;height:auto;max-height:1600px;object-fit:contain;border:1px solid #e8ecf2;border-radius:6px}.inline-image figcaption{font-size:10px;color:#8996a8;margin-top:7px}

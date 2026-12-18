@@ -6,6 +6,11 @@ const QUOTA_MESSAGE='当天免费翻译额度已用尽，请稍后重试。已�
 const fail=(status,code,message)=>{const error=new Error(message);Object.assign(error,{status,code});throw error;};
 const sourceUrl=value=>{try{const u=new URL(value);if(u.protocol!=='https:'||u.hostname!=='account.otto.market'||u.username||u.password||!/^\/s\/article\/[a-zA-Z0-9_%.-]+$/.test(u.pathname)||u.search||u.hash)return null;return u.href;}catch{return null;}};
 const clean=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
+function imagePlacement(value){
+ const result={};for(const lang of ['original','zh']){const p=value?.[lang];if(!p||typeof p!=='object')continue;
+  if(['start','end'].includes(p.edge))result[lang]={edge:p.edge};else{const after=typeof p.after==='string'?p.after.slice(0,500):'',before=typeof p.before==='string'?p.before.slice(0,500):'';if(after||before)result[lang]={...(after?{after}:{}),...(before?{before}:{})};}
+ }return Object.keys(result).length?{placement:result}:{};
+}
 const safeLink=value=>{try{const u=new URL(value);if(u.protocol!=='https:'||u.username||u.password)return '';for(const key of [...u.searchParams.keys()])if(/token|session|auth|signature|sid/i.test(key))u.searchParams.delete(key);return u.href;}catch{return '';}};
 async function digest(text){return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))),x=>x.toString(16).padStart(2,'0')).join('');}
 async function translateText(ai,text,source,target){
@@ -23,7 +28,7 @@ export async function normalizeArticle(input){
  if(!url||!title||!body||body.length<12)fail(400,'invalid_article','文档须包含有效的 OTTO 文章地址、标题和完整正文。');
  if(input.body.length>160000)fail(413,'article_too_large','单篇正文超过 160,000 字符，请拆分后导入。');
  if(typeof input.bodyZh==='string'&&input.bodyZh.length>160000)fail(413,'article_too_large','中文正文超过 160,000 字符。');
- const images=(Array.isArray(input.images)?input.images:[]).filter(i=>i&&typeof i==='object').slice(0,100).map(i=>({alt:clean(i.alt,500),data:typeof i.data==='string'&&/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(i.data)&&i.data.length<1400000?i.data:'',url:safeLink(clean(i.url,2000))}));
+ const images=(Array.isArray(input.images)?input.images:[]).filter(i=>i&&typeof i==='object').slice(0,100).map(i=>({alt:clean(i.alt,500),data:typeof i.data==='string'&&/^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(i.data)&&i.data.length<1400000?i.data:'',url:safeLink(clean(i.url,2000)),...imagePlacement(i.placement)}));
  if(JSON.stringify(images).length>8000000)fail(413,'images_too_large','单篇图片过大。');
  const links=(Array.isArray(input.links)?input.links:[]).filter(l=>l&&typeof l==='object').slice(0,200).map(l=>({name:clean(l.name,500),url:safeLink(clean(l.url,2000))})).filter(l=>l.url);
  const hash=await digest(title+'\n'+body),id='doc-'+(await digest(url)).slice(0,24);
@@ -142,7 +147,7 @@ export class OttoKnowledgeState{
    return new Response(Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0)),{headers});
   }
   if(path==='/api/knowledge'&&request.method==='GET'){
-   if(u.searchParams.get('id')||u.searchParams.get('url')){let id=u.searchParams.get('id');if(!id){const url=sourceUrl(u.searchParams.get('url'));id=this.rows('SELECT id FROM aliases WHERE url=?',url||'')[0]?.id||this.rows('SELECT id FROM articles WHERE url=?',url||'')[0]?.id;}const d=this.document(id||'');d.images=this.rows('SELECT payload,position FROM images WHERE id=? ORDER BY position',d.id).map(r=>{const i=JSON.parse(r.payload);return u.searchParams.get('includeImages')==='1'?i:{alt:i.alt,position:r.position,available:!!i.data};});return json(request,{document:d});}
+   if(u.searchParams.get('id')||u.searchParams.get('url')){let id=u.searchParams.get('id');if(!id){const url=sourceUrl(u.searchParams.get('url'));id=this.rows('SELECT id FROM aliases WHERE url=?',url||'')[0]?.id||this.rows('SELECT id FROM articles WHERE url=?',url||'')[0]?.id;}const d=this.document(id||'');d.images=this.rows('SELECT payload,position FROM images WHERE id=? ORDER BY position',d.id).map(r=>{const i=JSON.parse(r.payload);return u.searchParams.get('includeImages')==='1'?{...i,position:r.position}:{alt:i.alt,position:r.position,available:!!i.data,...imagePlacement(i.placement)};});return json(request,{document:d});}
    return json(request,await this.query(u));
   }
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))fail(415,'json_required','请使用 JSON 请求。');

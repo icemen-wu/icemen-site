@@ -43,3 +43,26 @@ test('combined Word generation can be cancelled between articles and requires co
  let count=0;assert.equal(await OttoKnowledgeDocx.build(documents,'zh',{isCancelled:()=>++count>1}),null);
  await assert.rejects(OttoKnowledgeDocx.build([...documents,{...documents[0],bodyZh:''}],'zh'),/中文翻译/);
 });
+
+test('Word and HTML place figures between their source paragraphs in both languages',async()=>{
+ const doc={...documents[0],body:'Opening paragraph.\nMiddle paragraph.\nClosing paragraph.',bodyZh:'开头段落。\n中间段落。\n结尾段落。',images:[
+  {data:picture,alt:'First figure',placement:{original:{after:'Opening paragraph.'},zh:{after:'开头段落。'}}},
+  {data:picture,alt:'Second figure',placement:{original:{before:'Closing paragraph.'},zh:{before:'结尾段落。'}}}
+ ]};
+ for(const lang of ['original','zh']){
+  const [first,middle,last]=lang==='zh'?['开头段落。','中间段落。','结尾段落。']:['Opening paragraph.','Middle paragraph.','Closing paragraph.'];
+  for(const output of [OttoKnowledgeCore.htmlExport([doc],lang),unpack(await OttoKnowledgeDocx.build([doc],lang)).get('word/document.xml').toString()]){
+   assert.ok(output.indexOf(first)<output.indexOf('First figure'));
+   assert.ok(output.indexOf('First figure')<output.indexOf(middle));
+   assert.ok(output.indexOf(middle)<output.indexOf('Second figure'));
+   assert.ok(output.indexOf('Second figure')<output.indexOf(last));
+  }
+  const blocks=OttoKnowledgeCore.contentBlocks(doc,lang,{includeImages:false});assert.deepEqual(blocks,[{type:'text',text:lang==='zh'?doc.bodyZh:doc.body}]);
+ }
+});
+
+test('stale or ambiguous image anchors are marked for review rather than guessed',()=>{
+ const doc={body:'Repeat\nRepeat\nLast',images:[{placement:{original:{after:'Repeat'}}},{placement:{original:{after:'Old source'}}}]};
+ const blocks=OttoKnowledgeCore.contentBlocks(doc);assert.equal(blocks[1].type,'notice');assert.ok(blocks.filter(b=>b.type==='image').every(b=>b.unplaced));
+ assert.equal(OttoKnowledgeCore.imageOffset('abc',{after:'c',before:'a'}),null);
+});
