@@ -37,6 +37,10 @@ test('a plain heading with matching words cannot consume a later source hyperlin
  const tree='0 group (文章)\n\t1 text (文本) Technical Requirements for Product Images\n\t2 text (文本) Other requirements. See our \n\t3 hyperlink (链接) Requirements for Product Images Value: https://account.otto.market/s/article/Images\n\t4 text (文本)  article.\n5 group (区域) Chatter Publisher';
  const links=nativeArticleLinks(tree,body);assert.equal(links.length,1);assert.equal(links[0].start,body.lastIndexOf('Requirements for Product Images'));
 });
+test('short source labels cannot be restored inside an unrelated English word',()=>{
+ const body='Therefore check the template. Read here for instructions.';
+ const links=nativeArticleLinks('0 group (文章)\n\t1 hyperlink (链接) here Value: https://account.otto.market/s/article/Instructions\n2 group (区域) Chatter Publisher',body);assert.equal(links[0].start,body.indexOf('here for'));
+});
 test('invalid AI link alignment cannot rewrite Chinese body or create a guessed hyperlink',async()=>{
  const {obj}=setup({run:async()=>completion(JSON.stringify({links:[{index:0,nameZh:'说明',textZh:'不存在的文字'}]}))});const d=await normalizeArticle({...doc,bodyZh:'请阅读退货说明。',links:[{kind:'inline',name:'refund',text:'refund',start:20,url:doc.url}]});await obj.ingest({documents:[d]});const r=await obj.translate(d.id);assert.equal(r.done,false);assert.equal(r.document.bodyZh,d.bodyZh);assert.equal(C.linkRange(r.document,r.document.links[0],'zh'),null);
 });

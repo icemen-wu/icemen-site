@@ -36,8 +36,10 @@ for(const capture of captures){const m=capture.tree.match(/document \(文档\) (
  if(!docs.has(url)||docs.get(url).capturedAt<doc.capturedAt)docs.set(url,doc);
 }
 const manifest={completed:false,capturedAt:new Date().toISOString(),discoveredUrls:[...new Set([...inventory.keys(),...docs.keys(),...[...docs.values()].flatMap(d=>d.links.map(l=>globalThis.OttoKnowledgeCore.articleUrl(l.url)).filter(Boolean))])],failedUrls:[],inventoryComplete:{faq:captures.some(c=>c.name==='faq-overview-full.json'&&!/button \(按钮\) Show all/.test(c.tree)),helpdesk:false}};
-let reviewed={};try{reviewed=JSON.parse(await readFile(join(input,'reviewed-translations.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
+let reviewed={},reviewedLinks={};try{reviewed=JSON.parse(await readFile(join(input,'reviewed-translations.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
+try{reviewedLinks=JSON.parse(await readFile(join(input,'reviewed-links.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
 for(const doc of docs.values()){const translated=reviewed[doc.id];if(translated?.hash===doc.hash&&typeof translated.titleZh==='string'&&typeof translated.bodyZh==='string'){doc.titleZh=translated.titleZh;doc.bodyZh=translated.bodyZh;}}
+for(const doc of docs.values()){const saved=reviewedLinks[doc.id];if(saved?.hash!==doc.hash)continue;for(const [index,link]of doc.links.entries()){const same=p=>p?.kind===link.kind&&p.url===link.url&&p.name===link.name,candidates=saved.links.filter(same),old=same(saved.links[index])?saved.links[index]:candidates.length===1?candidates[0]:candidates.find(l=>l.start===link.start);if(!old)continue;if(old.nameZh)link.nameZh=old.nameZh;if(globalThis.OttoKnowledgeCore.linkRange(doc,old,'zh')){link.textZh=old.textZh;link.startZh=old.startZh;}}}
 await writeFile(output,JSON.stringify({schema:'otto-knowledge-v1',documents:[...docs.values()],manifest},null,2));
 const archivedUrls=new Set([...docs.values()].flatMap(doc=>[doc.url,...doc.aliases]));
 await writeFile(join(input,'capture-progress.json'),JSON.stringify({documents:docs.size,discovered:manifest.discoveredUrls.length,missing:manifest.discoveredUrls.filter(u=>!archivedUrls.has(u)),skipped,inventoryComplete:manifest.inventoryComplete},null,2));
