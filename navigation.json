@@ -13,7 +13,11 @@
         "FAQ",
         "中文搜索",
         "文档下载"
-      ]
+      ],
+      "cardSize": {
+        "width": 1,
+        "height": 240
+      }
     },
     {
       "id": "otto-operations",
