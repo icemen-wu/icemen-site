@@ -109,9 +109,18 @@
   if(bulkBusy)return;const g=++bulkGeneration,lang=$('bulk-language').value,format=$('bulk-format').value,includeImages=format!=='txt'&&$('bulk-images').checked,includeLinks=$('bulk-links').checked,sections=$('bulk-range').value==='categories',chosen=selectedCategories(),snapshot={q:query,category,scope},docs=[];bulkBusy=true;$('bulk-start').disabled=true;$('bulk-cancel').textContent='暂停并关闭';for(const n of $('bulk-dialog').querySelectorAll('input,select,.selection-actions button'))n.disabled=true;$('bulk-progress').hidden=false;$('bulk-progress').value=0;
   try{const ids=[];if(sections&&!chosen.length)throw new Error('请至少选择一个板块。');for(const selection of sections?chosen:[null]){let start=0,expected=0;do{const p=new URLSearchParams({...sections?{q:'',category:selection,scope:'all'}:snapshot,offset:String(start),limit:'100'}),page=await request('/api/knowledge?'+p);expected=page.total;ids.push(...page.results.map(d=>d.id));start+=100;if(g!==bulkGeneration)return;}while(start<expected);}
    if(!ids.length)throw new Error('当前没有可下载的文档。');
-   const unique=[...new Set(ids)];let bytes=0;for(const [i,id]of unique.entries()){
-    if(g!==bulkGeneration)return;$('bulk-message').textContent=`正在准备 ${i+1} / ${unique.length} 篇${lang==='zh'?'（包含中文翻译）':''}…`;
-    let d=(await request('/api/knowledge?id='+encodeURIComponent(id)+(includeImages?'&includeImages=1':''))).document;if(lang==='zh')d=await translateDocument(d,()=>g!==bulkGeneration,n=>{$('bulk-message').textContent=`第 ${i+1} / ${unique.length} 篇 · 翻译 ${n}%`;},includeLinks,includeImages);if(!includeImages)d={...d,images:[]};bytes+=JSON.stringify(d).length*2;if(bytes>60*1024*1024)throw new Error('所选图文资料较大，请减少板块或取消包含图片后分批下载。');docs.push(d);$('bulk-progress').value=Math.floor(docs.length/unique.length*100);
+   const unique=[...new Set(ids)];let bytes=0,completed=0;
+   for(let start=0;start<unique.length;start+=4){
+    if(g!==bulkGeneration)return;
+    const batch=await Promise.allSettled(unique.slice(start,start+4).map(async(id,index)=>{
+     let d=(await request('/api/knowledge?id='+encodeURIComponent(id)+(includeImages?'&includeImages=1':''))).document;
+     if(g!==bulkGeneration)return null;
+     if(lang==='zh')d=await translateDocument(d,()=>g!==bulkGeneration,n=>{$('bulk-message').textContent=`第 ${start+index+1} / ${unique.length} 篇 · 翻译 ${n}%`;},includeLinks,includeImages);
+     if(g!==bulkGeneration)return null;if(!includeImages)d={...d,images:[]};
+     completed++;$('bulk-message').textContent=`正在准备 ${completed} / ${unique.length} 篇${lang==='zh'?'（包含中文翻译）':''}…`;$('bulk-progress').value=Math.floor(completed/unique.length*100);return d;
+    }));
+    if(g!==bulkGeneration)return;
+    for(const result of batch){if(result.status==='rejected')throw result.reason;const d=result.value;if(!d)continue;bytes+=JSON.stringify(d).length*2;if(bytes>128*1024*1024)throw new Error('所选图文资料较大，请减少板块或取消包含图片后分批下载。');docs.push(d);}
    }
    if(g!==bulkGeneration)return;$('bulk-message').textContent='正在生成下载文件…';await exportDocs(docs,lang,format,'OTTO-'+(sections?chosen.map(C.categoryName).join('、'):query||C.categoryName(category)||'文档合集'),{includeLinks,includeImages},()=>g!==bulkGeneration);if(g!==bulkGeneration)return;$('bulk-message').textContent=`已生成 ${docs.length} 篇文档的${lang==='zh'?'中文':'原文'}${format==='docx'?' Word 合集（一个文档）':'合集'}。`;loadResults();
   }catch(e){if(g===bulkGeneration)$('bulk-message').textContent=e.message;}finally{bulkBusy=false;for(const n of $('bulk-dialog').querySelectorAll('input,select,.selection-actions button'))n.disabled=false;updateBulkSelection();$('bulk-cancel').textContent='关闭';}
