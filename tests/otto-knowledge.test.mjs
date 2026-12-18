@@ -55,6 +55,19 @@ test('native capture retains prose surrounding links, clauses and table cell rel
  const tree='0 group (文章)\n\t1 list item (列表项目) Further reasons appear in the Agreement, sections §14 and §15.\n\t\t2 hyperlink (链接) Agreement Value: https://account.otto.market/s/article/Agreement\n\t3 table (表格)\n\t\t4 data item (行)\n\t\t\t5 data item (项) Document\n\t\t\t6 data item (项) Allowed?\n\t\t7 data item (行)\n\t\t\t8 data item (项) Invoice\n\t\t\t9 data item (项) No\n\t10 image (图形) diagram\n11 group (区域) Chatter Publisher';
  const result=nativeArticleBody(tree);assert.match(result.body,/Further reasons.*§14 and §15/);assert.equal(result.body.match(/Agreement/g).length,1);assert.match(result.body,/Document \| Allowed\? \|\nInvoice \| No/);assert.equal(result.missingAssets,1);
 });
+test('Chinese translation aligns archived figures between equivalent paragraphs without changing body or bytes',async()=>{
+ let requests=0;const {obj}=setup({run:async()=>{requests++;return completion(JSON.stringify({images:[{position:0,textZh:'图一。',side:'after'}]}));}});
+ const d=await normalizeArticle({...doc,body:'Introduction.\nFigure one.\nConclusion.',bodyZh:'介绍。\n图一。\n结尾。',images:[{data:'data:image/png;base64,YQ==',placement:{original:{after:'Figure one.'}}}],links:[{kind:'related',name:'Untranslated optional link',url:doc.url}]});await obj.ingest({documents:[d]});
+ assert.equal(C.translationComplete(obj.translationDocument(d.id)),false);const bodyOnly=await obj.translate(d.id,{includeLinks:false,includeImages:false});assert.equal(bodyOnly.done,true);assert.equal(requests,0);
+ const r=await obj.translate(d.id,{includeLinks:false});assert.equal(r.done,true);assert.equal(requests,1);assert.equal(r.document.bodyZh,d.bodyZh);assert.equal(r.document.images[0].data,undefined);assert.deepEqual(C.contentBlocks(r.document,'zh').map(b=>b.type),['text','image','text']);assert.deepEqual(r.document.images[0].placement.zh,{after:'图一。'});
+ const raw=JSON.parse(obj.rows('SELECT payload FROM images WHERE id=?',d.id)[0].payload);assert.equal(raw.data,d.images[0].data);assert.deepEqual(raw.placement.original,d.images[0].placement.original);
+});
+test('image alignment rejects reversed order, ambiguous anchors and stale source translations',async()=>{
+ let release;const {obj}=setup({run:async()=>completion(JSON.stringify({images:[{position:0,textZh:'结束。',side:'after'},{position:1,textZh:'开始。',side:'after'}]}))});
+ const d=await normalizeArticle({...doc,body:'Start paragraph.\nMiddle paragraph.\nEnd paragraph.',bodyZh:'开始。\n中间。\n结束。',images:[{data:'data:image/png;base64,YQ==',placement:{original:{after:'Start paragraph.'}}},{data:'data:image/png;base64,Yg==',placement:{original:{after:'Middle paragraph.'}}}]});await obj.ingest({documents:[d]});const reversed=await obj.translate(d.id);assert.equal(reversed.done,false);assert.equal(C.pendingImagePlacements(reversed.document).length,2);
+ obj.env.AI.run=async()=>completion(JSON.stringify({images:[{position:0,textZh:'不存在',side:'after'}]}));assert.equal((await obj.translate(d.id)).done,false);
+ obj.env.AI.run=()=>new Promise(r=>release=r);const pending=obj.translate(d.id);await obj.ingest({documents:[{...d,body:d.body+' Changed.'}]});release(completion(JSON.stringify({images:[{position:0,textZh:'开始。',side:'after'}]})));await assert.rejects(()=>pending,{code:'document_changed'});
+});
 test('article metadata excludes image bytes; images are fetched separately or embedded for export',async()=>{
  const {obj}=setup();const d=await normalizeArticle({...doc,images:[{alt:'diagram',data:'data:image/png;base64,YQ=='}]});await obj.ingest({documents:[d]});
  const metadata=await (await call(obj,'/api/knowledge?id='+d.id)).json();assert.deepEqual(metadata.document.images,[{alt:'diagram',position:0,available:true}]);assert.ok(!JSON.stringify(metadata).includes('base64'));
