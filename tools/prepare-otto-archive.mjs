@@ -21,6 +21,7 @@ for(const capture of captures){let category=capture.category||'';const documentU
 }
 const docs=new Map(),skipped=[];
 for(const capture of captures){const m=capture.tree.match(/document \(文档\) (.*?) Value: (https:\/\/account\.otto\.market\/s\/article\/[^\s#?]+) ID: RootWebArea/);if(!m)continue;
+ if(m[1]==='Error'||capture.reason?.startsWith('Source page says:'))continue;
  const [,title,url]=m;let text=capture.document_text||'';
  if(!text.includes('Homepage'))text=capture.tree.match(/Document text: ```\n([\s\S]*?)\n```/)?.[1]||'';
  const crumb=text.indexOf('Homepage');const start=text.indexOf(title,crumb);
@@ -33,10 +34,14 @@ for(const capture of captures){const m=capture.tree.match(/document \(文档\) (
  const normalizeTitle=t=>t.normalize('NFKC').toLowerCase().replace(/[’‘]/g,"'").replace(/\s+/g,' ').trim();
  const matches=[...inventory.values()].filter(item=>item.url===url||item.url===capture.requestedUrl||normalizeTitle(item.title)===normalizeTitle(title));
  const missingImages=Math.max(0,(native?.missingAssets||0)-(capture.images||[]).filter(i=>i.data).length);
- const meta=inventory.get(url)||matches[0]||{};const doc=await normalizeArticle({url,title,body,aliases:matches.map(item=>item.url),category:meta.category||(capture.name==='payment-fee.json'?'OTTO Payments':'Uncategorized'),sources:matches.length?[...new Set(matches.flatMap(item=>item.sources))]:['https://account.otto.market/s/helpdesk'],capturedAt:capture.capturedAt,images:capture.images||[],missingAssets:Math.max(capture.missingAssets||0,missingImages,capture.name==='payment-fee.json'?2:0),assetsVerified:capture.assetsVerified===true,language:capture.language||'en',links});
- if(!docs.has(url)||docs.get(url).capturedAt<doc.capturedAt)docs.set(url,doc);
+ const observedAlias=globalThis.OttoKnowledgeCore.articleUrl(capture.requestedUrl);
+ const meta=inventory.get(url)||matches[0]||{};const doc=await normalizeArticle({url,title,body,aliases:[...new Set([...matches.map(item=>item.url),...(observedAlias?[observedAlias]:[])])],category:meta.category||capture.category||(capture.name==='payment-fee.json'?'OTTO Payments':'Uncategorized'),sources:matches.length?[...new Set(matches.flatMap(item=>item.sources))]:['https://account.otto.market/s/helpdesk'],capturedAt:capture.capturedAt,images:capture.images||[],missingAssets:Math.max(capture.missingAssets||0,missingImages,capture.name==='payment-fee.json'?2:0),assetsVerified:capture.assetsVerified===true,language:capture.language||'en',links});
+ const previous=docs.get(url),aliases=[...new Set([...(previous?.aliases||[]),...doc.aliases])];
+ if(!previous||previous.capturedAt<doc.capturedAt)docs.set(url,{...doc,aliases});
+ else previous.aliases=aliases;
 }
-const manifest={completed:false,capturedAt:new Date().toISOString(),discoveredUrls:[...new Set([...inventory.keys(),...docs.keys(),...[...docs.values()].flatMap(d=>d.links.map(l=>globalThis.OttoKnowledgeCore.articleUrl(l.url)).filter(Boolean))])],failedUrls:[],inventoryComplete:{faq:captures.some(c=>c.name==='faq-overview-full.json'&&!/button \(按钮\) Show all/.test(c.tree)),helpdesk:false}};
+const failedUrls=captures.filter(c=>c.reason?.startsWith('Source page says:')).map(c=>globalThis.OttoKnowledgeCore.articleUrl(c.url)).filter(Boolean);
+const manifest={completed:false,capturedAt:new Date().toISOString(),discoveredUrls:[...new Set([...inventory.keys(),...docs.keys(),...[...docs.values()].flatMap(d=>d.links.map(l=>globalThis.OttoKnowledgeCore.articleUrl(l.url)).filter(Boolean))])],failedUrls:[...new Set(failedUrls)],inventoryComplete:{faq:captures.some(c=>c.name==='faq-overview-full.json'&&!/button \(按钮\) Show all/.test(c.tree)),helpdesk:false}};
 let reviewed={},reviewedLinks={},reviewedTitles={};try{reviewed=JSON.parse(await readFile(join(input,'reviewed-translations.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
 try{reviewedLinks=JSON.parse(await readFile(join(input,'reviewed-links.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
 try{reviewedTitles=JSON.parse(await readFile(join(input,'reviewed-titles.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}

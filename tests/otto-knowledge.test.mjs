@@ -84,6 +84,13 @@ test('image paragraph placement survives import, metadata reads and byte-inclusi
  }
  const dirty=await normalizeArticle({...doc,images:[{placement:{original:{edge:'invalid',after:4},zh:{edge:'start'},script:'<script>'}}]});assert.deepEqual(dirty.images[0].placement,{zh:{edge:'start'}});
 });
+test('adding archived images reduces known missing assets while preserving unresolved attachments',async()=>{
+ const {obj}=setup();const d=await normalizeArticle({...doc,missingAssets:4,assetsVerified:false});await obj.ingest({documents:[d]});
+ await obj.ingest({documents:[{...d,missingAssets:0,images:[{data:'data:image/png;base64,YQ=='}]}]});assert.equal(obj.document(d.id).missingAssets,3);
+ await obj.ingest({documents:[{...d,missingAssets:0,images:[{data:'data:image/png;base64,YQ=='},{data:'data:image/png;base64,Yg=='}]}]});assert.equal(obj.document(d.id).missingAssets,2);
+ await obj.ingest({documents:[{...d,missingAssets:0,images:[{data:'data:image/png;base64,YQ=='},{data:'data:image/png;base64,Yg=='}]}]});assert.equal(obj.document(d.id).missingAssets,2,'metadata refresh cannot erase unresolved materials');
+ await obj.ingest({documents:[{...d,missingAssets:0,images:[]}]});assert.equal(obj.document(d.id).missingAssets,2,'partial recapture retains the saved image archive');
+});
 function setup(ai){const store=storage(),obj=new OttoKnowledgeState({storage:store},{AI:ai});return {obj,store};}
 async function call(obj,path,body){return obj.fetch(new Request('https://api.icemen.bond'+path,{method:body?'POST':'GET',headers:body?{'Content-Type':'application/json'}:{},...(body?{body:JSON.stringify(body)}:{})}));}
 test('imports, aliases, Chinese search, complete coverage and translation invalidation',async()=>{

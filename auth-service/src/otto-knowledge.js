@@ -102,7 +102,7 @@ export class OttoKnowledgeState{
     if(unchanged&&!d.assetsVerified){
      const previousImages=this.rows('SELECT payload FROM images WHERE id=? ORDER BY position',d.id).map(r=>JSON.parse(r.payload));
      if(previous.assetsVerified||previousImages.filter(i=>i.data).length>d.images.filter(i=>i.data).length){d.images=previousImages;d.missingAssets=previous.missingAssets;d.assetsVerified=previous.assetsVerified===true;}
-     else d.missingAssets=Math.max(previous.missingAssets||0,d.missingAssets);
+     else {const added=Math.max(0,d.images.filter(i=>i.data).length-previousImages.filter(i=>i.data).length);d.missingAssets=Math.max(Math.max(0,(previous.missingAssets||0)-added),d.missingAssets);}
     }
    }
    d.titleZh=d.titleZh||(unchanged?old.title_zh:'');d.bodyZh=d.bodyZh||(unchanged?old.body_zh:'');
