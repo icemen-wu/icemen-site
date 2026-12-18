@@ -80,6 +80,6 @@ Workers AI 绑定 `AI`，模型 `@cf/qwen/qwen3.8-27b`。每次请求翻译标�
 - `POST /api/knowledge/import`：受保护导入，1–25 篇一批。
 - `POST /api/knowledge/translate`：`{"id":"doc-..."}`，继续翻译一段。
 
-知识库使用 `knowledge-service/wrangler.jsonc` 独立发布至 `icemen-otto-knowledge`，前端通过 `site-config.json` 的 `ottoKnowledgeApi` 请求独立服务，网页地址保持不变。通过 Worker service binding 调用现有 `icemen-auth` 的 `/api/session` 核验登录，文章及 AI 工作独立于其他工作台发布。旧知识库保留作迁移回退；208 篇正文、中文、175 张图片及 486 处正文链接均已逐篇核对后迁移。`POST /api/knowledge/links` 仅在原文 hash 一致时更新链接元数据，不触碰正文、翻译或图片。
+知识库使用 `knowledge-service/wrangler.jsonc` 独立发布至 `icemen-otto-knowledge`。前端继续通过 `https://api.icemen.bond` 访问；`icemen-auth` 验证会话后，使用跨 Worker 的 Durable Object 绑定访问独立知识库。`auth-service/wrangler.jsonc` 的 `OTTO_KNOWLEDGE.script_name` 指向独立 Worker，后续发布必须保留此绑定。切换时仅更新部署绑定设置，未覆盖共享服务代码，其他绑定逐项核对保留。独立 workers.dev 入口也通过 service binding 核验原会话，但本机 DNS 返回异常地址，故不用于生产前端。旧库保留作迁移回退；208 篇正文、中文、175 张图片及 486 处正文链接均已逐篇核对后迁移。`POST /api/knowledge/links` 仅在原文 hash 一致时更新链接元数据，不触碰正文、翻译或图片。
 
-18 个既有及新增内容测试和独立服务鉴权测试全部通过；本地页面夹具验证原文与中文原位链接、别名文章跳转、链接直达及手机布局，无页面脚本错误。
+20 项内容、导出与鉴权测试全部通过；本地页面夹具验证原文与中文原位链接、别名文章跳转、链接直达及手机布局，无页面脚本错误。中文链接范围必须互不重叠；重复标签不能共用同一处文字。

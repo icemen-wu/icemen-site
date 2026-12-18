@@ -13,7 +13,8 @@
       },
       {
         "name": "OTTO_KNOWLEDGE",
-        "class_name": "OttoKnowledgeState"
+        "class_name": "OttoKnowledgeState",
+        "script_name": "icemen-otto-knowledge"
       }
     ]
   },

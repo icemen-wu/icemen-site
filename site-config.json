@@ -1,4 +1,4 @@
 {
   "authApi": "https://api.icemen.bond",
-  "ottoKnowledgeApi": "https://icemen-otto-knowledge.icemen-auth-worker.workers.dev"
+  "ottoKnowledgeApi": "https://api.icemen.bond"
 }
