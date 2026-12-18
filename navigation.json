@@ -19,25 +19,6 @@
       }
     },
     {
-      "id": "otto-knowledge",
-      "name": "OTTO 文档与问题库",
-      "path": "./otto-knowledge.html",
-      "view": "knowledge",
-      "description": "站内阅读 OTTO FAQ 与帮助中心资料，中文搜索问题、查看译文并下载中文或原文。",
-      "category": "工具与资料",
-      "tags": [
-        "OTTO",
-        "帮助中心",
-        "FAQ",
-        "中文搜索",
-        "文档下载"
-      ],
-      "cardSize": {
-        "width": 1,
-        "height": 240
-      }
-    },
-    {
       "id": "otto-category-monitor",
       "name": "OTTO 类目监测",
       "path": "./otto-market.html",
@@ -54,6 +35,25 @@
       "cardSize": {
         "width": 1,
         "height": 300
+      }
+    },
+    {
+      "id": "otto-knowledge",
+      "name": "OTTO 文档与问题库",
+      "path": "./otto-knowledge.html",
+      "view": "knowledge",
+      "description": "站内阅读 OTTO FAQ 与帮助中心资料，中文搜索问题、查看译文并下载中文或原文。",
+      "category": "工具与资料",
+      "tags": [
+        "OTTO",
+        "帮助中心",
+        "FAQ",
+        "中文搜索",
+        "文档下载"
+      ],
+      "cardSize": {
+        "width": 1,
+        "height": 240
       }
     },
     {
