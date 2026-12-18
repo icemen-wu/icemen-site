@@ -2,6 +2,7 @@
 // This script does not control a browser, authenticate, or make network requests.
 import {readFile,readdir,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
+import {createHash} from 'node:crypto';
 import {normalizeArticle} from '../auth-service/src/otto-knowledge.js';
 import {nativeArticleBody} from './otto-native-text.mjs';
 import {nativeArticleLinks} from './otto-native-links.mjs';
@@ -35,13 +36,21 @@ for(const capture of captures){const m=capture.tree.match(/document \(文档\) (
  const matches=[...inventory.values()].filter(item=>item.url===url||item.url===capture.requestedUrl||normalizeTitle(item.title)===normalizeTitle(title));
  const missingImages=Math.max(0,(native?.missingAssets||0)-(capture.images||[]).filter(i=>i.data).length);
  const observedAlias=globalThis.OttoKnowledgeCore.articleUrl(capture.requestedUrl);
- const meta=inventory.get(url)||matches[0]||{};const doc=await normalizeArticle({url,title,body,aliases:[...new Set([...matches.map(item=>item.url),...(observedAlias?[observedAlias]:[])])],category:meta.category||capture.category||(capture.name==='payment-fee.json'?'OTTO Payments':'Uncategorized'),sources:matches.length?[...new Set(matches.flatMap(item=>item.sources))]:['https://account.otto.market/s/helpdesk'],capturedAt:capture.capturedAt,images:capture.images||[],missingAssets:Math.max(capture.missingAssets||0,missingImages,capture.name==='payment-fee.json'?2:0),assetsVerified:capture.assetsVerified===true,language:capture.language||'en',links});
+ const missingPaymentSamples=capture.name==='payment-fee.json'?Math.max(0,2-(capture.images||[]).filter(i=>i.data).length):0;
+ const meta=inventory.get(url)||matches[0]||{};const doc=await normalizeArticle({url,title,body,aliases:[...new Set([...matches.map(item=>item.url),...(observedAlias?[observedAlias]:[])])],category:meta.category||capture.category||(capture.name==='payment-fee.json'?'OTTO Payments':'Uncategorized'),sources:matches.length?[...new Set(matches.flatMap(item=>item.sources))]:['https://account.otto.market/s/helpdesk'],capturedAt:capture.capturedAt,images:capture.images||[],missingAssets:Math.max(capture.missingAssets||0,missingImages,missingPaymentSamples),assetsVerified:capture.assetsVerified===true,language:capture.language||'en',links});
  const previous=docs.get(url),aliases=[...new Set([...(previous?.aliases||[]),...doc.aliases])];
  if(!previous||previous.capturedAt<doc.capturedAt)docs.set(url,{...doc,aliases});
  else previous.aliases=aliases;
 }
 const failedUrls=captures.filter(c=>c.reason?.startsWith('Source page says:')).map(c=>globalThis.OttoKnowledgeCore.articleUrl(c.url)).filter(Boolean);
 const manifest={completed:false,capturedAt:new Date().toISOString(),discoveredUrls:[...new Set([...inventory.keys(),...docs.keys(),...[...docs.values()].flatMap(d=>d.links.map(l=>globalThis.OttoKnowledgeCore.articleUrl(l.url)).filter(Boolean))])],failedUrls:[...new Set(failedUrls)],inventoryComplete:{faq:captures.some(c=>c.name==='faq-overview-full.json'&&!/button \(按钮\) Show all/.test(c.tree)),helpdesk:false}};
+try{
+ const audit=JSON.parse(await readFile(join(input,'directory-completeness-audit.json'),'utf8'));
+ if(audit.schema==='otto-directory-audit-v1'&&audit.complete===true&&audit.mainCategories===16&&audit.productSubcategories===4&&audit.records?.length===20&&new Set(audit.records.map(r=>r.name)).size===20){
+  const checks=await Promise.all(audit.records.map(async r=>/^[a-z-]+-directory-full\.json$/.test(r.name)&&Array.isArray(r.uncovered)&&r.uncovered.length===0&&createHash('sha256').update(await readFile(join(input,r.name))).digest('hex')===r.sha256));
+  manifest.inventoryComplete.helpdesk=checks.every(Boolean);
+ }
+}catch(error){if(error.code!=='ENOENT')throw error;}
 let reviewed={},reviewedLinks={},reviewedTitles={};try{reviewed=JSON.parse(await readFile(join(input,'reviewed-translations.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
 try{reviewedLinks=JSON.parse(await readFile(join(input,'reviewed-links.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
 try{reviewedTitles=JSON.parse(await readFile(join(input,'reviewed-titles.json'),'utf8'));}catch(error){if(error.code!=='ENOENT')throw error;}
