@@ -13,7 +13,11 @@
         "品牌",
         "购买理由",
         "参数筛选"
-      ]
+      ],
+      "cardSize": {
+        "width": 1,
+        "height": 300
+      }
     },
     {
       "id": "otto-knowledge",
