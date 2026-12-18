@@ -200,6 +200,7 @@ export async function handleCards(request,ctx,{readJson,fail,json}){
     else if(path==='/api/cards/restore'){if(!previous.deletedAt)fail(409,'not_deleted','卡片已恢复。');delete next.deletedAt;}
     else if(path==='/api/cards/organize'){
       if(previous.deletedAt)fail(409,'card_deleted','卡片已被删除。');
+      if(b.title!==undefined)next.title=field(b.title,80,'名称',fail,true).trim();
       if(b.group!==undefined)next.group=field(b.group,60,'分组',fail).trim();
       if(b.favorite!==undefined){if(typeof b.favorite!=='boolean')fail(400,'invalid_favorite','收藏状态无效。');next.favorite=b.favorite;}
       if(b.position!==undefined){if(typeof b.position!=='number'||!Number.isFinite(b.position)||Math.abs(b.position)>1e15)fail(400,'invalid_position','排序位置无效。');next.position=b.position;}

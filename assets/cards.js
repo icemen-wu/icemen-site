@@ -19,6 +19,10 @@
       $('icon-library-reset').onclick=()=>this.changeLibrary({action:'reset'});
       for(const [theme,label]of cardThemes){const b=node('button','card-theme-choice',label);b.type='button';b.dataset.theme=theme;b.title=label;b.onclick=()=>{this.themeDraft=theme;this.renderThemeOptions();};$('card-theme-options').append(b);}
       this.editing=false;
+      const renameDialog=node('dialog','cards-dialog card-rename-dialog');renameDialog.id='card-rename-dialog';renameDialog.innerHTML='<form><h2>重命名卡片</h2><label for="card-rename-input">卡片名称</label><input id="card-rename-input" maxlength="80" required><p class="cards-feedback" id="card-rename-feedback" role="status"></p><div class="cards-dialog-actions"><button class="secondary-button" type="button" id="card-rename-cancel">取消</button><button class="primary-button" type="submit" id="card-rename-save">保存名称</button></div></form>';document.body.append(renameDialog);
+      $('card-rename-cancel').onclick=()=>{if(!this.busy)renameDialog.close();};
+      renameDialog.oncancel=e=>{if(this.busy)e.preventDefault();};
+      renameDialog.querySelector('form').onsubmit=e=>{e.preventDefault();this.saveRename();};
       $('cards-edit-toggle').onclick=()=>{if(this.busy||this.iconLoading)return;this.editing=!this.editing;this.render();};
       $('card-icon-text').oninput=()=>{this.iconDraft=$('card-icon-text').value.trim()?{type:'text',value:$('card-icon-text').value.trim()}:null;this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;$('card-save').disabled=false;$('card-icon-file').value='';this.renderIconPreview();};
       $('card-icon-file').onchange=()=>this.readIconFile();
@@ -57,7 +61,7 @@
       document.addEventListener('visibilitychange',()=>{if(!document.hidden&&this.active()&&!this.busy&&!$('card-editor').open)this.load(true);});
       setInterval(()=>{if(this.active()&&!document.hidden&&!this.busy&&!$('card-editor').open)this.load(true);},60000);
     }
-    reset(){this.clearReorder();this.clearLayoutGesture();this.editing=false;this.iconLibrary={revision:0,items:[]};this.libraryRevision=0;this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;this.iconDraft=null;this.generation++;this.previewGeneration++;this.items=[];this.modules={names:[''],revision:0};this.moduleOldName=undefined;this.busy=false;this.loading=false;this.hasLoaded=false;this.loadedAt=0;this.editItem=null;this.upload=null;this.pending=null;this.filter='all';this.group='all';this.query='';for(const id of ['card-editor','card-preview','card-delete-dialog','module-editor','icon-library'])if($(id)?.open)$(id).close();$('module-form')?.reset();$('module-save').disabled=false;$('module-cancel').disabled=false;this.clearPreview();$('card-form')?.reset();$('cards-grid')?.replaceChildren();}
+    reset(){if($('card-rename-dialog')?.open)$('card-rename-dialog').close();this.clearReorder();this.clearLayoutGesture();this.editing=false;this.iconLibrary={revision:0,items:[]};this.libraryRevision=0;this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;this.iconDraft=null;this.generation++;this.previewGeneration++;this.items=[];this.modules={names:[''],revision:0};this.moduleOldName=undefined;this.busy=false;this.loading=false;this.hasLoaded=false;this.loadedAt=0;this.editItem=null;this.upload=null;this.pending=null;this.filter='all';this.group='all';this.query='';for(const id of ['card-editor','card-preview','card-delete-dialog','module-editor','icon-library'])if($(id)?.open)$(id).close();$('module-form')?.reset();$('module-save').disabled=false;$('module-cancel').disabled=false;this.clearPreview();$('card-form')?.reset();$('cards-grid')?.replaceChildren();}
     clearPreview(){this.previewGeneration++;if(this.previewBlob)URL.revokeObjectURL(this.previewBlob);this.previewBlob=null;this.previewItem=null;$('card-preview-content').querySelectorAll('video').forEach(v=>{v.pause();v.removeAttribute('src');v.load();});$('card-preview-content').replaceChildren();}
     status(text,error=false){$('cards-sync').textContent=text;$('cards-sync').classList.toggle('is-error',error);}
     error(e,target){if(e.status===401){this.expire();return;}$(target).textContent=e.message||'操作失败，请重试。';}
@@ -77,7 +81,7 @@
       const groups=this.moduleNames();
       $('cards-grid').classList.toggle('is-editing',this.editing);
       $('cards-edit-toggle').textContent=this.editing?'完成编辑':'开启编辑';$('cards-edit-toggle').setAttribute('aria-pressed',String(this.editing));$('cards-edit-toggle').disabled=this.busy;
-      $('cards-add').hidden=$('modules-add').hidden=!this.editing;$('card-preview-edit').hidden=!this.editing;
+      $('cards-add').hidden=false;$('modules-add').hidden=!this.editing;$('card-preview-edit').hidden=!this.editing;
       $('icons-manage').hidden=!this.editing;$('icons-manage').disabled=this.busy;
       const list=this.items.filter(c=>(this.filter==='trash'?!!c.deletedAt:!c.deletedAt)&&(this.filter==='all'||this.filter==='trash'||this.filter==='favorite'&&c.favorite||c.kind===this.filter)&&[c.title,c.description,c.group,c.url,c.body,c.asset?.filename].join(' ').toLocaleLowerCase().includes(this.query)).sort((a,b)=>(a.position??Date.parse(a.createdAt))-(b.position??Date.parse(b.createdAt)));
       const sections=groups.map((group,index)=>{
@@ -328,6 +332,7 @@
       const bottom=node('div','card-bottom'),controls=node('div','card-controls');bottom.append(node('span','card-kind',(c.group?c.group+' · ':'')+(labels[c.kind]||'卡片')),controls);
       if(!c.deletedAt){const move=node('select','card-module-select');move.setAttribute('aria-label','移动'+c.title+'到模块');for(const name of this.moduleNames()){const option=node('option','',this.moduleLabel(name));option.value=name;move.append(option);}move.value=c.group||'';move.disabled=this.busy||!this.editing;move.onchange=()=>this.moveToModule(c.id,move.value);bottom.firstChild.replaceWith(move);}
       if(!c.deletedAt){const star=node('button','card-star'+(c.favorite?' is-favorite':''),c.favorite?'★':'☆');star.type='button';star.title=c.favorite?'取消收藏':'加入收藏';star.setAttribute('aria-label',star.title+c.title);star.setAttribute('aria-pressed',String(!!c.favorite));star.disabled=this.busy;star.onclick=()=>this.organize(c,{favorite:!c.favorite});controls.append(star);}
+      if(!c.deletedAt){const rename=node('button','card-rename','重命名');rename.type='button';rename.setAttribute('aria-label','重命名'+c.title);rename.disabled=this.busy;rename.onclick=()=>this.renameCard(c);controls.append(rename);}
       const edit=node('button','card-edit',c.deletedAt?'恢复':'编辑');edit.type='button';edit.hidden=!this.editing;edit.setAttribute('aria-label',(c.deletedAt?'恢复':'编辑')+c.title);edit.disabled=this.busy;edit.onclick=()=>c.deletedAt?this.restore(c):this.edit(c);controls.append(edit);
       if(!c.deletedAt){const del=node('button','card-delete','删除');del.type='button';del.hidden=!this.editing;del.disabled=this.busy;del.setAttribute('aria-label','删除'+c.title);del.onclick=()=>{this.deleteItem=c;$('card-delete-description').textContent='将“'+c.title+'”移入回收站？';$('card-delete-feedback').textContent='';$('card-delete-dialog').showModal();};controls.append(del);}
       box.append(open,bottom);if(!c.deletedAt)box.append(this.resizeHandle(box,'card-resize',c.id));return box;
@@ -397,7 +402,7 @@
     dirty(){return $('card-editor').open&&this.initialDraft!==this.draft();}
     closeEditor(){if(this.busy)return;if(this.dirty()&&!confirm('还有未保存的修改，确定关闭吗？'))return;this.iconSerial=(this.iconSerial||0)+1;this.iconLoading=false;$('card-editor').close();}
     async edit(item,moduleName=''){
-      if(this.busy||!this.editing)return;const g=this.generation;this.editSerial=(this.editSerial||0)+1;const serial=this.editSerial;
+      if(this.busy||(!this.editing&&item))return;const g=this.generation;this.editSerial=(this.editSerial||0)+1;const serial=this.editSerial;
       try{
         if(item)item=(await this.request('/api/cards/item?id='+item.id)).item;
         if(g!==this.generation||serial!==this.editSerial)return;if(item?.deletedAt)throw new Error('卡片已删除，请从回收站恢复。');
@@ -423,7 +428,7 @@
       }return state.asset;
     }
     async save(){
-      if(this.busy||this.iconLoading||!this.editing||!this.editItem)return;
+      if(this.busy||this.iconLoading||!this.editItem)return;
       const g=this.generation,body={id:this.editItem.id,baseRevision:this.editItem.revision,kind:this.kind,title:$('card-title').value.trim(),description:$('card-description').value.trim(),group:$('card-group').value.trim(),icon:this.iconDraft,theme:this.themeDraft};
       if(this.kind==='link'){body.url=safeUrl($('card-url').value.trim());if(!body.url){$('card-feedback').textContent='请输入有效的 HTTP 或 HTTPS 网址。';return;}}
       if(this.kind==='note')body.body=$('card-body').value;
@@ -449,6 +454,17 @@
       try{const r=await this.retry('/api/cards/restore',{id:c.id,baseRevision:c.revision,requestId:crypto.randomUUID()},g);if(g!==this.generation)return;this.items=this.items.filter(i=>i.id!==c.id).concat(r.item);this.render();this.status('卡片已恢复');}
       catch(e){if(g===this.generation)this.error(e,'cards-sync');}finally{if(g===this.generation){this.setBusy(false);this.render();}}
     }
+    renameCard(c){
+      if(this.busy)return;this.renameItem=c;$('card-rename-input').value=c.title;$('card-rename-feedback').textContent='';$('card-rename-dialog').showModal();$('card-rename-input').focus();$('card-rename-input').select();
+    }
+    async saveRename(){
+      if(this.busy||!this.renameItem)return;const title=$('card-rename-input').value.trim();if(!title){$('card-rename-feedback').textContent='请输入卡片名称。';return;}
+      if(title===this.renameItem.title){$('card-rename-dialog').close();return;}
+      $('card-rename-save').disabled=true;$('card-rename-feedback').textContent='正在保存名称…';
+      const current=this.items.find(c=>c.id===this.renameItem.id),saved=current&&await this.organize(current,{title});
+      if(saved){$('card-rename-dialog').close();this.announce('卡片名称已保存到云端');}else $('card-rename-feedback').textContent='保存失败，请刷新云端后重试。';
+      $('card-rename-save').disabled=false;
+    }
     async organize(c,changes){
       if(this.busy)return false;const g=this.generation,isFavorite=typeof changes.favorite==='boolean';
       const previous=this.items;if(changes.size)this.items=this.items.map(item=>item.id===c.id?{...item,size:changes.size}:item);
@@ -457,7 +473,7 @@
         const r=await this.retry('/api/cards/organize',{id:c.id,baseRevision:c.revision,requestId:crypto.randomUUID(),...changes},g);if(g!==this.generation)return false;
         if(!r.item||r.item.id!==c.id)throw new Error('保存结果异常，请刷新后核对。');
         this.items=this.items.map(i=>i.id===c.id?r.item:i);this.loadedAt=Date.now();
-        const message=isFavorite?(r.item.favorite?'已加入收藏':'已取消收藏'):changes.position!==undefined||changes.size?'布局已自动保存':'分组已保存到云端';this.status(message);if(isFavorite)this.announce(message);return true;
+        const message=isFavorite?(r.item.favorite?'已加入收藏':'已取消收藏'):changes.title!==undefined?'卡片名称已保存到云端':changes.position!==undefined||changes.size?'布局已自动保存':'分组已保存到云端';this.status(message);if(isFavorite)this.announce(message);return true;
       }
       catch(e){if(g===this.generation){if(changes.size)this.items=previous;this.error(e,'cards-sync');$('cards-sync').classList.add('is-error');this.loadedAt=0;}return false;}
       finally{if(g===this.generation){this.setBusy(false);this.render();if(isFavorite||changes.size)$('cards-grid')?.querySelector('[data-card-id="'+c.id+'"] '+(isFavorite?'.card-star':'.card-resize-handle'))?.focus({preventScroll:true});}}
