@@ -84,6 +84,21 @@ test('image paragraph placement survives import, metadata reads and byte-inclusi
  }
  const dirty=await normalizeArticle({...doc,images:[{placement:{original:{edge:'invalid',after:4},zh:{edge:'start'},script:'<script>'}}]});assert.deepEqual(dirty.images[0].placement,{zh:{edge:'start'}});
 });
+test('original attachments are available only after all chunks pass the complete file checksum',async()=>{
+ const {obj}=setup(),content=Buffer.alloc(512*1024+21,65);content.write('%PDF-1.4\n');const sha=Buffer.from(await crypto.subtle.digest('SHA-256',content)).toString('hex'),id='file-'+sha.slice(0,24),file={url:'https://otto-prm.my.salesforce.com/sfc/p/#org/a/public/guide',filename:'原始指南.pdf',mime:'application/pdf',sha256:sha,bytes:content.length,chunks:2};
+ const first=await call(obj,'/api/knowledge/import',{fileChunk:{file,position:0,data:content.subarray(0,512*1024).toString('base64')}});assert.equal(first.status,200);assert.equal((await first.json()).ready,false);assert.equal((await call(obj,'/api/knowledge?file='+id)).status,404);assert.deepEqual((await (await call(obj,'/api/knowledge?files=1')).json()).files,[]);
+ const last=await call(obj,'/api/knowledge/import',{fileChunk:{file,position:1,data:content.subarray(512*1024).toString('base64')}});assert.equal(last.status,200);assert.equal((await last.json()).ready,true);
+ const read=await call(obj,'/api/knowledge?file='+id);assert.equal(read.headers.get('Content-Type'),'application/pdf');assert.match(read.headers.get('Content-Disposition'),/filename\*=UTF-8/);assert.deepEqual(Buffer.from(await read.arrayBuffer()),content);assert.equal(read.headers.get('Cache-Control'),'no-store');
+ const index=(await (await call(obj,'/api/knowledge?files=1')).json()).files;assert.equal(index.length,1);assert.equal(index[0].urls[0],file.url.replace('/sfc/p/#','/sfc/p/'));assert.equal(JSON.stringify(index).includes('base64'),false);
+ const metadata=await (await call(obj,'/api/knowledge?file='+id+'&metadata=1')).json();assert.equal(metadata.file.filename,file.filename);assert.equal(metadata.file.bytes,content.length);
+ C.registerFiles(index);assert.equal(C.fileForUrl(file.url).id,id);assert.match(C.linkHref(file.url),new RegExp('#file='+id));const linked={...doc,body:'Read PDF.',bodyZh:'阅读指南。',links:[{kind:'inline',name:'PDF',text:'PDF',start:5,nameZh:'指南',textZh:'指南',startZh:2,url:file.url}]};assert.match(C.inlineHtml(linked,'zh'),new RegExp('#file='+id));assert.match(C.htmlExport([linked],'zh'),new RegExp('#file='+id));assert.doesNotMatch(C.htmlExport([linked],'zh',{includeLinks:false}),/#file=/);C.registerFiles([]);
+});
+test('attachment imports reject corrupt data and authenticated or article source addresses',async()=>{
+ const {obj}=setup(),file={url:'https://example.test/guide.pdf',filename:'guide.pdf',mime:'application/pdf',sha256:'a'.repeat(64),bytes:3,chunks:1};
+ const corrupt=await call(obj,'/api/knowledge/import',{fileChunk:{file,position:0,data:'YWJj'}});assert.equal(corrupt.status,422);assert.equal((await call(obj,'/api/knowledge?file=file-'+file.sha256.slice(0,24))).status,404);
+ for(const url of [doc.url,'https://example.test/guide.pdf?token=private','javascript:alert(1)']){const r=await call(obj,'/api/knowledge/import',{fileChunk:{file:{...file,url},position:0,data:'YWJj'}});assert.equal(r.status,400);}
+ assert.equal((await call(obj,'/api/knowledge?file=invalid')).status,400);
+});
 test('a verified independent source can repair an incorrect alias without replacing the original article',async()=>{
  const {obj}=setup(),url=doc.url+'-independent';const original=await normalizeArticle({...doc,aliases:[url],bodyZh:'已核验的原文章译文。',images:[{data:'data:image/png;base64,YQ=='}]});await obj.ingest({documents:[original]});
  const independent=await normalizeArticle({...doc,url,title:'Independent source',body:'This is a separate source article with different guidance.'});

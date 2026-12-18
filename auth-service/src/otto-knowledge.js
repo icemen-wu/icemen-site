@@ -1,4 +1,5 @@
 import '../../assets/otto-knowledge-core.js';
+import {KnowledgeFiles} from './otto-knowledge-files.js';
 const C=globalThis.OttoKnowledgeCore;
 const SOURCES=['https://account.otto.market/s/faq-overview','https://account.otto.market/s/helpdesk'];
 const MODEL='@cf/qwen/qwen3.8-27b';
@@ -52,6 +53,7 @@ export class OttoKnowledgeState{
   this.sql.exec('CREATE TABLE IF NOT EXISTS translations (id TEXT NOT NULL,hash TEXT NOT NULL,part INTEGER NOT NULL,text TEXT NOT NULL,PRIMARY KEY(id,hash,part))');
   this.sql.exec('CREATE TABLE IF NOT EXISTS aliases (url TEXT PRIMARY KEY,id TEXT NOT NULL)');
   this.sql.exec('CREATE TABLE IF NOT EXISTS images (id TEXT NOT NULL,position INTEGER NOT NULL,payload TEXT NOT NULL,PRIMARY KEY(id,position))');
+  this.files=new KnowledgeFiles(this.sql);
   if(!this.sql.exec('PRAGMA table_info(articles)').toArray().some(row=>row.name==='translation_version')){
    this.sql.exec("ALTER TABLE articles ADD COLUMN translation_version TEXT NOT NULL DEFAULT ''");
    // Initial m2m100 translations could omit conditions. Discard that initial cache once.
@@ -91,6 +93,7 @@ export class OttoKnowledgeState{
   return {results:rows,total,offset,limit,query:q,translatedQuery,translationWarning,terms, ...(offset===0?{status:await this.status()}:{})};
  }
  async ingest(input){
+  if(input.fileChunk)return this.files.ingest(input.fileChunk);
   if(!Array.isArray(input.documents)||!input.documents.length||input.documents.length>25)fail(400,'invalid_import','每批可导入 1–25 篇文档。');
   const documents=await Promise.all(input.documents.map(normalizeArticle));
   const detached=Array.isArray(input.detachAliases)?[...new Set(input.detachAliases.map(sourceUrl))]:[];
@@ -206,8 +209,10 @@ export class OttoKnowledgeState{
    return new Response(Uint8Array.from(atob(match[2]),c=>c.charCodeAt(0)),{headers});
   }
   if(path==='/api/knowledge'&&request.method==='GET'){
+   if(u.searchParams.has('file')){const id=u.searchParams.get('file');if(u.searchParams.get('metadata')==='1')return json(request,{file:this.files.metadata(id)});const {file,bytes}=this.files.bytes(id),headers=new Headers(json(request,{}).headers);headers.set('Content-Type',file.mime);headers.set('Content-Length',String(file.bytes));headers.set('Content-Disposition',"attachment; filename*=UTF-8''"+encodeURIComponent(file.filename));return new Response(bytes,{headers});}
+   if(u.searchParams.get('files')==='1')return json(request,{files:this.files.index()});
    if(u.searchParams.get('id')||u.searchParams.get('url')){let id=u.searchParams.get('id');if(!id){const url=sourceUrl(u.searchParams.get('url'));id=this.rows('SELECT id FROM aliases WHERE url=?',url||'')[0]?.id||this.rows('SELECT id FROM articles WHERE url=?',url||'')[0]?.id;}const d=this.document(id||'');d.images=this.rows('SELECT payload,position FROM images WHERE id=? ORDER BY position',d.id).map(r=>{const i=JSON.parse(r.payload);return u.searchParams.get('includeImages')==='1'?{...i,position:r.position}:{alt:i.alt,position:r.position,available:!!i.data,...imagePlacement(i.placement)};});return json(request,{document:d});}
-   return json(request,await this.query(u));
+   const result=await this.query(u);if(!result.offset)result.files=this.files.index();return json(request,result);
   }
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type')||''))fail(415,'json_required','请使用 JSON 请求。');
   const length=Number(request.headers.get('Content-Length'));if(length>12*1024*1024)fail(413,'import_too_large','单批导入内容过大。');
