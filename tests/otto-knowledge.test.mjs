@@ -66,6 +66,7 @@ test('image alignment rejects reversed order, ambiguous anchors and stale source
  let release;const {obj}=setup({run:async()=>completion(JSON.stringify({images:[{position:0,textZh:'结束。',side:'after'},{position:1,textZh:'开始。',side:'after'}]}))});
  const d=await normalizeArticle({...doc,body:'Start paragraph.\nMiddle paragraph.\nEnd paragraph.',bodyZh:'开始。\n中间。\n结束。',images:[{data:'data:image/png;base64,YQ==',placement:{original:{after:'Start paragraph.'}}},{data:'data:image/png;base64,Yg==',placement:{original:{after:'Middle paragraph.'}}}]});await obj.ingest({documents:[d]});const reversed=await obj.translate(d.id);assert.equal(reversed.done,false);assert.equal(C.pendingImagePlacements(reversed.document).length,2);
  obj.env.AI.run=async()=>completion(JSON.stringify({images:[{position:0,textZh:'不存在',side:'after'}]}));assert.equal((await obj.translate(d.id)).done,false);
+ obj.env.AI.run=async()=>completion(JSON.stringify({images:[{position:0,textZh:'开',side:'after'}]}));assert.equal(C.pendingImagePlacements((await obj.translate(d.id)).document).length,2,'a figure cannot split an existing Chinese sentence');
  obj.env.AI.run=()=>new Promise(r=>release=r);const pending=obj.translate(d.id);await obj.ingest({documents:[{...d,body:d.body+' Changed.'}]});release(completion(JSON.stringify({images:[{position:0,textZh:'开始。',side:'after'}]})));await assert.rejects(()=>pending,{code:'document_changed'});
 });
 test('article metadata excludes image bytes; images are fetched separately or embedded for export',async()=>{
