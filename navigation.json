@@ -12,7 +12,11 @@
         "优化规则",
         "建议审核",
         "公司内部"
-      ]
+      ],
+      "cardSize": {
+        "width": 1,
+        "height": 240
+      }
     },
     {
       "id": "otto-knowledge",
