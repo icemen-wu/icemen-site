@@ -11,7 +11,7 @@
   let githubConfigured = false, repositoryHead = '', uploadContext = null, uploadBusy = false, deleteContext = null, deleteBusy = false, fileActionPreparing = false, publishTimer, publishGeneration = 0, dialogPublishSha = '', dialogPublishKind = 'save';
   const MAX_FILE_BYTES = 10 * 1024 * 1024;
   const ALLOWED_FILES = /\.(html?|pdf|txt|csv|xlsx?|docx|pptx|zip|png|jpe?g|webp|gif)$/i;
-  let favorites = new Set(), layout = read(LAYOUT_KEY) === 'grid' ? 'grid' : 'list', toastTimer, sessionTimer, checkingSession = false, sessionUntil = 0, sessionGeneration = 0;
+  let favorites = new Set(), layout = read(LAYOUT_KEY) === 'grid' ? 'grid' : 'list', fileEditing=false, draggingFileId='', editingToolId='', editRequestId='', editExpectedHead='', toastTimer, sessionTimer, checkingSession = false, sessionUntil = 0, sessionGeneration = 0;
   try { const saved = JSON.parse(read(FAVORITES_KEY) || '[]'); if (Array.isArray(saved)) favorites = new Set(saved.filter(x => typeof x === 'string')); } catch (_) {}
   if (read('icemen.navigation.favorite.price') === 'true' && read(FAVORITES_KEY) === null) favorites.add('price');
   const cards = new window.IcemenCards({request:requestApi, assetRequest:requestCardAsset, announce,
@@ -117,6 +117,10 @@
     const use = document.createElementNS(svg.namespaceURI, 'use'); use.setAttribute('href', '#i-' + name); svg.append(use); return svg;
   }
   function make(tag, className, text) { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; }
+  const toolsEditButton=make('button','secondary-button','编辑卡片');toolsEditButton.id='tools-edit-toggle';toolsEditButton.type='button';$('upload-create').after(toolsEditButton);
+  toolsEditButton.onclick=()=>{fileEditing=!fileEditing;if(fileEditing)layout='grid';renderFiles();};
+  const toolDialog=make('dialog','cards-dialog');toolDialog.id='tool-card-editor';toolDialog.innerHTML='<form id="tool-card-form"><h2>编辑工具卡片</h2><label for="tool-card-name">名称</label><input id="tool-card-name" maxlength="120" required><label for="tool-card-description">卡片文字</label><textarea id="tool-card-description" rows="4" maxlength="2000"></textarea><label for="tool-card-width">卡片宽度</label><select id="tool-card-width"><option value="1">标准</option><option value="2">加宽</option><option value="3">整行</option></select><label for="tool-card-height">卡片高度</label><select id="tool-card-height"><option value="300">紧凑</option><option value="360">标准</option><option value="460">加高</option><option value="600">大卡片</option></select><p class="cards-feedback" id="tool-card-feedback" role="status"></p><div class="cards-dialog-actions"><button class="secondary-button" type="button" id="tool-card-cancel">取消</button><button class="primary-button" type="submit" id="tool-card-save">保存修改</button></div></form>';document.body.append(toolDialog);
+  $('tool-card-cancel').onclick=()=>{if(!fileActionBusy())toolDialog.close();};toolDialog.oncancel=e=>{if(fileActionBusy())e.preventDefault();};$('tool-card-form').onsubmit=e=>{e.preventDefault();saveToolEditor();};
   function fileArtwork(item) {
     if (item.id === 'otto-operations') return 'dashboard';
     if (item.view === 'analytics' || /驾驶舱|看板|dashboard/i.test(item.name)) return 'dashboard';
@@ -135,7 +139,7 @@
       if (typeof item.name !== 'string' || !item.name.trim() || typeof item.path !== 'string' || !item.path.trim()) throw new Error('模块需要填写 name 和 path。');
       const url = new URL(item.path, location.href);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('模块路径必须为网页地址或文件相对路径。');
-      ids.add(item.id); return {id:item.id, name:item.name, path:item.path, view:['otto','knowledge','market'].includes(item.view) ? item.view : undefined, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : []};
+      ids.add(item.id); return {id:item.id, name:item.name, path:item.path, view:['otto','knowledge','market'].includes(item.view) ? item.view : undefined, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : [], cardSize:item.cardSize};
     });
     return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'./data-panel.html',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款']}];
   }
@@ -196,11 +200,15 @@
     link.addEventListener('click',event=>openModule(event,item));
     if(item.view){row.classList.add('file-tool');select.setAttribute('aria-label','打开'+item.name);select.removeAttribute('aria-pressed');}
     const star = make('button', 'icon-button favorite-button' + (favorites.has(item.id) ? ' is-favorite' : '')); star.type = 'button'; star.title = favorites.has(item.id) ? '取消收藏' : '收藏'; star.setAttribute('aria-label', (favorites.has(item.id) ? '取消收藏' : '收藏') + item.name); star.setAttribute('aria-pressed', String(favorites.has(item.id))); star.append(icon('star')); star.addEventListener('click', () => toggleFavorite(item.id));
-    const actions = make('div', 'file-actions'), update = make('button', 'file-update', '更新'), remove = make('button', 'file-update file-delete', '删除');
+    const actions = make('div', 'file-actions'), rename = make('button', 'file-update tool-card-edit', '编辑'), update = make('button', 'file-update', '更新'), remove = make('button', 'file-update file-delete', '删除');
+    rename.type='button';rename.setAttribute('aria-label','编辑'+item.name);rename.disabled=fileActionBusy();rename.hidden=!fileEditing||item.id.startsWith('builtin-');rename.addEventListener('click',()=>openToolEditor(item.id));
     update.type = 'button'; update.setAttribute('aria-label', '更新' + item.name); update.disabled = fileActionBusy();
     remove.type = 'button'; remove.setAttribute('aria-label', '删除' + item.name); remove.disabled = fileActionBusy();
-    update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); if(!item.view)actions.append(update, remove);actions.append(star);
-    row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) {if(item.view){$('details-panel').classList.remove('is-open');openTool(item);}else selectFile(item.id);} }); return row;
+    update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); actions.append(rename);if(!item.view)actions.append(update, remove);actions.append(star);
+    row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) {if(item.view){$('details-panel').classList.remove('is-open');openTool(item);}else selectFile(item.id);} });
+    if(fileEditing&&layout==='grid'&&!item.id.startsWith('builtin-')){row.draggable=true;row.title='拖动可调整卡片顺序';row.ondragstart=e=>{if(e.target.closest('button,a')){e.preventDefault();return;}draggingFileId=item.id;e.dataTransfer.effectAllowed='move';};row.ondragover=e=>{if(draggingFileId&&draggingFileId!==item.id)e.preventDefault();};row.ondrop=e=>{e.preventDefault();if(draggingFileId&&draggingFileId!==item.id){const r=row.getBoundingClientRect();moveToolCard(draggingFileId,item.id,e.clientX>r.left+r.width/2);}};row.ondragend=()=>{draggingFileId='';};}
+    if(layout==='grid'&&item.cardSize){row.style.gridColumn='span '+Math.max(1,Math.min(3,item.cardSize.width||1));row.style.minHeight=Math.max(240,Math.min(720,item.cardSize.height||360))+'px';}
+    return row;
   }
   function renderFiles() {
     if (activeView === 'analytics') { $('details-panel').hidden=true; return; }
@@ -209,7 +217,7 @@
     const query = $('workspace-search').value.trim().toLocaleLowerCase();
     const visible = modules.filter(item => (activeView !== 'favorites' || favorites.has(item.id)) && [item.name,item.description,item.category,item.path,...item.tags].join(' ').toLocaleLowerCase().includes(query));
     if (!visible.some(item => item.id === selectedId)) selectedId = visible[0]?.id || '';
-    $('file-items').replaceChildren(...visible.map(createRow)); $('file-items').dataset.layout = layout; $('file-items').classList.toggle('is-grid', layout === 'grid');
+    $('file-items').replaceChildren(...visible.map(createRow)); $('file-items').dataset.layout = layout; $('file-items').classList.toggle('is-grid', layout === 'grid');$('file-items').classList.toggle('is-editing',fileEditing);toolsEditButton.textContent=fileEditing?'完成编辑':'编辑卡片';toolsEditButton.setAttribute('aria-pressed',String(fileEditing));
     ['list','grid'].forEach(value => { $('view-' + value).classList.toggle('is-active', layout === value); $('view-' + value).setAttribute('aria-pressed', String(layout === value)); });
     $('clear-search').hidden = !query || activeView === 'settings'; $('result-count').textContent = visible.length + ' 项'; $('list-footer-count').textContent = '共 ' + visible.length + ' 项'; $('empty-state').hidden = visible.length > 0;
     $('empty-title').textContent = query ? '没有找到相关文件' : (activeView === 'favorites' ? '还没有收藏' : '还没有工具'); $('empty-description').textContent = query ? '试试其他关键词。' : (activeView === 'favorites' ? '点击文件旁的星标，把常用工具收藏到这里。' : '点击“上传文件”添加工具与资料。');
@@ -288,6 +296,37 @@
     if (!unlocked || generation !== sessionGeneration || checkedToken !== token) return result;
     modules = normalizeModules({modules:result.modules}); repositoryHead = result.headSha; buildModules(); renderFiles(); loadModulePasswordState().catch(()=>{});
     return result;
+  }
+  function openToolEditor(moduleId){
+    if(!unlocked||fileActionBusy())return;const item=modules.find(entry=>entry.id===moduleId);if(!item||item.id.startsWith('builtin-'))return;
+    editingToolId=moduleId;editRequestId='';editExpectedHead='';$('tool-card-name').value=item.name;$('tool-card-description').value=item.description||'';
+    $('tool-card-width').value=String(item.cardSize?.width||1);$('tool-card-height').value=String(item.cardSize?.height||360);
+    $('tool-card-feedback').textContent='';toolDialog.showModal();$('tool-card-name').focus();
+  }
+  async function saveToolEditor(){
+    if(!unlocked||fileActionBusy()||!editingToolId)return;
+    const name=$('tool-card-name').value.trim(),description=$('tool-card-description').value.trim();if(!name){$('tool-card-feedback').textContent='请输入卡片名称。';return;}
+    const size={width:Number($('tool-card-width').value),height:Number($('tool-card-height').value)};
+    const generation=sessionGeneration;fileActionPreparing=true;$('tool-card-save').disabled=true;$('tool-card-feedback').textContent='正在保存到 GitHub…';renderFiles();
+    try{
+      if(!githubConfigured){const state=await requestApi('/api/github/status');if(!unlocked||generation!==sessionGeneration)return;githubConfigured=!!state.configured;
+        if(!githubConfigured){$('tool-card-feedback').textContent='请先在设置中连接 GitHub 仓库。';return;}}
+      if(!editExpectedHead){await loadRepositoryFiles();if(!unlocked||generation!==sessionGeneration)return;editExpectedHead=repositoryHead;editRequestId=crypto.randomUUID();}
+      const result=await requestApi('/api/files/rename',{moduleId:editingToolId,name,description,size,expectedHead:editExpectedHead,requestId:editRequestId},token,120000);
+      if(!unlocked||generation!==sessionGeneration)return;
+      modules=normalizeModules({modules:result.modules});repositoryHead=result.sha;buildModules();toolDialog.close();renderFiles();announce('卡片已保存，网页发布后可在其他设备查看。');
+    }catch(error){if(unlocked&&generation===sessionGeneration){$('tool-card-feedback').textContent=error.message||'保存失败，请重试。';if(error.code==='head_changed'){editExpectedHead='';editRequestId='';}if(error.status===401)lock('登录已过期，请重新进入。');}}
+    finally{fileActionPreparing=false;$('tool-card-save').disabled=false;if(unlocked)renderFiles();}
+  }
+  async function moveToolCard(moduleId,targetId,after){
+    if(!unlocked||fileActionBusy())return;draggingFileId='';const generation=sessionGeneration;fileActionPreparing=true;renderFiles();
+    try{
+      if(!githubConfigured){const state=await requestApi('/api/github/status');if(!unlocked||generation!==sessionGeneration)return;githubConfigured=!!state.configured;if(!githubConfigured){announce('请先在设置中连接 GitHub 仓库。');return;}}
+      await loadRepositoryFiles();if(!unlocked||generation!==sessionGeneration)return;
+      const result=await requestApi('/api/files/rename',{moduleId,targetId,after,expectedHead:repositoryHead,requestId:crypto.randomUUID()},token,120000);
+      if(!unlocked||generation!==sessionGeneration)return;modules=normalizeModules({modules:result.modules});repositoryHead=result.sha;buildModules();announce('卡片位置已保存。');
+    }catch(error){if(unlocked&&generation===sessionGeneration)announce(error.message||'移动失败，请重试。');}
+    finally{fileActionPreparing=false;if(unlocked)renderFiles();}
   }
   async function refreshGitHubState() {
     const generation = sessionGeneration;

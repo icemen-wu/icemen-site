@@ -56,4 +56,7 @@ const renamed=await data('/api/cards/organize',{id:rid(20),baseRevision:2,reques
 assert.equal(renamed.item.group,'新分组');
 const edited=await data('/api/cards/save',{id:rid(20),baseRevision:3,requestId:rid(25),kind:'link',title:'新名称',description:'',group:'新分组',url:'https://example.com'});
 assert.equal(edited.item.favorite,true);assert.equal(edited.item.position,12);
+const titleOnly=await data('/api/cards/organize',{id:rid(20),baseRevision:4,requestId:rid(26),title:'自定义卡片名称'});
+assert.equal(titleOnly.item.title,'自定义卡片名称');assert.equal(titleOnly.item.url,'https://example.com/');
+await assert.rejects(()=>call('/api/cards/organize',{id:rid(20),baseRevision:5,requestId:rid(27),title:'   '}),{status:400,code:'invalid_field'});
 console.log('PASS: card roundtrip, stale edit, idempotency, multi-chunk attachment, soft delete and restore');
