@@ -38,8 +38,9 @@ for target in payload['products']:
    assert value(card,'js_pdp_cr-item__reviewText')==r['body']
    assert value(card,'js_pdp_cr-item__title')==r['title']
    assert value(card,'js_pdp_cr-item__dimensions')==r['variant']
-   customer=value(card,'js_pdp_cr-item__customer');m=re.search(r'\bam\s+(\d{2})\.(\d{2})\.(\d{4})',customer)
+   customer=value(card,'js_pdp_cr-item__customer');m=re.search(r'\bam\s+(\d{2})\.(\d{2})\.(\d{4})',customer);city=re.search(r'\baus\s+(.+?)\s+am\s+\d{2}\.\d{2}\.\d{4}\b',customer)
    assert (f'{m[3]}-{m[2]}-{m[1]}' if m else None)==r['date']
+   assert (city[1].strip() if city else None)==r.get('city')
    for field,selector in [('author','js_pdp_cr-item__customer'),('seller','js_pdp_cr-item__retailer')]:
     nodes=card.xpath('.//*['+cls(selector)+']//b');assert (text(nodes[0]) if nodes else '')==r[field]
   allids.extend(page['ids'])

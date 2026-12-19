@@ -41,10 +41,13 @@ for target in payload['products']:
    assert card.get('data-review-id')==r['id'] and card.get('data-product-id')==r['productId']
    assert int(card.get('data-rating'))==r['stars']
    fields={'body':value(card,'js_pdp_cr-item__reviewText'),'title':value(card,'js_pdp_cr-item__title'),'variant':value(card,'js_pdp_cr-item__dimensions')}
+   customer=value(card,'js_pdp_cr-item__customer')
+   city=re.search(r'\baus\s+(.+?)\s+am\s+\d{2}\.\d{2}\.\d{4}\b',customer)
+   fields['city']=city[1].strip() if city else None
    for field,selector in [('author','js_pdp_cr-item__customer'),('seller','js_pdp_cr-item__retailer')]:
     nodes=card.xpath('.//*['+cls(selector)+']//b')
     fields[field]=text(nodes[0]) if nodes else ''
-   changed=[k for k,v in fields.items() if v!=r[k]]
+   changed=[k for k,v in fields.items() if v!=r.get(k)]
    changed_records+=bool(changed)
    changed_fields+=len(changed)
    r.update(fields)

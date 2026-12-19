@@ -10,6 +10,12 @@ test('publication date filters exclude unknown dates, deduplicate shared collect
  const f={from:'2025-01-01',to:'2025-01-03'};assert.deepEqual(C.reviewFilter([...reviews,reviews[0]],products,f).map(r=>r.id),['1','2']);assert.equal(C.reviewFilter(reviews,products,{...f,stars:'low'}).length,1);assert.equal(C.reviewFilter(reviews,products,{from:'2026-12-17'}).length,0);
  const day=C.reviewTrend(reviews,products,'day','reviews',f);assert.deepEqual(day.map(x=>[x.period,x.value]),[['2025-01-01',1],['2025-01-02',0],['2025-01-03',1]]);assert.equal(C.reviewTrend(reviews,products,'month','sales')[0].value,40);assert.equal(C.reviewTrend(reviews,products,'year')[0].value,3);assert.equal(C.reviewTrend(reviews,products.slice(1),'year')[0].value,2);
 });
+test('reviewer cities filter and rank use the real OTTO city field',()=>{
+ const ps=[{productId:'a'},{productId:'b'}],rs=[{id:'1',targetIds:['a'],city:'Berlin',stars:5,body:'Gut',date:'2025-01-01'},{id:'2',targetIds:['a'],city:'Hamburg',stars:2,body:'',date:'2025-01-02'},{id:'3',targetIds:['b'],city:null,stars:4,body:'Ja',date:'2025-01-03'}];
+ assert.deepEqual(C.reviewFilter(rs,ps,{cities:['Berlin']}).map(r=>r.id),['1']);
+ assert.deepEqual(C.reviewCityStats(rs,ps).map(x=>[x.city,x.count]),[['Berlin',1],['Hamburg',1],['城市未提供',1]]);
+ assert.equal(C.reviewCityStats(rs,ps)[0].estimatedSales,20);
+});
 test('review concern is not automatically a positive reason, and tags react to publication dates',()=>{
  const negative=C.reviewInsights(reviews[0]);assert.equal(negative.find(i=>i.topic==='电池与续航').reason,'');assert.equal(negative.find(i=>i.topic==='电池与续航').sentiment,'负面表述');assert.equal(C.reviewInsights({...reviews[0],stars:5})[0].reason,'');
  const positive=C.reviewInsights(reviews[1]);assert.equal(positive.find(i=>i.topic==='舒适与适配').reason,'评论认可·舒适与适配');

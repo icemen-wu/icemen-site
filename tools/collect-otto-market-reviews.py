@@ -49,8 +49,9 @@ def parse_items(tree):
   rating=int(e.get('data-rating') or '0');filled=len(e.xpath('.//*['+cls('js_pdp_cr-item__ratingStar')+'][@type="rating-filled"]'))
   if rating not in range(1,6) or filled!=rating:raise ValueError('Review star evidence does not match')
   author=e.xpath('.//*['+cls('js_pdp_cr-item__customer')+']//b');seller=e.xpath('.//*['+cls('js_pdp_cr-item__retailer')+']//b')
+  cityMatch=re.search(r'\baus\s+(.+?)\s+am\s+\d{2}\.\d{2}\.\d{4}\b',customer)
   body=tx(e,'js_pdp_cr-item__reviewText');title=tx(e,'js_pdp_cr-item__title')
-  items.append({'id':e.get('data-review-id'),'productId':e.get('data-product-id'),'stars':rating,'filledStars':filled,'body':body,'title':title,'dateText':match[0].removeprefix('am ') if match else '', 'date':f'{match[3]}-{match[2]}-{match[1]}' if match else None,'author':text(author[0]) if author else '', 'seller':text(seller[0]) if seller else '', 'variant':tx(e,'js_pdp_cr-item__dimensions'),'bodyStatus':'provided' if body else 'not_provided'})
+  items.append({'id':e.get('data-review-id'),'productId':e.get('data-product-id'),'stars':rating,'filledStars':filled,'body':body,'title':title,'dateText':match[0].removeprefix('am ') if match else '', 'date':f'{match[3]}-{match[2]}-{match[1]}' if match else None,'author':text(author[0]) if author else '', 'city':cityMatch[1].strip() if cityMatch else None, 'seller':text(seller[0]) if seller else '', 'variant':tx(e,'js_pdp_cr-item__dimensions'),'bodyStatus':'provided' if body else 'not_provided'})
  return items
 def collect(product_id):
  directory=root/'raw'/product_id;output=root/'targets'/(product_id+'.json');output.parent.mkdir(parents=True,exist_ok=True)

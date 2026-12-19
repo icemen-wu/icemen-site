@@ -11,15 +11,15 @@
     "uniqueIds": 5940,
     "bodies": 4532,
     "rawPages": 1495,
-    "sourceSha256": "87b457be5515f9b3a5266918982433eb2d8865f469767d4dc615989406f82970",
+    "sourceSha256": "24d90e2e1a233d7e54e3a9d2591b1249c63974316a6991a6ad9aea21428670ad",
     "baseline": true,
     "note": "首次完整补采基线；历史发表评价不代表本次新发布。评论集合可能跨商品/变体聚合，汇总按平台评价编号去重。",
     "textDecodingRepair": {
-      "performedAt": "2026-12-17T10:59:43.065461+00:00",
-      "sourceSha256": "652ca0f8d7b12c56a952db6d8a8ffd7515ed0af94a1c5be9fef706b8f09e2ed9",
+      "performedAt": "2026-12-19T00:13:03.327821+00:00",
+      "sourceSha256": "87b457be5515f9b3a5266918982433eb2d8865f469767d4dc615989406f82970",
       "encoding": "utf-8",
-      "changedRecords": 3914,
-      "changedFields": 6299,
+      "changedRecords": 5940,
+      "changedFields": 5940,
       "rawPagesChecked": 1495,
       "note": "由原始字节修正解码，保留原采集时间；不作为评论编辑事件。"
     }
