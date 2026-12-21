@@ -1,6 +1,6 @@
 (() => {
  'use strict';
- const C=globalThis.OttoMarketCore,$=id=>document.getElementById(id),SESSION='icemen.navigation.access';
+ const C=window.OttoMarketCore,$=id=>document.getElementById(id),SESSION='icemen.navigation.access';
  const num=n=>n===null||n===undefined?'—':new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2}).format(n),pct=n=>(n*100).toFixed(1)+'%',esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
  const specs={batteryWh:['电池容量','Wh'],batteryAh:['电池容量','Ah'],batteryV:['电池电压','V'],motorW:['功率声明（含峰值）','W'],rangeKm:['声明续航上限/可见值','km'],wheelInch:['轮径','英寸'],tireWidthInch:['轮胎宽度','英寸'],torqueNm:['扭矩','Nm'],gears:['档位数','档'],maxLoadKg:['允许总重量','kg'],frameHeightCm:['车架高度','cm']};
  const fields={topic:'专题',category:'细分品类',brandNorm:'品牌',kind:'动力',motor:'电机位置',frameMaterial:'车架材料',transmission:'变速类型',brakes:'刹车类型'};
@@ -156,4 +156,5 @@
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&token)check().catch(e=>lock(e.message));});setInterval(()=>{if(token)check().catch(e=>lock(e.message));},60000);
  (async()=>{try{const r=await fetch('./site-config.json');if(!r.ok)throw Error('无法读取工作台配置');const config=await r.json();api=new URL(config.authApi).origin;let saved;try{saved=JSON.parse(sessionStorage.getItem(SESSION)||'null');}catch{}if(saved?.token&&saved.until>Date.now()){token=saved.token;until=saved.until;if(await check())await load();}else lock();}catch(e){lock(e.message);}})();
 })();
+
 

@@ -108,4 +108,5 @@
  }
  const api={mergeImages,isReviewTag,tagLabel,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,enrichReviewTags};
  root.OttoMarketCore=api;if(typeof module==='object')module.exports=api;
-})(globalThis);
+})(window);
+

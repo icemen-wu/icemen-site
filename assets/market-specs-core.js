@@ -53,4 +53,5 @@
   return {blocked:false,text:decode(pieces.join('\n').replace(/<[^>]*>/g,' ')),images:[...new Set(images)].filter(i=>{try{return new URL(i,url).protocol==='https:';}catch{return false;}})};
  }
  const api={extract,merge,fromHtml};root.MarketSpecsCore=api;if(typeof module==='object')module.exports=api;
-})(globalThis);
+})(window);
+

@@ -1,6 +1,6 @@
 (() => {
 'use strict';
-const C=globalThis.OttoMarketCore,$=id=>document.getElementById(id),SESSION='icemen.navigation.access';
+const C=window.OttoMarketCore,$=id=>document.getElementById(id),SESSION='icemen.navigation.access';
 const numberFormatter=new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2}),num=v=>v===null||v===undefined?'—':numberFormatter.format(v),pct=v=>Number.isFinite(v)?(v*100).toFixed(1)+'%':'—',esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 const categoryConfig={bikes:{label:'自行车',file:'catalog.json',source:'https://www.otto.de/fahrraeder/e-bikes/'},scooter:{label:'滑板车',file:'scooter.json',source:'https://www.otto.de/sport/sportausruestung/scooter/'},boxspring:{label:'箱床',file:'boxspring.json',source:'https://www.otto.de/moebel/betten/boxspringbetten/'}};
 const specs={batteryWh:['电池容量','Wh'],batteryAh:['电池容量','Ah'],batteryV:['电池电压','V'],motorW:['功率声明（含峰值）','W'],rangeKm:['声明续航','km'],wheelInch:['轮径','英寸'],tireWidthInch:['胎宽','英寸'],torqueNm:['扭矩','Nm'],gears:['档位数','档'],maxLoadKg:['允许总重量','kg'],frameHeightCm:['车架高度','cm']};
@@ -30,4 +30,5 @@ async function load(){state=C.parseReportState(location.hash,location.search);co
 $('print').onclick=()=>window.print();$('login-form').onsubmit=async e=>{e.preventDefault();const b=e.currentTarget.querySelector('button');b.disabled=true;try{const r=await fetch(api+'/api/login',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',body:JSON.stringify({password:$('password').value})}),d=await r.json();if(!r.ok)throw Error(d.message||'登录失败');token=d.token;until=d.expiresAt;sessionStorage.setItem(SESSION,JSON.stringify({token,until}));$('password').value='';await load();}catch(e){$('login-message').textContent=e.message;}finally{b.disabled=false;}};
 (async()=>{try{const config=await (await fetch('./site-config.json')).json();api=new URL(config.authApi).origin;let saved;try{saved=JSON.parse(sessionStorage.getItem(SESSION)||'null');}catch{}if(saved?.token&&saved.until>Date.now()){token=saved.token;until=saved.until;if(await check())await load();}else lock();}catch(e){lock(e.message);}})();
 })();
+
 

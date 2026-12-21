@@ -55,4 +55,5 @@
  function resultItem(result,id){return result.items.find(x=>x.id===id);}
  root.MarketReviewTranslator=MarketReviewTranslator;
  if(typeof module==='object')module.exports=MarketReviewTranslator;
-})(globalThis);
+})(window);
+
