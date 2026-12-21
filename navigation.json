@@ -55,7 +55,8 @@
       ],
       "cardSize": {
         "width": 1,
-        "height": 240
+        "height": 240,
+        "span": 3
       }
     },
     {
