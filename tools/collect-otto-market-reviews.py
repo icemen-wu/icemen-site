@@ -35,7 +35,9 @@ def fetch(url,directory,name):
  try:
   with urllib.request.urlopen(request,timeout=35) as response: raw=response.read();status=response.status;actual=response.url
  except urllib.error.HTTPError as response:raw=response.read();status=response.code;actual=response.url
- directory.mkdir(parents=True,exist_ok=True);file=directory/(name+'.html.gz')
+ directory.mkdir(parents=True,exist_ok=True);file=directory/(name+'.html.gz');suffix=1
+ while file.exists():
+  file=directory/(name+f'-retry{suffix}.html.gz');suffix+=1
  with file.open('xb') as f:f.write(gzip.compress(raw))
  # Pagination fragments omit the document charset; OTTO serves UTF-8 bytes.
  # Decode strictly before lxml so umlauts are not interpreted as Latin-1.
@@ -58,7 +60,8 @@ def collect(product_id):
  if output.exists():
   old=json.loads(output.read_text(encoding='utf8'))
   if old.get('date')!=today:raise ValueError('Cannot resume another date')
-  return old
+  if old.get('coverage') not in ('unavailable','partial'):
+   return old
  url=f'https://www.otto.de/kundenbewertungen/{product_id}/?sort=byDate'
  result={'productId':product_id,'targetKeys':targets[product_id],'date':today,'attempted':True,'attemptedAt':now(),'status':'error','coverage':'unavailable','url':url,'items':[],'pages':[],'errors':[],'sourceMode':'public_http_HTML_and_site_frontend_pagination'}
  try:
@@ -102,11 +105,11 @@ def collect(product_id):
   result['errors'].append(str(error));result['status']='observed' if result['items'] else 'error';result['coverage']='partial' if result['items'] else 'unavailable'
   result['records']=len(result['items']);result['bodyCount']=sum(bool(r['body']) for r in result['items'])
  result['completedAt']=now()
- with output.open('x',encoding='utf8') as f:json.dump(result,f,ensure_ascii=False)
+ with output.open('w',encoding='utf8') as f:json.dump(result,f,ensure_ascii=False)
  with lock:print(json.dumps({'productId':product_id,'status':result['status'],'coverage':result['coverage'],'count':result.get('records'),'public':result.get('publicCount'),'pages':len(result['pages']),'error':result['errors'][:1]},ensure_ascii=True),flush=True)
  return result
 
-with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,min(args.workers,6))) as pool:results=list(pool.map(collect,ordered))
+with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,min(args.workers,32))) as pool:results=list(pool.map(collect,ordered))
 summary={'schema':'otto-market-reviews-v2','date':today,'startedAt':min(r['attemptedAt'] for r in results),'completedAt':now(),'targets':len(targets),'attempted':len(results),'complete':sum(r['coverage']=='complete' for r in results),'partial':sum(r['coverage']=='partial' for r in results),'failed':sum(r['coverage']=='unavailable' for r in results),'products':results}
 if not args.no_summary:
  with (root/'reviews-current.json').open('x',encoding='utf8') as f:json.dump(summary,f,ensure_ascii=False)
