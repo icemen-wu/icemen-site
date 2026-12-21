@@ -6,7 +6,7 @@ import { handleWorkspaceData,hasAnalyticsAccess } from './workspace-data.js';
 import { handleOtto, isOttoError } from './otto-data.js';
 import { handleOttoAnalysis } from './otto-analysis.js';
 import { handleOttoOperations } from './otto-operations.js';
-import { translateReview } from './market-translation.js';
+import { translateReview, translateReviewBatch } from './market-translation.js';
 import { handleModulePasswords } from './module-passwords.js';
 export { OttoKnowledgeState } from './otto-knowledge.js';
 
@@ -84,6 +84,7 @@ function route(request) {
     '/api/login': 'POST',
     '/api/session': 'GET',
     '/api/market/translate': 'POST',
+    '/api/market/translate-batch': 'POST',
     '/api/password': 'POST',
     '/api/github/status': 'GET',
     '/api/github/connect': 'POST',
@@ -265,10 +266,10 @@ export class AuthState {
   }
 
   fetch(request) {
-    if(new URL(request.url).pathname==='/api/market/translate'){
-      const validated=this.queue.then(async()=>{await this.ready;route(request);await this.session(request);return readJson(request,32*1024);});
+    if(['/api/market/translate','/api/market/translate-batch'].includes(new URL(request.url).pathname)){
+      const validated=this.queue.then(async()=>{await this.ready;route(request);await this.session(request);return readJson(request,128*1024);});
       this.queue=validated.then(()=>undefined,()=>undefined);
-      return validated.then(body=>translateReview(body,this.ctx.storage,this.env.AI)).then(data=>jsonResponse(request,data)).catch(error=>errorResponse(request,Number.isInteger(error.status)?new ApiError(error.status,error.code,error.message):error));
+      return validated.then(body=>(new URL(request.url).pathname.endsWith('translate-batch')?translateReviewBatch:translateReview)(body,this.ctx.storage,this.env.AI)).then(data=>jsonResponse(request,data)).catch(error=>errorResponse(request,Number.isInteger(error.status)?new ApiError(error.status,error.code,error.message):error));
     }
     if (new URL(request.url).pathname.startsWith('/api/knowledge')) {
       // Validate in order with password changes, then release the auth queue while AI runs.

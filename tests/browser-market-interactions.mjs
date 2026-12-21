@@ -1,0 +1,61 @@
+import {createRequire} from 'node:module';
+import {createServer} from 'node:http';
+import {readFile,mkdir} from 'node:fs/promises';
+import {resolve,extname} from 'node:path';
+import assert from 'node:assert/strict';
+const require=createRequire(import.meta.url),{chromium}=require(process.env.PLAYWRIGHT_MODULE||'playwright');
+const root=resolve(new URL('..',import.meta.url).pathname.replace(/^\/(\w:)/,'$1'));
+const server=createServer(async(req,res)=>{try{const file=resolve(root,'.'+decodeURIComponent(new URL(req.url,'http://local').pathname));if(!file.startsWith(root))throw Error('outside root');const data=await readFile(file);res.writeHead(200,{'Content-Type':({'.html':'text/html;charset=utf-8','.js':'text/javascript','.css':'text/css','.json':'application/json'})[extname(file)]||'application/octet-stream'});res.end(data);}catch{res.writeHead(404);res.end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+server.address().port;
+const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'}),errors=[],requests=[];
+const output=resolve(process.env.MARKET_QA_OUTPUT||'market-interactions-qa');await mkdir(output,{recursive:true});
+try{
+ const context=await browser.newContext({viewport:{width:1600,height:1000}});
+ context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
+
+ await context.route('https://api.icemen.bond/**',async route=>{
+  const path=new URL(route.request().url()).pathname;let data={ok:true};
+  if(path==='/api/module-password/access')data={allowed:true,protected:false};
+  if(path==='/api/market/translate-batch'){const body=route.request().postDataJSON();requests.push(body.items.map(r=>r.id));data={items:body.items.map(r=>({...r,title:r.title?'中文标题 '+r.title:'',body:r.body?'中文正文 '+r.body:''}))};}
+  await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)});
+ });
+ const page=await context.newPage(),start=Date.now();await page.addInitScript(()=>{try{sessionStorage.setItem('icemen.navigation.access',JSON.stringify({token:'local-test-session',until:Date.now()+3600000}));}catch{}});await page.goto(base+'/otto-market.html');
+ await page.locator('#product-table tr').first().waitFor({timeout:20000});console.log('Initial complete data render ms:',Date.now()-start);
+ assert.equal(await page.locator('#product-table tr').count(),30);
+ const left=await page.locator('#tag-bars').boundingBox(),right=await page.locator('#review-tag-bars').boundingBox();assert.ok(right.x>left.x+left.width-1);
+ assert.match(await page.locator('#review-tag-basis').innerText(),/5,940/);
+ await page.locator('#tag-section').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,'tag-columns.png')});
+ await page.locator('#review-tag-bars [data-tag="评论标签·电池与续航"]').click();
+ assert.ok(await page.locator('#review-list article').count()>0);
+ assert.ok((await page.locator('#review-list article').allTextContents()).every(t=>t.includes('电池与续航')));
+ const filteredCount=await page.locator('#result-count').innerText();
+ const reportPromise=context.waitForEvent('page');await page.locator('#report-link').click();const report=await reportPromise;
+ await report.locator('#report-count').waitFor({state:'visible'});await report.waitForFunction(()=>document.getElementById('report-count').textContent.includes('条筛选'));
+ assert.match(await report.locator('#report-count').innerText(),new RegExp(filteredCount.match(/[\d,]+/)[0]));
+ assert.equal(new URL(report.url()).search,'');assert.ok(report.url().length<3000);assert.ok(!report.url().includes('bodyProducts'));
+ assert.equal(await report.locator('#summary h2').innerText(),'管理层摘要');await report.close();
+ await page.locator('#reset').click();
+ await page.locator('#review-tag-bars [data-tag="评论标签·只评分无评论"]').click();
+ assert.ok((await page.locator('#review-list article').allTextContents()).every(t=>t.includes('仅星级评价')&&!t.includes('中文正文')));
+ assert.ok((await page.locator('#review-list article .chips button').allTextContents()).every(t=>t==='只评分无评论'));
+ await page.locator('#reset').click();
+ await page.locator('#review-city-ranking [data-city="Berlin"]').click();
+ assert.ok((await page.locator('#review-list .review-meta:not(details)').allTextContents()).every(t=>t.includes('城市 Berlin')));
+ assert.equal(await page.locator('#clear-review-city').isVisible(),true);
+ await page.locator('#active-filters button').filter({hasText:'评论城市'}).click();assert.equal(await page.locator('#clear-review-city').isVisible(),false);
+ await page.locator('#period').selectOption('year');await page.locator('#trend-chart').scrollIntoViewIfNeeded();
+ const chart=await page.locator('#trend-chart').boundingBox();await page.mouse.move(chart.x+chart.width*.6,chart.y+chart.height*.5);
+ await page.locator('#trend-tooltip').waitFor({state:'visible'});assert.match(await page.locator('#trend-tooltip').innerText(),/去重评价.*\n有正文/);
+ assert.match(await page.locator('#trend-total').innerText(),/汇总/);await page.screenshot({path:resolve(output,'trend-tooltip.png')});
+ await page.locator('#product-tag-mode').selectOption('review');assert.equal(await page.locator('#product-table .selling-chip').count(),0);
+ await page.locator('#product-tag-mode').selectOption('page');assert.equal(await page.locator('#product-table .review-chip').count(),0);
+ await page.locator('#review-language').selectOption('zh');
+ await page.waitForFunction(()=>[...document.querySelectorAll('#review-list .original')].some(n=>n.textContent.startsWith('中文正文')),{timeout:10000});
+ const oldIds=await page.locator('#review-list article').evaluateAll(ns=>ns.map(n=>n.dataset.reviewId));
+ await page.locator('#more-reviews').click();
+ await page.waitForFunction(ids=>[...document.querySelectorAll('#review-list article')].some(n=>!ids.includes(n.dataset.reviewId)&&n.querySelector('.original').textContent.startsWith('中文正文')),oldIds,{timeout:20000});
+ await page.locator('#review-language').selectOption('original');assert.ok(!(await page.locator('#review-list .original').allTextContents()).some(t=>t.startsWith('中文正文')));
+ await page.locator('#reviews-section').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,'review-controls.png')});
+ assert.ok(requests.length>=2);assert.ok(requests.every(b=>b.length<=6));assert.deepEqual(errors,[]);
+ console.log('PASS: split populations, actual review tag/city filtering, rating-only records, tooltip and totals, tag visibility, compact report new tab, automatic batched translation and original toggle.');
+}finally{await browser.close();server.close();}

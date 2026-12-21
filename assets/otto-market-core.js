@@ -49,7 +49,7 @@
  function sortProducts(rows,field='reviews',direction=-1){return [...rows].sort((a,b)=>{const x=a[field],y=b[field];if(x==null)return y==null?a.key.localeCompare(b.key):1;if(y==null)return -1;return (numeric(x)&&numeric(y)?x-y:String(x).localeCompare(String(y),'zh'))*direction||a.key.localeCompare(b.key);});}
  function reviewDate(r){if(/^\d{4}-\d{2}-\d{2}$/.test(r.date||''))return r.date;const m=(r.dateText||'').match(/(\d{2})\.(\d{2})\.(\d{4})/);return m?`${m[3]}-${m[2]}-${m[1]}`:null;}
  function reviewCity(r){return typeof r.city==='string'&&r.city.trim()?r.city.trim():null;}
- function reviewFilter(reviews,products,f={}){const ids=new Set(products.map(p=>p.productId)),seen=new Set();return reviews.filter(r=>{if(seen.has(r.id)||!r.targetIds?.some(id=>ids.has(id)))return false;const d=reviewDate(r);if((f.from||f.to)&&(!d||f.from&&d<f.from||f.to&&d>f.to))return false;if(f.stars==='low'&&r.stars>2||f.stars==='high'&&r.stars<4||f.stars&&/^\d$/.test(f.stars)&&r.stars!==Number(f.stars))return false;if(f.cities?.length&&!f.cities.includes(reviewCity(r)))return false;seen.add(r.id);return true;});}
+ function reviewFilter(reviews,products,f={}){const ids=new Set(products.map(p=>p.productId)),seen=new Set();return reviews.filter(r=>{if(seen.has(r.id)||!r.targetIds?.some(id=>ids.has(id)))return false;const d=reviewDate(r);if((f.from||f.to)&&(!d||f.from&&d<f.from||f.to&&d>f.to))return false;if(f.stars==='low'&&r.stars>2||f.stars==='high'&&r.stars<4||f.stars&&/^\d$/.test(f.stars)&&r.stars!==Number(f.stars))return false;if(f.cities?.length&&!f.cities.includes(reviewCity(r)||'城市未提供'))return false;if(f.tags?.length){const labels=reviewLabels(r);if(!(f.tagMode==='all'?f.tags.every(t=>labels.includes(t)):f.tags.some(t=>labels.includes(t))))return false;}seen.add(r.id);return true;});}
  function reviewCityStats(reviews,products,f={}){const rows=reviewFilter(reviews,products,f),groups=new Map();for(const r of rows){const city=reviewCity(r)||'城市未提供';if(!groups.has(city))groups.set(city,{city,count:0,bodies:0,low:0,stars:0});const g=groups.get(city);g.count++;g.bodies+=Boolean(r.body);g.low+=r.stars<=2?1:0;g.stars+=Number(r.stars)||0;}return [...groups.values()].map(g=>({...g,avgRating:g.count?g.stars/g.count:null,estimatedSales:g.count*20})).sort((a,b)=>b.count-a.count||a.city.localeCompare(b.city,'de'));}
  function reviewTrend(reviews,products,period='day',metric='reviews',f={}){const groups=new Map();for(const r of reviewFilter(reviews,products,f)){const d=reviewDate(r);if(!d)continue;const key=d.slice(0,period==='year'?4:period==='month'?7:10);if(!groups.has(key))groups.set(key,{period:key,count:0,bodies:0,low:0});const g=groups.get(key);g.count++;if(r.body)g.bodies++;if(r.stars<=2)g.low++;}const points=[...groups.values()].sort((a,b)=>a.period.localeCompare(b.period));if(points.length){let d=new Date((period==='year'?points[0].period+'-01-01':period==='month'?points[0].period+'-01':points[0].period)+'T00:00:00Z'),end=points.at(-1).period;while(d.toISOString().slice(0,period==='year'?4:period==='month'?7:10)<=end){const key=d.toISOString().slice(0,period==='year'?4:period==='month'?7:10);if(!groups.has(key))groups.set(key,{period:key,count:0,bodies:0,low:0});if(period==='year')d.setUTCFullYear(d.getUTCFullYear()+1);else if(period==='month')d.setUTCMonth(d.getUTCMonth()+1);else d.setUTCDate(d.getUTCDate()+1);}}return [...groups.values()].sort((a,b)=>a.period.localeCompare(b.period)).map(g=>({...g,value:g.count*(metric==='sales'?20:1)}));}
  const reviewTopics=[['电池与续航',/akku|batterie|reichweite|lad(?:en|ung|ezeit)/i],['骑行与电机',/motor|fahr(?:en|t|gefühl)|antrieb|unterstütz/i],['质量与耐用',/qualität|verarbeit|defekt|kaputt|haltbar|rost|bruch/i],['价格与性价比',/preis|günstig|teuer|geld|leistung.*verhältnis/i],['舒适与适配',/bequem|komfort|sattel|sitz|körpergröße|passform/i],['物流与包装',/liefer|versand|verpack|transport/i],['装配与说明',/montage|aufbau|anleitung|zusammenbau|zusammenbau/i],['外观与颜色',/aussehen|optik|farbe|design|schön/i],['刹车与变速',/brems|schalt|gang|gänge/i],['售后与退货',/service|kundendienst|reklam|retour|rücksend|garantie/i]];
@@ -57,6 +57,48 @@
   const qualified=evidence.replace(/nicht\s+(?:nur|sogar|schlecht)|(?:kein(?:e|en|er|es)?|ohne)\s+(?:Problem|Peoblem)e?|problemlos/ig,'');
   const negative=/\bnicht\b|\bkein(?:e|en|er)?\b|schlecht|defekt|kaputt|enttäusch|problem|mangel|zu teuer|leider/i.test(qualified),positive=!negative&&/gut|super|toll|perfekt|bequem|zufrieden|einfach|günstig|schön|hervorrag|empfehl|überzeug|schnell|pünktlich|problemlos|(?:kein(?:e)?|ohne)\s+Probleme?/i.test(evidence),explicit=!negative&&/gekauft.{0,55}(?:weil|wegen)|(?:wegen|aufgrund).{0,65}gekauft|kaufgrund|entscheidend/i.test(evidence);return {topic,label:'评论关注·'+topic,reason:positive?'评论认可·'+topic:explicit?'评论购买理由·'+topic:'',sentiment:negative?'负面表述':positive?'正面表述':'中性/待判断',evidence,id:r.id,date:reviewDate(r)};});}
  function enrichReviewTags(products,reviews,f={}){const byId=new Map();for(const r of reviewFilter(reviews,products,f))for(const id of r.targetIds){if(!byId.has(id))byId.set(id,[]);byId.get(id).push(r);}return products.map(p=>{const tags=(p.baseTags||p.tags).filter(t=>!t.reviewDerived).map(t=>({...t})),map=new Map();for(const r of byId.get(p.productId)||[])for(const insight of r.insights||reviewInsights(r))for(const label of [insight.label,insight.reason].filter(Boolean)){if(!map.has(label))map.set(label,{label,basis:label.startsWith('评论关注')?'实际评论主题；提及不代表认可或购买原因':'评论原文正面表述/明确原因，规则识别待人工复核',evidence:insight.evidence,reviewDerived:true,count:0,reviewIds:[]});const t=map.get(label);t.count++;t.reviewIds.push(r.id);}return {...p,baseTags:p.baseTags||p.tags.filter(t=>!t.reviewDerived),tags:[...tags,...map.values()]};});}
- const api={numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,enrichReviewTags};
+
+ // Display tags represent topics once, regardless of sentiment. Legacy tags remain readable.
+ const isReviewTag=label=>/^评论(?:标签|关注|认可|购买理由)·/.test(label);
+ const tagLabel=label=>label.replace(/^评论(?:标签|关注|认可|购买理由)·/,'');
+ function reviewLabels(r){
+  if(![r.title,r.body].some(v=>typeof v==='string'&&v.trim()))return ['评论标签·只评分无评论'];
+  return unique(reviewInsights(r).map(i=>'评论标签·'+i.topic));
+ }
+ function displayTags(product,mode='both'){
+  const tags=product.tags||[],page=tags.filter(t=>!t.reviewDerived&&!isReviewTag(t.label)),review=tags.filter(t=>t.label.startsWith('评论标签·')).sort((a,b)=>(b.count||0)-(a.count||0)||a.label.localeCompare(b.label,'zh'));
+  return mode==='page'?page:mode==='review'?review:[...page,...review];
+ }
+ function reviewTagStats(reviews,products,f={}){
+  const matched=reviewFilter(reviews,products,f),groups=new Map();
+  for(const r of matched)for(const label of reviewLabels(r)){
+   if(!groups.has(label))groups.set(label,{label,count:0,reviewIds:[],denominator:matched.length});
+   const g=groups.get(label);g.count++;g.reviewIds.push(r.id);
+  }
+  return [...groups.values()].map(g=>({...g,share:g.denominator?g.count/g.denominator:0})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label,'zh'));
+ }
+ function enrichDisplayTags(products,reviews,f={}){
+  const enriched=enrichReviewTags(products,reviews,f),byId=new Map();
+  for(const r of reviewFilter(reviews,products,f))for(const id of new Set(r.targetIds||[])){
+   if(!byId.has(id))byId.set(id,new Map());const map=byId.get(id);
+   for(const label of reviewLabels(r)){
+    if(!map.has(label))map.set(label,{label,reviewDerived:true,basis:label.endsWith('只评分无评论')?'平台仅提供星级，没有文字内容':'实际评论文字主题；提及不等于认可',evidence:[r.title,r.body].filter(Boolean).join(' · '),count:0,reviewIds:[]});
+    const t=map.get(label);t.count++;t.reviewIds.push(r.id);
+   }
+  }
+  return enriched.map(p=>({...p,tags:[...p.tags.filter(t=>!t.label.startsWith('评论标签·')),...(byId.get(p.productId)?.values()||[])]}));
+ }
+ function reportState(state){
+  const filters={...state.filters};delete filters.bodyProducts;delete filters.reviewCities;
+  for(const [k,v] of Object.entries(filters))if(v===''||v==null||Array.isArray(v)&&!v.length||typeof v==='object'&&!Array.isArray(v)&&!Object.values(v).some(x=>Array.isArray(x)?x.length:x!==''&&x!=null))delete filters[k];
+  return {...state,filters};
+ }
+ function reportHash(state){return '#state='+encodeURIComponent(JSON.stringify(reportState(state)));}
+ function parseReportState(hash,search=''){
+  const raw=new URLSearchParams(String(hash||'').replace(/^#/,'' )).get('state')||new URLSearchParams(search).get('state');
+  if(!raw)return {};let result;try{result=JSON.parse(raw);}catch{try{result=JSON.parse(decodeURIComponent(raw));}catch{throw Error('报告筛选条件无法读取，请从市场监测重新生成。');}}
+  if(!result||typeof result!=='object'||Array.isArray(result))throw Error('报告筛选格式无效。');return result;
+ }
+ const api={isReviewTag,tagLabel,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,enrichReviewTags};
  root.OttoMarketCore=api;if(typeof module==='object')module.exports=api;
 })(globalThis);
