@@ -1,3 +1,4 @@
-// OTTO market compatibility alias for embedded browsers
-if (typeof window !== 'undefined' -and typeof window.globalThis -eq 'undefined') { window.globalThis = window }
-
+// OTTO market compatibility alias for embedded browsers.
+if (typeof window !== 'undefined' && typeof window.globalThis === 'undefined') {
+  window.globalThis = window;
+}
