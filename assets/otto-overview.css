@@ -5,3 +5,23 @@
 @media(max-width:720px){.overview-insights{padding:16px 15px}.overview-insight-heading{display:block}.overview-insight-count{display:inline-block;margin-top:9px}.overview-insight-list{grid-template-columns:1fr;gap:7px}.overview-grid{gap:8px}.overview-grid .analysis-card{padding:15px}.business-card-grid,.chart-grid{gap:8px}}
 .overview-grid,.business-card-grid,.chart-grid{gap:8px}.analysis-card,.analysis-controls,.overview-insights{margin-bottom:8px}.overview-insight-info{border-left-color:#8daed3}.overview-insight-title{align-items:flex-start;flex-wrap:wrap}.overview-insight-title strong{white-space:normal;flex:1;line-height:1.6}.overview-insight p{color:#526985;font-size:12px}.overview-insight small{color:#657a95;font-size:11px}.overview-insight button{font-size:11px}.overview-more,.overview-references{margin-top:12px;color:#607c9e;font-size:12px}.overview-more summary,.overview-references summary{cursor:pointer;padding:5px 0}.overview-more .overview-insight-list{margin-top:8px}.overview-source-times{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:12px;color:#71849d;font-size:10px}.overview-reference-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}.overview-reference-fields label{display:flex;flex-direction:column;gap:6px;font-size:11px}.overview-reference-fields input{width:100%;box-sizing:border-box}.overview-insight-count{white-space:normal;line-height:1.7}.overview-insight-heading{gap:10px}.data-message:empty{display:none}
 @media(max-width:720px){#otto-layout-board{gap:8px}.overview-reference-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Keep every module card compact, including analysis and operations panels. */
+#otto-layout-board,
+.otto-grid,
+.sync-list,
+.overview-grid,
+.business-card-grid,
+.chart-grid,
+.ops-rule-grid,
+.ops-help-grid{gap:4px}
+#otto-layout-board>.analysis-card,
+#otto-layout-board>.analysis-controls,
+#otto-layout-board>.otto-method,
+.analysis-card,
+.analysis-controls{margin-bottom:4px}
+#otto-layout-board>.analysis-card,
+#otto-layout-board>.analysis-controls,
+#otto-layout-board>.otto-method{margin-bottom:0}
+.analysis-kpis,.overview-insight-list{gap:4px}
+@media(max-width:720px){#otto-layout-board,.overview-grid,.business-card-grid,.chart-grid,.ops-rule-grid,.ops-help-grid{gap:4px}.business-card-grid{gap:4px}}
