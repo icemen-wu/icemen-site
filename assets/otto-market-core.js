@@ -13,7 +13,7 @@
    for(const field of ['kind','topic','category','brandNorm','motor','frameMaterial','transmission','brakes'])if(f[field]?.length&&!f[field].includes(p[field]))return false;
    if(f.id&&p.key!==f.id)return false;
    if(!inRange(p.analysisPrice,f.minPrice,f.maxPrice)||!inRange(p.reviews,f.minReviews,f.maxReviews)||!inRange(p.rating,f.minRating,f.maxRating))return false;
-   for(const spec of ['batteryWh','batteryAh','batteryV','motorW','rangeKm','torqueNm','wheelInch','tireWidthInch','gears','maxLoadKg','frameHeightCm']){
+   for(const spec of Object.keys(f).filter(k=>p.specs?.[k]&&f[k]&&typeof f[k]==='object'&&!Array.isArray(f[k]))){
     const values=p.specs?.[spec]?.values||[],range=f[spec]||{};
     if((bound(range.min)!==null||bound(range.max)!==null)&&!values.some(v=>inRange(v,range.min,range.max)))return false;
     if(range.values?.length&&!values.some(v=>range.values.includes(String(v))))return false;
