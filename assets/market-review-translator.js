@@ -6,6 +6,17 @@
    this.cache=new Map();this.queue=new Map();this.failed=new Map();this.inFlight=new Set();this.running=false;this.enabled=false;this.paused='';this.timer=null;
   }
   source(r){return JSON.stringify([r.title||'',r.body||'']);}
+  async preload(reviews,document){
+   if(document?.schema!=='otto-market-reviews-zh-v1'||!document.entries)return 0;
+   let count=0;
+   for(let i=0;i<reviews.length;i+=128)await Promise.all(reviews.slice(i,i+128).map(async r=>{
+    const entry=document.entries[r.id];if(!entry||typeof entry.title!=='string'||typeof entry.body!=='string')return;
+    const source=this.source(r),hash=Array.from(new Uint8Array(await root.crypto.subtle.digest('SHA-256',new TextEncoder().encode(source))),v=>v.toString(16).padStart(2,'0')).join('');
+    if(hash!==entry.sourceSha256||Boolean(r.title?.trim())!==Boolean(entry.title.trim())||Boolean(r.body?.trim())!==Boolean(entry.body.trim()))return;
+    this.cache.set(r.id,{source,result:entry});this.failed.delete(r.id);this.queue.delete(r.id);count++;
+   }));
+   return count;
+  }
   get(r){
    const source=this.source(r),hit=this.cache.get(r.id);if(hit?.source===source)return hit.result;
    try {const saved=JSON.parse(this.storage?.getItem('otto.review.zh.'+r.id)||'null');if(saved?.source===source&&typeof saved.result?.title==='string'&&typeof saved.result?.body==='string'){this.cache.set(r.id,saved);return saved.result;}}catch{}

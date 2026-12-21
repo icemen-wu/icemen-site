@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import '../assets/otto-market-core.js';
 import '../assets/market-specs-core.js';
 import '../assets/market-review-translator.js';
-import {translateReviewBatch} from '../auth-service/src/market-translation.js';
-import {pbkdf2Sync} from 'node:crypto';
+import {translateReviewBatch,validReviewTranslation} from '../auth-service/src/market-translation.js';
+import {pbkdf2Sync,createHash} from 'node:crypto';
 import worker,{AuthState} from '../auth-service/src/index.js';
 const C=globalThis.OttoMarketCore,S=globalThis.MarketSpecsCore;
 const products=[{productId:'a',key:'a',tags:[{label:'长续航',basis:'页面声明',evidence:'80 km'}],specs:{}},{productId:'b',key:'b',tags:[],specs:{}}];
@@ -74,4 +74,24 @@ test('batch route requires an existing session and releases the auth queue while
  const {token}=await(await call('/api/login',{password})).json();const pending=call('/api/market/translate-batch',body,token);await started;
  assert.equal((await call('/api/session',null,token)).status,200);
  release(completion([{id:'one',title:'很好',body:'非常好。'}]));const response=await pending;assert.equal(response.status,200);assert.equal((await response.json()).items[0].body,'非常好。');
+});
+
+test('numeric-only titles do not reject a correctly translated batch',async()=>{
+ const result=await translateReviewBatch({items:[{id:'numeric-title',title:'1/10',body:'Nicht 100 km.'}]},new Storage(),{run:async()=>completion([{id:'numeric-title',title:'1/10',body:'不是 100 km。'}])});
+ assert.equal(result.items[0].title,'1/10');assert.equal(validReviewTranslation('1/10','1/10'),true);assert.equal(validReviewTranslation('1/10','很好'),false);assert.equal(validReviewTranslation('Nicht 100 km.','100 km'),false);
+});
+
+test('published translations are ready before clicking and stale original text never reuses them',async()=>{
+ const r={id:'preloaded',title:'1/10',body:'Nicht 100 km.'},source=JSON.stringify([r.title,r.body]);
+ const entry={title:'1/10',body:'不是 100 km。',sourceSha256:createHash('sha256').update(source).digest('hex')};let requests=0;
+ const t=new globalThis.MarketReviewTranslator({storage:null,request:async()=>{requests++;throw Error('network unavailable');}});
+ assert.equal(await t.preload([r],{schema:'otto-market-reviews-zh-v1',entries:{preloaded:entry}}),1);
+ t.setEnabled(true);t.enqueue([r]);assert.equal(t.get(r).body,entry.body);assert.equal(requests,0);assert.equal(t.get({...r,body:'Changed original text'}),null);
+ assert.equal(await t.preload([{...r,body:'Changed original text'}],{schema:'otto-market-reviews-zh-v1',entries:{preloaded:entry}}),0);t.setEnabled(false);
+});
+
+test('recovered images match exact keys, preserve primary images and mark family reference pictures',()=>{
+ const ps=[{key:'a',productId:'a',image:''},{key:'b',productId:'b',image:'original.jpg'},{key:'c',productId:'c',image:''}];
+ const merged=C.mergeImages(ps,{schema:'otto-market-image-recovery-v1',entries:[{key:'a',productId:'a',image:'recovered-a.jpg',match:'family'},{key:'b',productId:'b',image:'recovered-b.jpg'},{key:'c',productId:'wrong-product',image:'recovered-c.jpg'}]});
+ assert.equal(merged[0].imageMatch,'family');assert.equal(merged[1].image,'original.jpg');assert.equal(merged[2].image,'');
 });

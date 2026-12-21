@@ -61,9 +61,11 @@
  // Display tags represent topics once, regardless of sentiment. Legacy tags remain readable.
  const isReviewTag=label=>/^评论(?:标签|关注|认可|购买理由)·/.test(label);
  const tagLabel=label=>label.replace(/^评论(?:标签|关注|认可|购买理由)·/,'');
+ const reviewLabelCache=new WeakMap();
  function reviewLabels(r){
+  const hit=reviewLabelCache.get(r);if(hit&&hit.title===r.title&&hit.body===r.body)return hit.labels;
   if(![r.title,r.body].some(v=>typeof v==='string'&&v.trim()))return ['评论标签·只评分无评论'];
-  return unique(reviewInsights(r).map(i=>'评论标签·'+i.topic));
+  const labels=unique(reviewInsights(r).map(i=>'评论标签·'+i.topic));reviewLabelCache.set(r,{title:r.title,body:r.body,labels});return labels;
  }
  function displayTags(product,mode='both'){
   const tags=product.tags||[],page=tags.filter(t=>!t.reviewDerived&&!isReviewTag(t.label)),review=tags.filter(t=>t.label.startsWith('评论标签·')).sort((a,b)=>(b.count||0)-(a.count||0)||a.label.localeCompare(b.label,'zh'));
@@ -78,7 +80,7 @@
   return [...groups.values()].map(g=>({...g,share:g.denominator?g.count/g.denominator:0})).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label,'zh'));
  }
  function enrichDisplayTags(products,reviews,f={}){
-  const enriched=enrichReviewTags(products,reviews,f),byId=new Map();
+  const byId=new Map();
   for(const r of reviewFilter(reviews,products,f))for(const id of new Set(r.targetIds||[])){
    if(!byId.has(id))byId.set(id,new Map());const map=byId.get(id);
    for(const label of reviewLabels(r)){
@@ -86,7 +88,7 @@
     const t=map.get(label);t.count++;t.reviewIds.push(r.id);
    }
   }
-  return enriched.map(p=>({...p,tags:[...p.tags.filter(t=>!t.label.startsWith('评论标签·')),...(byId.get(p.productId)?.values()||[])]}));
+  return products.map(p=>{const baseTags=(p.baseTags||p.tags).filter(t=>!t.reviewDerived&&!isReviewTag(t.label));return {...p,baseTags,tags:[...baseTags,...(byId.get(p.productId)?.values()||[])]};});
  }
  function reportState(state){
   const filters={...state.filters};delete filters.bodyProducts;delete filters.reviewCities;
@@ -99,6 +101,11 @@
   if(!raw)return {};let result;try{result=JSON.parse(raw);}catch{try{result=JSON.parse(decodeURIComponent(raw));}catch{throw Error('报告筛选条件无法读取，请从市场监测重新生成。');}}
   if(!result||typeof result!=='object'||Array.isArray(result))throw Error('报告筛选格式无效。');return result;
  }
- const api={isReviewTag,tagLabel,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,enrichReviewTags};
+ function mergeImages(products,document){
+  if(document?.schema!=='otto-market-image-recovery-v1')return products;
+  const entries=new Map(document.entries.map(e=>[e.key,e]));
+  return products.map(p=>{const entry=entries.get(p.key);return !p.image&&entry&&entry.productId===p.productId&&/^recovered-[\w-]+\.(?:jpg|png|webp)$/.test(entry.image)?{...p,image:entry.image,imageMatch:entry.match,imageEvidence:entry}:p;});
+ }
+ const api={mergeImages,isReviewTag,tagLabel,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,enrichReviewTags};
  root.OttoMarketCore=api;if(typeof module==='object')module.exports=api;
 })(globalThis);

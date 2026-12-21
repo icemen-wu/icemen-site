@@ -12,6 +12,8 @@ const output=resolve(process.env.MARKET_QA_OUTPUT||'market-interactions-qa');awa
 try{
  const context=await browser.newContext({viewport:{width:1600,height:1000}});
  context.on('page',p=>p.on('pageerror',e=>errors.push(e.message)));
+ // Exercise the live fallback independently from the published translation cache.
+ await context.route('**/data/otto-market/reviews-zh.json*',route=>route.fulfill({status:404,body:''}));
 
  await context.route('https://api.icemen.bond/**',async route=>{
   const path=new URL(route.request().url()).pathname;let data={ok:true};
@@ -49,7 +51,7 @@ try{
  assert.match(await page.locator('#trend-total').innerText(),/汇总/);await page.screenshot({path:resolve(output,'trend-tooltip.png')});
  await page.locator('#product-tag-mode').selectOption('review');assert.equal(await page.locator('#product-table .selling-chip').count(),0);
  await page.locator('#product-tag-mode').selectOption('page');assert.equal(await page.locator('#product-table .review-chip').count(),0);
- await page.locator('#review-language').selectOption('zh');
+ await page.locator('#review-language').selectOption('zh');await page.locator('#translation-retry').click();
  await page.waitForFunction(()=>[...document.querySelectorAll('#review-list .original')].some(n=>n.textContent.startsWith('中文正文')),{timeout:10000});
  const oldIds=await page.locator('#review-list article').evaluateAll(ns=>ns.map(n=>n.dataset.reviewId));
  await page.locator('#more-reviews').click();
@@ -58,4 +60,28 @@ try{
  await page.locator('#reviews-section').scrollIntoViewIfNeeded();await page.screenshot({path:resolve(output,'review-controls.png')});
  assert.ok(requests.length>=2);assert.ok(requests.every(b=>b.length<=6));assert.deepEqual(errors,[]);
  console.log('PASS: split populations, actual review tag/city filtering, rating-only records, tooltip and totals, tag visibility, compact report new tab, automatic batched translation and original toggle.');
+ const offline=await browser.newContext({viewport:{width:1600,height:1000}}),instant=await offline.newPage();let liveRequests=0;
+ await offline.route('https://api.icemen.bond/**',async route=>{if(new URL(route.request().url()).pathname==='/api/market/translate-batch'){liveRequests++;await route.fulfill({status:503,json:{error:'offline',message:'Offline test'}});}else await route.fulfill({status:200,json:{ok:true,allowed:true,protected:false}});});
+ await instant.addInitScript(()=>sessionStorage.setItem('icemen.navigation.access',JSON.stringify({token:'local-test-session',until:Date.now()+3600000})));
+ await instant.goto(base+'/otto-market.html');await instant.locator('#product-table tr').first().waitFor();
+ const clickMs=await instant.evaluate(()=>{const start=performance.now();document.getElementById('translate-all').click();return performance.now()-start;});
+ assert.ok(clickMs<250,'cached language switch should not wait on the network');assert.equal(liveRequests,0);
+ assert.ok((await instant.locator('#review-list .translation-state').allTextContents()).every(s=>!s.includes('等待')&&!s.includes('失败')));
+ await instant.locator('#more-reviews').click();
+ assert.equal(liveRequests,0);assert.ok((await instant.locator('#review-list .translation-state').allTextContents()).every(s=>!s.includes('等待')&&!s.includes('失败')));
+ await instant.evaluate(()=>{window.cityFilterElement=document.querySelector('[data-filter="reviewCities"]');window.reviewFilterCalls=0;const fn=OttoMarketCore.reviewFilter;OttoMarketCore.reviewFilter=(...args)=>{window.reviewFilterCalls++;return fn(...args);};});
+ const cityMs=await instant.evaluate(()=>{const start=performance.now();document.querySelector('#review-city-ranking [data-city="Berlin"]').click();return performance.now()-start;});
+ assert.ok(cityMs<800,'city filtering should not freeze the browser');assert.equal(await instant.evaluate(()=>window.cityFilterElement===document.querySelector('[data-filter="reviewCities"]')),true);
+ assert.ok(await instant.evaluate(()=>window.reviewFilterCalls<40),'city counts must not scan all reviews once for every city option');
+ assert.ok((await instant.locator('#review-list .review-meta:not(details)').allTextContents()).every(t=>t.includes('城市 Berlin')));
+ await instant.locator('#clear-review-city').click();await instant.locator('#trend-level').selectOption('city');await instant.locator('#trend-target').selectOption('Berlin');
+ const catalog=JSON.parse(await readFile(resolve(root,'data/otto-market/catalog.json'),'utf8')),productIds=new Set(catalog.snapshots.at(-1).products.map(p=>p.productId)),expected=new Set(catalog.reviews.filter(r=>r.city==='Berlin'&&r.date&&r.targetIds.some(id=>productIds.has(id))).map(r=>r.id)).size;
+ assert.equal(Number((await instant.locator('#trend-total td').nth(1).innerText()).replaceAll(',','')),expected);
+ assert.match(await instant.locator('#trend-note').innerText(),/城市：Berlin/);
+ await instant.locator('#q').fill('S0K6A0BD');
+ await instant.waitForFunction(()=>document.querySelectorAll('#product-table tr').length===1&&document.querySelector('#product-table').textContent.includes('S0K6A0BD'));
+ const recovered=instant.locator('#product-table img[src*="recovered-S0K6A0BD"]');await recovered.waitFor();await recovered.evaluate(img=>img.decode());assert.ok(await recovered.evaluate(img=>img.naturalWidth>100));
+ await recovered.scrollIntoViewIfNeeded();await instant.screenshot({path:resolve(output,'instant-translation-city-and-image.png')});
+ console.log(JSON.stringify({instantSwitchMs:Math.round(clickMs),cityFilterMs:Math.round(cityMs),trendBerlinReviews:expected,liveTranslationRequests:liveRequests}));
+ await offline.close();
 }finally{await browser.close();server.close();}
