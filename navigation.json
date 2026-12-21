@@ -1,6 +1,24 @@
 {
   "modules": [
     {
+      "id": "otto-market-analytics",
+      "name": "OTTO 店铺分析",
+      "path": "./otto-dashboard.html",
+      "view": "otto",
+      "description": "OTTO 店铺经营总览、广告、关键词、SKU 与同步状态。",
+      "category": "平台分析",
+      "tags": [
+        "OTTO",
+        "广告分析",
+        "店铺数据"
+      ],
+      "cardSize": {
+        "width": 1,
+        "height": 240,
+        "span": 3
+      }
+    },
+    {
       "id": "otto-operations",
       "name": "OTTO 智能运营",
       "path": "./otto-operations.html",
@@ -83,24 +101,6 @@
       "description": "",
       "category": "经营工具",
       "tags": []
-    },
-    {
-      "id": "otto-market-analytics",
-      "name": "OTTO 店铺分析",
-      "path": "./otto-dashboard.html",
-      "view": "otto",
-      "description": "OTTO 店铺经营总览、广告、关键词、SKU 与同步状态。",
-      "category": "平台分析",
-      "tags": [
-        "OTTO",
-        "广告分析",
-        "店铺数据"
-      ],
-      "cardSize": {
-        "width": 1,
-        "height": 240,
-        "span": 3
-      }
     }
   ]
 }
