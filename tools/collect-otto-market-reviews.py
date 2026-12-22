@@ -6,7 +6,7 @@ import argparse, concurrent.futures, datetime, gzip, hashlib, json, os, re, thre
 from pathlib import Path
 from lxml import html
 
-ap=argparse.ArgumentParser();ap.add_argument('--catalog',required=True);ap.add_argument('--work-dir',required=True);ap.add_argument('--workers',type=int,default=1);ap.add_argument('--only');ap.add_argument('--only-file');ap.add_argument('--no-summary',action='store_true');ap.add_argument('--delay',type=float,default=1.0);ap.add_argument('--failure-limit',type=int,default=3);args=ap.parse_args()
+ap=argparse.ArgumentParser();ap.add_argument('--catalog',required=True);ap.add_argument('--work-dir',required=True);ap.add_argument('--workers',type=int,default=1);ap.add_argument('--only');ap.add_argument('--only-file');ap.add_argument('--no-summary',action='store_true');ap.add_argument('--delay',type=float,default=1.0);ap.add_argument('--failure-limit',type=int,default=3);ap.add_argument('--max-pages',type=int,default=0,help='只抓每个链接最新的前 N 页；0 表示完整分页');args=ap.parse_args()
 root=Path(args.work_dir);root.mkdir(parents=True,exist_ok=True)
 catalog=json.loads(Path(args.catalog).read_text(encoding='utf8'));products=catalog['snapshots'][-1]['products']
 targets={}
@@ -87,6 +87,9 @@ def collect(product_id):
    last=integer(tx(tree,'js_cr_list-wrapper__pagination-last-page'))
    if last is None:last=1 if public is not None and public<=30 else None
    if last is None or last>2000:raise ValueError('No verifiable page count')
+   full_last=last
+   if args.max_pages and last>args.max_pages:
+    result['fullPageCount']=last; result['limitedPages']=True; last=args.max_pages
    histogram=[{'stars':int(e.get('data-num-of-stars')),'count':int(e.get('data-num-of-reviews'))} for e in tree.xpath('//*[@id="pdp_cr_histogram"]//*[@data-num-of-stars][@data-num-of-reviews]')]
    result.update(collectionProductId=collection,offerId=offer,publicCount=public,pageCount=last,histogram=histogram,identityEvidence={'verified':True,'requestedProductId':product_id,'collectionProductId':collection,'offerId':offer,'backlink':backlink[0]})
    scores=tree.xpath('//*['+cls('js_pdp_cr-rating-score')+']//*['+cls('oc-display-200')+']');result['rating']=float(text(scores[0]).replace(',','.')) if scores else None
@@ -121,7 +124,7 @@ def collect(product_id):
   print(json.dumps({'productId':product_id,'status':result['status'],'coverage':result['coverage'],'count':result.get('records'),'public':result.get('publicCount'),'pages':len(result['pages']),'error':result['errors'][:1],**progress},ensure_ascii=True),flush=True)
  return result
 
-with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,min(args.workers,4))) as pool:results=[r for r in pool.map(collect,ordered) if r is not None]
+with concurrent.futures.ThreadPoolExecutor(max_workers=max(1,min(args.workers,8))) as pool:results=[r for r in pool.map(collect,ordered) if r is not None]
 summary={'schema':'otto-market-reviews-v2','date':today,'startedAt':min((r['attemptedAt'] for r in results),default=now()),'completedAt':now(),'targets':len(targets),'attempted':len(results),'notAttempted':len(targets)-len(results),'stoppedForTransportFailure':stop.is_set(),'complete':sum(r['coverage']=='complete' for r in results),'partial':sum(r['coverage']=='partial' for r in results),'failed':sum(r['coverage']=='unavailable' for r in results),'products':results}
 if not args.no_summary:
  with (root/'reviews-current.json').open('x',encoding='utf8') as f:json.dump(summary,f,ensure_ascii=False)
