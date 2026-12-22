@@ -5,7 +5,7 @@ import {applyObservations} from './apply-market-observations.mjs';
 import {applyReviewRepair} from './merge-verified-market-repair.mjs';
 globalThis.window=globalThis;
 await import('../assets/otto-market-core.js');
-const C=globalThis.OttoMarketCore,root='data/otto-market',version='20261222-v4';
+const C=globalThis.OttoMarketCore,root='data/otto-market',version='20261222-v4.1';
 const pick=(o,fields)=>Object.fromEntries(fields.filter(k=>o[k]!==undefined).map(k=>[k,o[k]]));
 const write=async(name,value)=>fs.writeFile(`${root}/${name}`,JSON.stringify(value));
 let imageCache={entries:{}};try{imageCache=JSON.parse(await fs.readFile(`${root}/boxspring-image-cache.json`,'utf8'));}catch{}

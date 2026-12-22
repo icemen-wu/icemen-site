@@ -6,7 +6,7 @@
  const median=a=>{const b=a.filter(numeric).sort((x,y)=>x-y),n=b.length;return n?(b[Math.floor((n-1)/2)]+b[Math.floor(n/2)])/2:null;};
  const unique=a=>[...new Set(a)];
  const articleNumber=v=>String(v||'').replace(/\s+/g,'').toUpperCase();
- function searchTerms(q){const s=String(q||'').trim();return /^\d[\d\s]+$/.test(s)?[articleNumber(s)]:s.toLowerCase().split(/[\s,，;；]+/).filter(Boolean);}
+ function searchTerms(q){const s=String(q||'').trim(),parts=s.split(/\s+/);const grouped=/^\d[\d\s]+$/.test(s)&&parts.length>=3&&parts.every(p=>p.length<=3)&&s.replace(/\s/g,'').length>=8;return grouped?[articleNumber(s)]:s.toLowerCase().split(/[\s,，;；]+/).filter(Boolean);}
  function matchesAny(text,q){const terms=searchTerms(q),s=String(text||'').toLowerCase();return !terms.length||terms.some(t=>s.includes(t.toLowerCase()));}
  function uniqueProducts(products){const map=new Map();for(const p of products){const key=String(p.href||p.key).split('#')[0];if(!map.has(key))map.set(key,{...p,key,href:key,duplicateSourceIds:[p.id]});else map.get(key).duplicateSourceIds.push(p.id);}return [...map.values()];}
  function trendOptions(products,reviews,level,f={}){

@@ -22,6 +22,9 @@ test('Artikel-Nr filter never substitutes a family or URL variation id',()=>{
  assert.equal(C.filter(products,{articleNumber:'2483130336'})[0].id,'1');
  assert.equal(C.filter(products,{articleNumber:'248 313 033 6'})[0].id,'1');
  assert.equal(C.filter(products,{articleNumber:'2483130336 B123'}).length,2);
+ const numeric=[products[0],{...products[1],articleNumber:'1987654321'}];
+ assert.equal(C.filter(numeric,{articleNumber:'2483130336 1987654321'}).length,2);
+ assert.equal(C.resolveTargets(C.trendOptions(numeric,[],'product'),'2483130336 1987654321').length,2);
  assert.equal(C.filter(products,{articleNumber:'X'}).length,0);
  assert.equal(C.filter(products,{q:'2483130336'}).length,1);
 });
