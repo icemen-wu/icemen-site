@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
-  const state = { data: null, rows: [], page: 1 };
+  const state = { data: null, rows: [], page: 1, reviews: [], reviewPage: 1 };
   const money = (value) => Number.isFinite(Number(value)) ? `€${Number(value).toFixed(2)}` : '—';
   const median = (values) => { const list = values.filter(Number.isFinite).sort((a, b) => a - b); return list.length ? list[Math.floor((list.length - 1) / 2)] : null; };
   const escapeHtml = (value) => String(value ?? '').replace(/[&<>'"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[c]));
@@ -52,9 +52,9 @@
     const revenue = rows.map((row) => Number(row.salesAmount)).filter(Number.isFinite).reduce((sum, value) => sum + value, 0);
     const cards = [
       ['产品链接', rows.length.toLocaleString(), `${percent(rows.length, state.data.totals.links)} / 总链接`],
-      ['评论总数', reviewCounts.reduce((sum, value) => sum + value, 0).toLocaleString(), `${reviewCounts.length.toLocaleString()} 条有公开评论数`],
+      ['公开累计评论数', reviewCounts.reduce((sum, value) => sum + value, 0).toLocaleString(), `${reviewCounts.length.toLocaleString()} 条有公开评论数`],
       ['预估销量', (reviewCounts.reduce((sum, value) => sum + value, 0) * 20).toLocaleString(), '评论数 × 20'],
-      ['销售额', money(revenue), '预估销量 × 标价'],
+      ['预估累计销售额', money(revenue), '预估销量 × 标价'],
       ['平均评分', ratings.length ? `${(ratings.reduce((sum, value) => sum + value, 0) / ratings.length).toFixed(2)} / 5` : '—', `${ratings.length.toLocaleString()} 条有评分`],
       ['覆盖大板块', modules.size, `${state.data.totals.modules} 个专题`],
       ['细分类', cats.size, '标题映射分析品类'],
@@ -109,48 +109,134 @@
     $('brand-benchmark').innerHTML = sorted.map((item) => { const prices = item.rows.map((row) => Number(row.price)); return `<tr><td>${escapeHtml(item.name)}</td><td class="num">${item.rows.length}</td><td>${new Set(item.rows.map((row) => row.module)).size}</td><td>${new Set(item.rows.map((row) => row.category)).size}</td><td class="num">${money(Math.min(...prices.filter(Number.isFinite)))}</td><td class="num">${money(median(prices))}</td><td class="num">${money(Math.max(...prices.filter(Number.isFinite)))}</td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">暂无数据</td></tr>';
   }
 
-  function renderTrend(rows) {
-    const byDate = new Map();
-    rows.forEach((row) => (row.reviewSamples || []).forEach((review) => {
-      if (!review.date) return;
-      const item = byDate.get(review.date) || { date: review.date, reviews: 0, sales: 0, revenue: 0 };
-      item.reviews += 1; item.sales += 20; item.revenue += (Number(row.price) || 0) * 20; byDate.set(review.date, item);
-    }));
-    const list = [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(-30);
-    const max = Math.max(1, ...list.map((item) => Math.max(item.reviews, item.sales / 20, item.revenue / 100)));
-    $('trend-chart').innerHTML = list.map((item) => `<div class="trend-row" title="${escapeHtml(item.date)}：评论 ${item.reviews}，预估销量 ${item.sales}，销售额 €${item.revenue.toFixed(2)}"><span class="trend-date">${escapeHtml(item.date)}</span><span class="trend-bars"><i class="trend-bar review-bar" style="width:${item.reviews / max * 100}%"></i><i class="trend-bar sales-bar" style="width:${item.sales / 20 / max * 100}%"></i><i class="trend-bar revenue-bar" style="width:${item.revenue / 100 / max * 100}%"></i></span><span class="trend-values">${item.reviews} · ${item.sales.toLocaleString()} · €${item.revenue.toFixed(0)}</span></div>`).join('') || '<p class="muted">当前筛选暂无评论样本。</p>';
+  const analytics = window.ZhioAnalytics;
+  const metrics = { reviews: { label: '评论数', color: '#6484d4', format: (v) => v.toLocaleString() }, sales: { label: '预估销量', color: '#499d8b', format: (v) => v.toLocaleString() }, revenue: { label: '预估销售额 EUR', color: '#df965b', format: money } };
+  const hasReviewText = (review) => Boolean((review.body || '').trim() || (review.title || '').trim());
+  const reviewTags = (review) => hasReviewText(review) ? (review.reviewTags || []).filter((tag) => tag !== '仅评分无正文') : ['仅评分无正文'];
+
+  function renderTrend() {
+    state.trend = [];
+    let reviews = state.reviews.filter((review) => review.date);
+    const f = filters();
+    if (f.reviewFrom && f.reviewTo && f.reviewFrom > f.reviewTo) {
+      $('trend-note').textContent = '起始日期不能晚于截止日期。'; $('trend-chart').innerHTML = ''; return;
+    }
+    const latest = reviews.reduce((max, review) => review.date > max ? review.date : max, '');
+    const range = $('trend-range').value;
+    let from = f.reviewFrom;
+    const to = f.reviewTo || latest;
+    if (range !== 'all' && to) {
+      const start = new Date(to + 'T00:00:00Z'); start.setUTCDate(start.getUTCDate() - Number(range) + 1);
+      const date = start.toISOString().slice(0, 10); from = from && from > date ? from : date;
+    }
+    const unit = $('trend-unit').value;
+    const list = analytics.aggregate(reviews, unit, from, to);
+    state.trend = list;
+    if (!list.length) { $('trend-note').textContent = '当前筛选没有可绘制的评论样本。'; $('trend-chart').innerHTML = '<p class="empty-state">请调整日期范围或产品筛选条件。</p>'; return; }
+    const count = list.reduce((sum, item) => sum + item.reviews, 0);
+    $('trend-note').textContent = `${from || list[0].date} 至 ${to} · ${count.toLocaleString()} 条去重样本 · ${list.length} 个时间点 · 悬停、点击或用方向键查看数据`;
+    const keys = $('trend-metric').value === 'all' ? Object.keys(metrics) : [$('trend-metric').value];
+    const width = Math.max(760, Math.min(2400, list.length * 6)); const height = 260;
+    const left = 78, right = width - 24, top = 23, bottom = 218;
+    const x = (index) => list.length === 1 ? (left + right) / 2 : left + index * (right - left) / (list.length - 1);
+    $('trend-chart').innerHTML = keys.map((key) => {
+      const metric = metrics[key]; const max = Math.max(1, ...list.map((item) => item[key]));
+      const y = (value) => bottom - value / max * (bottom - top);
+      const grid = Array.from({ length: 5 }, (_, i) => { const value = max * i / 4; return `<line x1="${left}" y1="${y(value)}" x2="${right}" y2="${y(value)}" stroke="#e7edf5"/><text x="${left - 10}" y="${y(value) + 4}" text-anchor="end">${key === 'revenue' ? '€' : ''}${new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 1 }).format(value)}</text>`; }).join('');
+      const step = Math.max(1, Math.ceil(list.length / 6));
+      const labels = list.map((item, index) => (index % step === 0 || index === list.length - 1) ? `<text x="${x(index)}" y="246" text-anchor="${index === 0 ? 'start' : index === list.length - 1 ? 'end' : 'middle'}">${escapeHtml(unit === 'year' ? item.date.slice(0, 4) : unit === 'month' ? item.date.slice(0, 7) : item.date)}</text>` : '').join('');
+      const points = list.map((item, index) => `${x(index)},${y(item[key])}`).join(' ');
+      return `<section class="line-card"><div class="line-heading"><h3><i style="background:${metric.color}"></i>${metric.label}</h3><strong>${metric.format(list.reduce((sum, item) => sum + item[key], 0))}<small>区间合计</small></strong></div><div class="line-scroll"><svg class="line-svg" data-metric="${key}" viewBox="0 0 ${width} ${height}" style="min-width:${width > 1000 ? width : 0}px" tabindex="0" role="img" aria-label="${metric.label}折线图；左右方向键查看时间点"><title>${metric.label}，${list[0].date} 至 ${to}</title>${grid}${labels}<polyline points="${points}" fill="none" stroke="${metric.color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${list.length === 1 ? `<circle cx="${x(0)}" cy="${y(list[0][key])}" r="4" fill="${metric.color}"/>` : ''}<line class="hover-guide" x1="0" x2="0" y1="${top}" y2="${bottom}" stroke="#91a3bb" stroke-dasharray="4 3" visibility="hidden"/><circle class="hover-dot" r="5" fill="${metric.color}" stroke="white" stroke-width="2" visibility="hidden"/></svg></div><div class="line-tooltip" role="status" hidden></div></section>`;
+    }).join('');
+    $('trend-chart').querySelectorAll('.line-svg').forEach((svg) => {
+      let active = 0;
+      const card = svg.closest('.line-card'); const tooltip = card.querySelector('.line-tooltip');
+      function show(index) {
+        active = Math.min(list.length - 1, Math.max(0, index));
+        const item = list[active]; const key = svg.dataset.metric;
+        const max = Math.max(1, ...list.map((point) => point[key]));
+        const guide = svg.querySelector('.hover-guide'); guide.setAttribute('x1', x(active)); guide.setAttribute('x2', x(active)); guide.setAttribute('visibility', 'visible');
+        const dot = svg.querySelector('.hover-dot'); dot.setAttribute('cx', x(active)); dot.setAttribute('cy', bottom - item[key] / max * (bottom - top)); dot.setAttribute('visibility', 'visible');
+        const label = unit === 'week' ? `${item.date} 起的一周` : unit === 'month' ? item.date.slice(0, 7) : unit === 'year' ? item.date.slice(0, 4) : item.date;
+        tooltip.innerHTML = `<b>${escapeHtml(label)}</b>${Object.entries(metrics).map(([metricKey, metric]) => `<span><i style="background:${metric.color}"></i>${metric.label}<strong>${metric.format(item[metricKey])}</strong></span>`).join('')}${item.unpriced ? `<small>${item.unpriced} 条缺标价，未计入销售额</small>` : ''}`;
+        tooltip.hidden = false;
+      }
+      function pointer(event) { const box = svg.getBoundingClientRect(); const position = (event.clientX - box.left) / box.width * width; show(list.length === 1 ? 0 : Math.round((position - left) / (right - left) * (list.length - 1))); }
+      svg.addEventListener('pointermove', pointer); svg.addEventListener('click', pointer);
+      svg.addEventListener('pointerleave', () => { tooltip.hidden = true; svg.querySelector('.hover-guide').setAttribute('visibility', 'hidden'); svg.querySelector('.hover-dot').setAttribute('visibility', 'hidden'); });
+      svg.addEventListener('focus', () => show(active));
+      svg.addEventListener('keydown', (event) => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) { event.preventDefault(); show(event.key === 'Home' ? 0 : event.key === 'End' ? list.length - 1 : active + (event.key === 'ArrowLeft' ? -1 : 1)); } });
+      svg.addEventListener('blur', () => { tooltip.hidden = true; });
+    });
+  }
+
+  function filteredReviews(ignoreTag = false) {
+    const query = $('reviews-query').value.trim().toLocaleLowerCase(); const stars = $('reviews-stars').value;
+    const city = $('reviews-city').value.trim().toLocaleLowerCase(); const tag = $('reviews-tag').value; const content = $('reviews-content').value;
+    return state.reviews.filter((review) => (!stars || Number(review.stars) === Number(stars)) && (!city || (review.city || '').toLocaleLowerCase().includes(city)) && (ignoreTag || !tag || reviewTags(review).includes(tag)) && (content === 'all' || (content === 'text' ? hasReviewText(review) : !hasReviewText(review))) && (!query || [review.body, review.title, review.author, review.row.title, review.row.id].filter(Boolean).join(' ').toLocaleLowerCase().includes(query))).sort((a, b) => {
+      const sort = $('reviews-sort').value;
+      if (sort === 'low' || sort === 'high') return (Number(a.stars) - Number(b.stars)) * (sort === 'low' ? 1 : -1) || String(b.date).localeCompare(String(a.date));
+      return String(a.date).localeCompare(String(b.date)) * (sort === 'oldest' ? 1 : -1);
+    });
+  }
+
+  function renderReviews() {
+    const rows = filteredReviews(); state.filteredReviews = rows;
+    const size = Number($('reviews-size').value); const pages = Math.max(1, Math.ceil(rows.length / size)); state.reviewPage = Math.min(state.reviewPage, pages);
+    const start = (state.reviewPage - 1) * size;
+    $('reviews-summary').textContent = `当前 ${rows.length.toLocaleString()} 条 / 产品筛选内 ${state.reviews.length.toLocaleString()} 条去重评论样本 · ${rows.filter(hasReviewText).length.toLocaleString()} 条含文字 · 第 ${rows.length ? start + 1 : 0}–${Math.min(start + size, rows.length)} 条`;
+    const counts = new Map(); filteredReviews(true).forEach((review) => reviewTags(review).forEach((tag) => counts.set(tag, (counts.get(tag) || 0) + 1)));
+    $('reviews-tags').innerHTML = [...counts].sort((a, b) => b[1] - a[1]).map(([tag, count]) => `<button type="button" class="review-tag${$('reviews-tag').value === tag ? ' selected' : ''}" data-review-tag="${escapeHtml(tag)}" aria-pressed="${$('reviews-tag').value === tag}"><b>${escapeHtml(tag)}</b><em>${count}</em></button>`).join('');
+    $('reviews-list').innerHTML = rows.slice(start, start + size).map((review) => `<article class="comment-card"><div class="comment-top"><span class="comment-stars">${'★'.repeat(Math.max(0, Math.min(5, Number(review.stars) || 0)))} <small>${escapeHtml(review.stars || '—')} / 5</small></span><time>${escapeHtml(review.date || '日期未知')}</time></div><a class="comment-product" href="${escapeHtml(review.row.href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(review.row.title)} ↗</a><div class="review-meta">${escapeHtml(review.row.brand)} · ${escapeHtml(review.row.category)} · ${escapeHtml(review.city || '城市未提供')} · ${escapeHtml(review.author || '匿名')}</div>${review.title ? `<h3>${escapeHtml(review.title)}</h3>` : ''}${review.body ? `<p class="comment-body">${escapeHtml(review.body)}</p>` : `<p class="muted">${review.title ? '该记录仅提供评论标题，没有单独正文。' : '仅评分，未提供文字评论。'}</p>`}<div>${reviewTags(review).map((tag) => `<button class="tiny-tag" type="button" data-review-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join('')}</div></article>`).join('') || '<p class="empty-state">没有符合条件的评论，请调整筛选。</p>';
+    $('reviews-page').textContent = `${state.reviewPage} / ${pages}`; $('reviews-prev').disabled = state.reviewPage <= 1; $('reviews-next').disabled = state.reviewPage >= pages;
+  }
+
+  function downloadCsv(headers, rows, name) {
+    const csv = [headers, ...rows].map((row) => row.map((value) => `"${String(value ?? '').replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n');
+    const url = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url; link.download = name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function bindAnalytics() {
+    ['trend-metric', 'trend-unit', 'trend-range'].forEach((id) => $(id).addEventListener('change', renderTrend));
+    ['reviews-query', 'reviews-stars', 'reviews-tag', 'reviews-city', 'reviews-content', 'reviews-sort', 'reviews-size'].forEach((id) => $(id).addEventListener(id.includes('query') || id.includes('city') ? 'input' : 'change', () => { state.reviewPage = 1; renderReviews(); }));
+    document.querySelector('[data-panel="reviews"]').addEventListener('click', (event) => { const button = event.target.closest('[data-review-tag]'); if (!button) return; $('reviews-tag').value = $('reviews-tag').value === button.dataset.reviewTag ? '' : button.dataset.reviewTag; state.reviewPage = 1; renderReviews(); });
+    $('reviews-prev').addEventListener('click', () => { state.reviewPage--; renderReviews(); }); $('reviews-next').addEventListener('click', () => { state.reviewPage++; renderReviews(); });
+    $('reviews-reset').addEventListener('click', () => { ['reviews-query', 'reviews-stars', 'reviews-tag', 'reviews-city'].forEach((id) => $(id).value = ''); $('reviews-content').value = 'text'; $('reviews-sort').value = 'newest'; state.reviewPage = 1; renderReviews(); });
+    $('reviews-export').addEventListener('click', () => downloadCsv(['日期', '星级', '标题', '评论正文', '评论标签', '城市', '作者', '品牌', '品类', '产品ID', '产品链接'], filteredReviews().map((review) => [review.date, review.stars, review.title, review.body, reviewTags(review).join('；'), review.city, review.author, review.row.brand, review.row.category, review.row.id, review.row.href]), '致欧科技_筛选评论.csv'));
+    $('trend-export').addEventListener('click', () => downloadCsv(['周期起始日期', '评论数_样本', '预估销量_评论乘20', '预估销售额EUR_目录标价', '缺失标价样本数'], (state.trend || []).map((item) => [item.date, item.reviews, item.sales, item.revenue.toFixed(2), item.unpriced]), '致欧科技_趋势.csv'));
   }
 
   function renderProducts(rows) {
     const pageSize = Number($('page-size').value); const pages = Math.max(1, Math.ceil(rows.length / pageSize)); state.page = Math.min(state.page, pages); const start = (state.page - 1) * pageSize; const list = rows.slice(start, start + pageSize);
     $('result-count').textContent = `当前筛选 ${rows.length.toLocaleString()} 条，按页显示产品明细`;
-    $('product-table').innerHTML = list.map((row) => { const analysis = row.analysis || {}; const detail = [analysis.selling, analysis.advantage, analysis.use].filter(Boolean).join('；'); const tags = [...(row.linkTags || []), ...(row.reviewTags || [])].map((tag) => `<span class="tiny-tag">${escapeHtml(tag)}</span>`).join(''); const reviews = (row.reviewSamples || []).filter((review) => review.body || review.title || review.stars); const reviewHtml = reviews.length ? `<details class="review-details"><summary>最新评论样本 ${reviews.length} 条</summary>${reviews.map((review) => `<article class="review-item"><div class="review-meta">${escapeHtml(review.date || '日期未知')} · ${review.stars ? `${escapeHtml(review.stars)}★` : ''} · ${escapeHtml((review.reviewTags || []).join('、'))}</div>${review.title ? `<strong>${escapeHtml(review.title)}</strong>` : ''}${review.body ? `<p>${escapeHtml(review.body)}</p>` : '<p class="muted">仅评分无正文</p>'}</article>`).join('')}</details>` : '<span class="muted">暂无评论正文样本</span>'; return `<tr><td><img class="product-img" src="${escapeHtml(row.image || '')}" alt="${escapeHtml(row.brand || '')}" loading="lazy" onerror="this.removeAttribute('src');this.alt='暂无主图';"></td><td><div class="product-title" title="${escapeHtml(row.title)}">${escapeHtml(row.title || '未命名产品')}</div><div class="product-sub">${escapeHtml(row.id)} · ${escapeHtml(row.type || '')}</div></td><td>${escapeHtml(row.brand || '未标注')}<div class="product-sub">${escapeHtml(row.category || '未分类')}</div></td><td>${escapeHtml(row.module)}</td><td class="num">${money(row.price)}<div class="product-sub">${escapeHtml(row.starting ? 'ab 起价' : '页面标价')}</div></td><td class="num">${Number.isFinite(row.reviewCount) ? row.reviewCount.toLocaleString() : '待补'}</td><td class="num">${Number.isFinite(row.rating) ? `${row.rating.toFixed(1)} / 5` : '待补'}</td><td class="num">${Number.isFinite(row.estimatedSales) ? row.estimatedSales.toLocaleString() : '待补'}</td><td class="num">${Number.isFinite(row.salesAmount) ? money(row.salesAmount) : '待补'}</td><td>${tags}</td><td>${reviewHtml}</td><td class="selling">${detail ? `<strong>${escapeHtml(analysis.selling || '')}</strong><br>${escapeHtml([analysis.advantage, analysis.use].filter(Boolean).join('；'))}` : '—'}</td><td><a class="source-link" href="${escapeHtml(row.href)}" target="_blank" rel="noopener noreferrer">打开 OTTO ↗</a></td></tr>`; }).join('') || '<tr><td colspan="13" class="muted">当前筛选暂无产品。</td></tr>';
+    $('product-table').innerHTML = list.map((row) => { const analysis = row.analysis || {}; const detail = [analysis.selling, analysis.advantage, analysis.use].filter(Boolean).join('；'); const tags = [...(row.linkTags || []), ...(row.reviewTags || [])].map((tag) => `<span class="tiny-tag">${escapeHtml(tag)}</span>`).join(''); const f = filters(); const reviews = (row.reviewSamples || []).filter((review) => (!f.reviewFrom || review.date >= f.reviewFrom) && (!f.reviewTo || (review.date && review.date <= f.reviewTo)));  const reviewHtml = reviews.length ? `<details class="review-details"><summary>最新评论样本 ${reviews.length} 条</summary>${reviews.map((review) => `<article class="review-item"><div class="review-meta">${escapeHtml(review.date || '日期未知')} · ${review.stars ? `${escapeHtml(review.stars)}★` : ''} · ${escapeHtml((review.reviewTags || []).join('、'))}</div>${review.title ? `<strong>${escapeHtml(review.title)}</strong>` : ''}${review.body ? `<p>${escapeHtml(review.body)}</p>` : '<p class="muted">仅评分无正文</p>'}</article>`).join('')}</details>` : '<span class="muted">暂无评论正文样本</span>'; return `<tr><td><img class="product-img" src="${escapeHtml(row.image || '')}" alt="${escapeHtml(row.brand || '')}" loading="lazy" onerror="this.removeAttribute('src');this.alt='暂无主图';"></td><td><div class="product-title" title="${escapeHtml(row.title)}">${escapeHtml(row.title || '未命名产品')}</div><div class="product-sub">${escapeHtml(row.id)} · ${escapeHtml(row.type || '')}</div></td><td>${escapeHtml(row.brand || '未标注')}<div class="product-sub">${escapeHtml(row.category || '未分类')}</div></td><td>${escapeHtml(row.module)}</td><td class="num">${money(row.price)}<div class="product-sub">${escapeHtml(row.starting ? 'ab 起价' : '页面标价')}</div></td><td class="num">${Number.isFinite(row.reviewCount) ? row.reviewCount.toLocaleString() : '待补'}</td><td class="num">${Number.isFinite(row.rating) ? `${row.rating.toFixed(1)} / 5` : '待补'}</td><td class="num">${Number.isFinite(row.estimatedSales) ? row.estimatedSales.toLocaleString() : '待补'}</td><td class="num">${Number.isFinite(row.salesAmount) ? money(row.salesAmount) : '待补'}</td><td>${tags}</td><td>${reviewHtml}</td><td class="selling">${detail ? `<strong>${escapeHtml(analysis.selling || '')}</strong><br>${escapeHtml([analysis.advantage, analysis.use].filter(Boolean).join('；'))}` : '—'}</td><td><a class="source-link" href="${escapeHtml(row.href)}" target="_blank" rel="noopener noreferrer">打开 OTTO ↗</a></td></tr>`; }).join('') || '<tr><td colspan="13" class="muted">当前筛选暂无产品。</td></tr>';
     $('page-info').textContent = `${state.page} / ${pages}`; $('prev').disabled = state.page <= 1; $('next').disabled = state.page >= pages;
   }
 
   function render() {
-    const rows = filteredRows(); state.rows = rows; renderKpis(rows); renderCharts(rows); renderTrend(rows); renderCategoryTable(rows); renderReviewTagSummary(rows); renderModuleTable(rows); renderBrandBenchmark(rows); renderProducts(rows);
+    const rows = filteredRows(); state.rows = rows; const f = filters(); state.reviews = analytics.collectReviews(rows, f.reviewFrom, f.reviewTo); state.reviewPage = 1; renderKpis(rows); renderCharts(rows); renderTrend(); renderCategoryTable(rows); renderReviewTagSummary(rows); renderModuleTable(rows); renderBrandBenchmark(rows); renderProducts(rows); if (document.querySelector('[data-panel="reviews"]').classList.contains('active')) renderReviews();
     const reviews = rows.map((row) => row.reviewCount).filter(Number.isFinite); const revenue = rows.map((row) => Number(row.salesAmount)).filter(Number.isFinite).reduce((sum, value) => sum + value, 0); $('filter-summary').textContent = `已筛选 ${rows.length.toLocaleString()} 条产品链接 · ${new Set(rows.map((row) => row.module)).size} 个大板块 · ${new Set(rows.map((row) => row.category)).size} 个细分类 · 评论数 ${reviews.reduce((sum, value) => sum + value, 0).toLocaleString()} · 预估销量 ${(reviews.reduce((sum, value) => sum + value, 0) * 20).toLocaleString()} · 销售额 ${money(revenue)}`;
   }
 
   function exportCsv() {
     const rows = state.rows; const headers = ['记录ID', '大板块', '品牌', '细分类', '类型', '标价EUR', '价格口径', '评论数', '评分', '预估销量', '销售额EUR', '链接标签', '评论标签', '评论正文样本', '标题', '中文买点', '优势与用途', '链接'];
     const body = rows.map((row) => [row.id, row.module, row.brand, row.category, row.type, row.price, row.starting ? 'ab起价' : '页面标价', row.reviewCount, row.rating, row.estimatedSales, row.salesAmount, (row.linkTags || []).join('；'), (row.reviewTags || []).join('；'), (row.reviewSamples || []).map((review) => [review.date, review.title, review.body].filter(Boolean).join('：')).join(' | '), row.title, row.analysis?.selling, row.analysis?.advantage, row.href]);
-    const csv = [headers, ...body].map((line) => line.map((value) => `"${String(value ?? '').replace(/"/g, '""')}"`).join(',')).join('\r\n'); const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `致欧科技_OTTO专题分析_${new Date().toISOString().slice(0, 10)}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    const csv = [headers, ...body].map((line) => line.map((value) => `"${String(value ?? '').replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n'); const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `致欧科技_OTTO专题分析_${new Date().toISOString().slice(0, 10)}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function bind() {
     ['module', 'brand', 'category', 'query', 'min-price', 'max-price', 'min-reviews', 'min-rating', 'review-from', 'review-to', 'sort'].forEach((id) => { $(id).addEventListener('input', () => { if (id !== 'category') updateCategoryOptions(); state.page = 1; render(); }); $(id).addEventListener('change', () => { if (id !== 'category') updateCategoryOptions(); state.page = 1; render(); }); });
     $('page-size').addEventListener('change', () => { state.page = 1; renderProducts(state.rows); }); $('prev').addEventListener('click', () => { if (state.page > 1) { state.page -= 1; renderProducts(state.rows); } }); $('next').addEventListener('click', () => { state.page += 1; renderProducts(state.rows); }); $('reset').addEventListener('click', () => { $('module').value = ''; $('brand').value = ''; $('category').value = ''; $('query').value = ''; $('min-price').value = ''; $('max-price').value = ''; $('min-reviews').value = ''; $('min-rating').value = ''; $('review-from').value = ''; $('review-to').value = ''; $('sort').value = 'count-desc'; state.page = 1; updateCategoryOptions(); render(); }); $('export').addEventListener('click', exportCsv);
-    document.querySelectorAll('.tab').forEach((tab) => tab.addEventListener('click', () => { document.querySelectorAll('.tab').forEach((item) => item.classList.toggle('active', item === tab)); document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === tab.dataset.tab)); }));
+    document.querySelectorAll('.tab').forEach((tab) => tab.addEventListener('click', () => { document.querySelectorAll('.tab').forEach((item) => item.classList.toggle('active', item === tab)); document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === tab.dataset.tab)); if (tab.dataset.tab === 'reviews') renderReviews(); }));
   }
 
   async function init() {
     try {
-      const response = await fetch('./data/zhio-technology/catalog.json?v=20261222-zhio1', { cache: 'default' }); if (!response.ok) throw new Error('数据文件读取失败'); state.data = await response.json();
+      const response = await fetch('./data/zhio-technology/catalog.json?v=20261222-lines1', { cache: 'default' }); if (!response.ok) throw new Error('数据文件读取失败'); state.data = await response.json();
       setOptions($('module'), state.data.modules.map((item) => item.name), '全部大板块'); setOptions($('brand'), state.data.brands, '全部品牌'); updateCategoryOptions();
       $('source-date').textContent = state.data.sourceDate; $('snapshot-date').textContent = `数据快照 ${state.data.dataSnapshot}`; $('refresh-date').textContent = `分析与首图 ${state.data.revisedAt}`; $('coverage-note').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接 · ${state.data.totals.modules} 个大板块 · ${state.data.totals.categories} 个分析品类 · 评分/评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条，${state.data.totals.ratingMissing.toLocaleString()} 条待补 · 评论正文样本覆盖 ${state.data.reviewMeta?.sampleCoverage || 0} 个链接`; $('loading').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接，评分/评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条，已抓取 ${state.data.reviewMeta?.sampleCoverage || 0} 个链接的最新评论样本，数据来源日期 ${state.data.sourceDate}。`;
-      bind(); render();
+      setOptions($('reviews-tag'), [...new Set(state.data.rows.flatMap((row) => (row.reviewSamples || []).flatMap(reviewTags)))].sort((a,b) => a.localeCompare(b,'zh')), '全部标签'); bind(); bindAnalytics(); render();
     } catch (error) { $('loading').classList.add('error'); $('loading').textContent = `加载失败：${error.message}`; }
   }
   init();
