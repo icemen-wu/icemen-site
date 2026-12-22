@@ -5,6 +5,13 @@ await import('../assets/otto-market-core.js');
 import {mergeRepair} from '../tools/merge-verified-market-repair.mjs';
 const C=OttoMarketCore;
 const products=[{id:'1',key:'https://x/p/a/?variationId=X',href:'https://x/p/a/?variationId=X',productId:'a',variationId:'X',articleNumber:'2483130336',title:'Scooter ABE',brandNorm:'SCO',category:'电动',tags:[],specs:{}},{id:'2',key:'https://x/p/b/',href:'https://x/p/b/',productId:'b',articleNumber:'B123',title:'Stuhl',brandNorm:'ABE',category:'椅子',tags:[],specs:{}}];
+test('missing-price filter distinguishes missing values from a numeric price and keeps report state',()=>{
+ const ps=products.map((p,i)=>({...p,price:i?null:619.99}));
+ assert.deepEqual(C.filter(ps,{priceStatus:'missing'}).map(p=>p.id),['2']);
+ assert.deepEqual(C.filter(ps,{priceStatus:'known'}).map(p=>p.id),['1']);
+ assert.equal(C.filter([{...ps[0],price:0}],{priceStatus:'known'}).length,1);
+ assert.equal(C.reportState({filters:{priceStatus:'missing'}}).filters.priceStatus,'missing');
+});
 test('object search applies OR keywords, suggestions and selected objects at all levels',()=>{
  const options=C.trendOptions(products,[],'product');
  assert.equal(C.resolveTargets(options,'sco abe').length,2);

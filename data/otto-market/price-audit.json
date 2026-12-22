@@ -1,0 +1,150 @@
+{
+  "generatedAt": "2026-12-22T04:10:52.767Z",
+  "auditDate": "2026-12-22",
+  "timeZone": "Asia/Shanghai",
+  "scope": "当前已保存类目链接的缺价核对，不代表本次全市场重新抓取",
+  "categories": [
+    {
+      "category": "bikes",
+      "label": "自行车",
+      "links": 1394,
+      "priced": 1372,
+      "missingPrices": 22,
+      "articleNumbers": 1,
+      "detailObservedOnAuditDate": 1,
+      "firstMissing": [
+        {
+          "title": "E-Bike Cityrad X885, 7 Gang, Nabenschaltung, Mittelmotor, 550 Wh",
+          "key": "https://www.otto.de/p/e-bike-cityrad-x885-7-gang-nabenschaltung-mittelmotor-550-wh-2084465055/?variationId=2084465077",
+          "productId": "2084465055",
+          "variationId": "2084465077",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "SAXXX E-Bike Cityrad 28 Zoll Damen/Herren, SAXXX CSE/SUV, 468Wh, 95 % vormontiert, 7 Gang SHIMANO Altus Schaltwerk, Kettenschaltung, Hinterradmotor, 468 Wh, (mit Tiefeinstieg, mit Gepäckträger, abnehmbarer Akku), 250W Heckmotor, Pedelec E-Citybike, Elektrofahrrad mit 45cm Rahmenhöhe",
+          "key": "https://www.otto.de/p/saxxx-e-bike-cityrad-28-zoll-damen-herren-saxxx-cse-suv-468wh-95-vormontiert-7-gang-shimano-altus-schaltwerk-kettenschaltung-hinterradmotor-468-wh-mit-tiefeinstieg-mit-gepaecktraeger-abnehmbarer-akku-250w-heckmotor-pedelec-e-citybike-elektrofahrrad-mit-45cm-rahmenhoehe-S0OEH0XJ/?variationId=S0OEH0XJO5XV",
+          "productId": "S0OEH0XJ",
+          "variationId": "S0OEH0XJO5XV",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "PixelPilot E-Bike Cityrad 27,5 Zoll Fatbike 48V 20Ah, 9-G Schaltung, Shimano Hydraulikbremsen, 9 Gang, Nabenmotor, 960 Wh, (Packung)",
+          "key": "https://www.otto.de/p/pixelpilot-e-bike-cityrad-27-5-zoll-fatbike-48v-20ah-9-g-schaltung-shimano-hydraulikbremsen-9-gang-nabenmotor-960-wh-packung-S00J603I/?variationId=SYB9UCNEEUM2",
+          "productId": "S00J603I",
+          "variationId": "SYB9UCNEEUM2",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "E-Bike Cityrad E-City SUV300, 7 Gang Shimano Tourney Schaltwerk, Kettenschaltung, Heckmotor, 468 Wh, Pedelec, Elektrofahrrad, Damen u. Herren, innerhalb StVZO, 27,5 Zoll",
+          "key": "https://www.otto.de/p/e-bike-cityrad-e-city-suv300-7-gang-shimano-tourney-schaltwerk-kettenschaltung-heckmotor-468-wh-pedelec-elektrofahrrad-damen-u-herren-innerhalb-stvzo-27-5-zoll-2016660018/?variationId=2016675907",
+          "productId": "2016660018",
+          "variationId": "2016675907",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "E-Bike Fatbike 26 Zoll Tiefeinsteiger Elektrofahrrad mit Drehmomentsensor, 8 Gang Shimano, Kettenschaltung, Heckmotor, 960 Wh, MG600 Plus, mit 4,0 Zoll Breitreifen, SUV E Bike für Damen und Herren",
+          "key": "https://www.otto.de/p/e-bike-fatbike-26-zoll-tiefeinsteiger-elektrofahrrad-mit-drehmomentsensor-8-gang-shimano-kettenschaltung-heckmotor-960-wh-mg600-plus-mit-4-0-zoll-breitreifen-suv-e-bike-fuer-damen-und-herren-S0HLH0TF/?variationId=SDLZG9U1GNSH",
+          "productId": "S0HLH0TF",
+          "variationId": "SDLZG9U1GNSH",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        }
+      ],
+      "sourceDate": "2026-12-16"
+    },
+    {
+      "category": "scooter",
+      "label": "滑板车",
+      "links": 834,
+      "priced": 2,
+      "missingPrices": 832,
+      "articleNumbers": 2,
+      "detailObservedOnAuditDate": 2,
+      "firstMissing": [
+        {
+          "title": "iSinwheel E-Scooter mit Straßenzulassung(ABE),APP,Faltbar E Roller, 20,00 km/h, (mit Kotflügeln), 400W MAX,30 KM Reichweite(MAX), klappbar, Belastung bis 120kg",
+          "key": "https://www.otto.de/p/isinwheel-e-scooter-mit-strassenzulassung-abe-app-faltbar-e-roller-20-00-km-h-mit-kotfluegeln-led-display-40km-reichweite-duales-bremssystem-belastung-bis-120kg-S0D9X0ON/",
+          "productId": "S0D9X0ON",
+          "variationId": "S0D9X0ONCF41",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "E-Scooter E3 D, 20 km/h, (Ninebot E-Scooter), Schlauchlose selbstabdichtende Reifen",
+          "key": "https://www.otto.de/p/e-scooter-e3-d-20-km-h-ninebot-e-scooter-schlauchlose-selbstabdichtende-reifen-C1989854762/",
+          "productId": "C1989854762",
+          "variationId": "1989854763",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "E-Scooter Segway ZT3 Pro D, 20 km/h, (Vollfederung, 120kg Tragfähigkeit, 25% Steigung, Apple FindMy), Ninebot E-Scooter, mit Straßenzulassung, bis zu 70 km Reichweite",
+          "key": "https://www.otto.de/p/e-scooter-segway-zt3-pro-d-20-km-h-vollfederung-120kg-tragfaehigkeit-25-steigung-apple-findmy-ninebot-e-scooter-mit-strassenzulassung-bis-zu-70-km-reichweite-C1951294653/",
+          "productId": "C1951294653",
+          "variationId": "1951294654",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "E-Scooter E3 Pro D, 20 km/h, (Ninebot E-Scooter), Schlauchlose selbstabdichtende Reifen",
+          "key": "https://www.otto.de/p/e-scooter-e3-pro-d-20-km-h-ninebot-e-scooter-schlauchlose-selbstabdichtende-reifen-C1989854799/",
+          "productId": "C1989854799",
+          "variationId": "1989854800",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "iSinwheel E-Scooter Offroad Elektroroller mit Straßenzulassung, 20 km/h, (1 tlg), 100km Reichweite, praktisch, zusammenklappbar und leistungsstark",
+          "key": "https://www.otto.de/p/isinwheel-e-scooter-offroad-elektroroller-mit-strassenzulassung-20-km-h-1-tlg-100km-reichweite-praktisch-zusammenklappbar-und-leistungsstark-S08EG022/",
+          "productId": "S08EG022",
+          "variationId": "S08EG022ZEI8",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        }
+      ],
+      "sourceDate": "2026-12-21"
+    },
+    {
+      "category": "boxspring",
+      "label": "箱床",
+      "links": 6876,
+      "priced": 249,
+      "missingPrices": 6627,
+      "articleNumbers": 2,
+      "detailObservedOnAuditDate": 2,
+      "firstMissing": [
+        {
+          "title": "Tavilaecon Boxspringbett Mit Verstellbarem Kopfteil Polsterbett 180x200cm Weitere Groessen Doppelbett 160x200cm Bettkasten Mit Leselicht Usb Beige",
+          "key": "https://www.otto.de/p/tavilaecon-boxspringbett-mit-verstellbarem-kopfteil-polsterbett-180x200cm-weitere-groessen-doppelbett-160x200cm-bettkasten-mit-leselicht-usb-beige-S00BJ0R5/",
+          "productId": "S00BJ0R5",
+          "variationId": "",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "Boxbett Philippa Polsterbett Mit Bettkasten Mit Taschenfederkernmatratze H3 Komfortliegehoehe 64cm Mit Kaltschaum Topper Microfaser Bezug Wahlweise Mit Led Beleuchtung",
+          "key": "https://www.otto.de/p/boxbett-philippa-polsterbett-mit-bettkasten-mit-taschenfederkernmatratze-h3-komfortliegehoehe-64cm-mit-kaltschaum-topper-microfaser-bezug-wahlweise-mit-led-beleuchtung-2082289663/",
+          "productId": "2082289663",
+          "variationId": "",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "Sofnet Boxbett Best Mini Mit Bettkasten Bonell Matratze Und Topper Einzelbett Polsterbett Mit Kopfteil Boxspringbett Kinderbett",
+          "key": "https://www.otto.de/p/sofnet-boxbett-best-mini-mit-bettkasten-bonell-matratze-und-topper-einzelbett-polsterbett-mit-kopfteil-boxspringbett-kinderbett-S0N7R0BN/",
+          "productId": "S0N7R0BN",
+          "variationId": "",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "Boxbett Otta Z Multipocket Matratze H4 H3 Matratze Bonellfederung Topper Kopfteil Doppelbett Mit Fussteil",
+          "key": "https://www.otto.de/p/boxbett-otta-z-multipocket-matratze-h4-h3-matratze-bonellfederung-topper-kopfteil-doppelbett-mit-fussteil-S0XAS0FC/",
+          "productId": "S0XAS0FC",
+          "variationId": "",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        },
+        {
+          "title": "Boxspringbett Cashfield Doppelbett Mit Bettkasten Und Taschenfederkernmatratze H3 Mit 6cm Kaltschaum Topper Mit Klimaband Microvelours Bezug C1611489121",
+          "key": "https://www.otto.de/p/boxspringbett-cashfield-doppelbett-mit-bettkasten-und-taschenfederkernmatratze-h3-mit-6cm-kaltschaum-topper-mit-klimaband-microvelours-bezug-C1611489121/",
+          "productId": "C1611489121",
+          "variationId": "",
+          "reason": "列表采集未取得标价组件，尚待逐条详情核验；不代表商品页面没有标价。"
+        }
+      ],
+      "sourceDate": "2026-12-21"
+    }
+  ],
+  "totalMissing": 7481
+}

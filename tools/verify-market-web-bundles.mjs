@@ -16,7 +16,7 @@ for(const category of ['bikes','scooter','boxspring']){
  assert.equal(products.length,old.length);assert.equal(reviews.length,source.reviews.length);
  assert.equal(new Set(products.map(p=>p.key)).size,products.length);
  for(let i=0;i<products.length;i++){
-  for(const k of ['key','id','productId','variationId','articleNumber','articleNumberEvidence','priceEvidence','duplicateSourceIds','title','price','analysisPrice','rating','reviews'])assert.deepEqual(products[i][k],old[i][k],category+' '+k);
+  for(const k of ['key','id','productId','variationId','articleNumber','articleNumberEvidence','listingArticleNumber','selectedVariationIdEvidence','pageProductId','priceEvidence','priceObservedAt','previousListedPrice','priceAttempt','priceCaveat','duplicateSourceIds','title','price','analysisPrice','rating','reviews'])assert.deepEqual(products[i][k],old[i][k],category+' '+k);
   for(const [k,s]of Object.entries(old[i].specs||{}))assert.deepEqual(products[i].specs[k]?.values||[],s.values||[],category+' '+k);
   assert.equal(details[products[i].id+'|'+products[i].key].cardText,old[i].cardText);
  }
@@ -28,5 +28,5 @@ for(const category of ['bikes','scooter','boxspring']){
  const first30=[...products].sort((a,b)=>(b.reviews??-1)-(a.reviews??-1)||a.key.localeCompare(b.key)).slice(0,30);assert.ok(first30.every(p=>p.titleZh));
  report.push({category,products:products.length,dedup:web.meta.displayDedup,priceRecovered:web.meta.observationRepair?.prices,articleNumbers:products.filter(p=>p.articleNumber).length,reviews:reviews.length,reviewBodies:reviews.filter(r=>r.body).length,reviewCoverage:source.meta.reviews,images:products.filter(p=>p.image||p.imageUrl).length,missingImages:products.filter(p=>!p.image&&!p.imageUrl).length,pretranslatedTitles:products.filter(p=>p.titleZh).length,pretranslatedReviews:translations,sourceSha256,sourceBytes:(await fs.stat(sourceFile)).size,initialBytes:(await fs.stat(webFile)).size,labels});
 }
-const html=await fs.readFile('otto-market.html','utf8');assert.ok(html.includes('assets/otto-market.js?v=20261222-v4.1'));assert.ok(!html.includes('otto-market-module-0131dba.js'));
+const html=await fs.readFile('otto-market.html','utf8');assert.ok(html.includes('assets/otto-market.js?v=20261222-v6'));assert.ok(!html.includes('otto-market-module-0131dba.js'));
 console.log(JSON.stringify({verifiedAt:new Date().toISOString(),categories:report},null,2));

@@ -22,6 +22,7 @@
    const text=[p.title,p.titleZh,p.brandNorm,p.articleNumber,p.productId,p.variationId,p.href,...(p.aliases||[]),p.sellingPoints,p.differentiation,...p.tags.map(t=>t.label)].join(' ').toLowerCase();
    if(!words.every(w=>text.includes(w)))return false;
    if(f.articleNumber&&!matchesAny(articleNumber(p.articleNumber),f.articleNumber))return false;
+   if(f.priceStatus==='known'&&!numeric(p.price)||f.priceStatus==='missing'&&numeric(p.price))return false;
    for(const field of ['kind','topic','category','brandNorm','motor','frameMaterial','transmission','brakes'])if(f[field]?.length&&!f[field].includes(p[field]))return false;
    if(f.id&&p.key!==f.id)return false;
    if(!inRange(p.analysisPrice,f.minPrice,f.maxPrice)||!inRange(p.reviews,f.minReviews,f.maxReviews)||!inRange(p.rating,f.minRating,f.maxRating))return false;
