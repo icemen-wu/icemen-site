@@ -1,18 +1,22 @@
 import fs from 'node:fs/promises';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import {applyObservations} from './apply-market-observations.mjs';
+import {applyReviewRepair} from './merge-verified-market-repair.mjs';
 globalThis.window=globalThis;
 await import('../assets/otto-market-core.js');
 const root='data/otto-market',report=[],sha=s=>crypto.createHash('sha256').update(s).digest('hex');
 for(const category of ['bikes','scooter','boxspring']){
  const sourceFile=`${root}/${category==='bikes'?'catalog':category}.json`,webFile=`${root}/${category}-web.json`;
  const source=JSON.parse(await fs.readFile(sourceFile,'utf8')),web=JSON.parse(await fs.readFile(webFile,'utf8'));
+ const sourceSha256=sha(await fs.readFile(sourceFile));await applyObservations(source,category);await applyReviewRepair(source,category);
  const reviews=JSON.parse(await fs.readFile(`${root}/${web.reviewFile}`,'utf8')).reviews;
  const details=JSON.parse(await fs.readFile(`${root}/${web.detailFile}`,'utf8')).entries;
- const products=web.snapshots.at(-1).products,old=source.snapshots.at(-1).products;
+ const products=web.snapshots.at(-1).products,old=OttoMarketCore.uniqueProducts(source.snapshots.at(-1).products);
  assert.equal(products.length,old.length);assert.equal(reviews.length,source.reviews.length);
+ assert.equal(new Set(products.map(p=>p.key)).size,products.length);
  for(let i=0;i<products.length;i++){
-  for(const k of ['key','id','productId','variationId','title','price','analysisPrice','rating','reviews'])assert.deepEqual(products[i][k],old[i][k],category+' '+k);
+  for(const k of ['key','id','productId','variationId','articleNumber','articleNumberEvidence','priceEvidence','duplicateSourceIds','title','price','analysisPrice','rating','reviews'])assert.deepEqual(products[i][k],old[i][k],category+' '+k);
   for(const [k,s]of Object.entries(old[i].specs||{}))assert.deepEqual(products[i].specs[k]?.values||[],s.values||[],category+' '+k);
   assert.equal(details[products[i].id+'|'+products[i].key].cardText,old[i].cardText);
  }
@@ -22,7 +26,7 @@ for(const category of ['bikes','scooter','boxspring']){
  if(category==='boxspring')assert.ok(!labels.some(t=>/刹车|骑行|电池与续航/.test(t)));
  let translations=0;for(const r of reviews)if(r.translationZh){assert.equal(r.translationZh.sourceSha256,sha(JSON.stringify([r.title||'',r.body||''])));translations++;}
  const first30=[...products].sort((a,b)=>(b.reviews??-1)-(a.reviews??-1)||a.key.localeCompare(b.key)).slice(0,30);assert.ok(first30.every(p=>p.titleZh));
- report.push({category,products:products.length,reviews:reviews.length,reviewBodies:reviews.filter(r=>r.body).length,images:products.filter(p=>p.image||p.imageUrl).length,missingImages:products.filter(p=>!p.image&&!p.imageUrl).length,pretranslatedTitles:products.filter(p=>p.titleZh).length,pretranslatedReviews:translations,sourceBytes:(await fs.stat(sourceFile)).size,initialBytes:(await fs.stat(webFile)).size,labels});
+ report.push({category,products:products.length,dedup:web.meta.displayDedup,priceRecovered:web.meta.observationRepair?.prices,articleNumbers:products.filter(p=>p.articleNumber).length,reviews:reviews.length,reviewBodies:reviews.filter(r=>r.body).length,reviewCoverage:source.meta.reviews,images:products.filter(p=>p.image||p.imageUrl).length,missingImages:products.filter(p=>!p.image&&!p.imageUrl).length,pretranslatedTitles:products.filter(p=>p.titleZh).length,pretranslatedReviews:translations,sourceSha256,sourceBytes:(await fs.stat(sourceFile)).size,initialBytes:(await fs.stat(webFile)).size,labels});
 }
-const html=await fs.readFile('otto-market.html','utf8');assert.ok(html.includes('assets/otto-market.js?v=20261222-v3'));assert.ok(!html.includes('otto-market-module-0131dba.js'));
+const html=await fs.readFile('otto-market.html','utf8');assert.ok(html.includes('assets/otto-market.js?v=20261222-v4'));assert.ok(!html.includes('otto-market-module-0131dba.js'));
 console.log(JSON.stringify({verifiedAt:new Date().toISOString(),categories:report},null,2));

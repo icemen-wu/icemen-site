@@ -1,9 +1,11 @@
 // Immutable source catalogs stay intact; generate small display bundles separately.
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
+import {applyObservations} from './apply-market-observations.mjs';
+import {applyReviewRepair} from './merge-verified-market-repair.mjs';
 globalThis.window=globalThis;
 await import('../assets/otto-market-core.js');
-const C=globalThis.OttoMarketCore,root='data/otto-market',version='20261222-v3';
+const C=globalThis.OttoMarketCore,root='data/otto-market',version='20261222-v4';
 const pick=(o,fields)=>Object.fromEntries(fields.filter(k=>o[k]!==undefined).map(k=>[k,o[k]]));
 const write=async(name,value)=>fs.writeFile(`${root}/${name}`,JSON.stringify(value));
 let imageCache={entries:{}};try{imageCache=JSON.parse(await fs.readFile(`${root}/boxspring-image-cache.json`,'utf8'));}catch{}
@@ -11,14 +13,16 @@ for(const entry of Object.values(imageCache.entries)){if(!/^recovered-boxspring-
 for(const category of ['bikes','scooter','boxspring']){
  const file=category==='bikes'?'catalog':category;
  const data=JSON.parse(await fs.readFile(`${root}/${file}.json`,'utf8'));
- const snapshot=data.snapshots.at(-1);
+ await applyObservations(data,category);await applyReviewRepair(data,category);
+ const snapshot=data.snapshots.at(-1),sourceProducts=snapshot.products;
+ const displayProducts=C.uniqueProducts(sourceProducts);
  let images={entries:[]};
  if(category==='boxspring')images=JSON.parse(await fs.readFile(`${root}/boxspring-image-recovery.json`,'utf8'));
  const byKey=new Map(images.entries.map(e=>[e.key,e]));
  let translations={entries:{}};try{translations=JSON.parse(await fs.readFile(`${root}/products-zh.json`,'utf8'));}catch{}
  let reviewTranslations={entries:{}};try{reviewTranslations=JSON.parse(await fs.readFile(`${root}/${category==='bikes'?'reviews-zh':category+'-reviews-zh'}.json`,'utf8'));}catch{}
- const detail={},products=snapshot.products.map(p=>{
-  const x=pick(p,['id','key','productId','variationId','title','brandNorm','brandKnown','kind','category','topic','price','analysisPrice','priceCaveat','reviews','rating','ratingBasis','sellingPoints','differentiation','parameters','image','imageUrl','imageMatch','reviewCollectionKey','observedAt','motor','frameMaterial','transmission','brakes']);
+ const detail={},products=displayProducts.map(p=>{
+  const x=pick(p,['id','key','productId','variationId','articleNumber','articleNumberEvidence','priceEvidence','duplicateSourceIds','title','brandNorm','brandKnown','kind','category','topic','price','analysisPrice','priceCaveat','reviews','rating','ratingBasis','sellingPoints','differentiation','parameters','image','imageUrl','imageMatch','reviewCollectionKey','observedAt','motor','frameMaterial','transmission','brakes']);
   x.specs=Object.fromEntries(Object.entries(p.specs||{}).filter(([,s])=>s.values?.length).map(([k,s])=>[k,pick(s,['values','source','status'])]));
   x.tags=(p.baseTags||p.tags||[]).filter(t=>!t.reviewDerived&&!C.isReviewTag(t.label)&&!['页面标题可见卖点','标准箱床基础款'].includes(t.label));
   const key=crypto.createHash('sha256').update(p.title).digest('hex'),tr=translations.entries[key];
@@ -27,6 +31,7 @@ for(const category of ['bikes','scooter','boxspring']){
   if(/^(BOXBETT|BOXSPRINGBETT|E-SCOOTER|BOXSPRING|POLSTERBETT)$/i.test(x.brandNorm)){x.brandNorm='品牌未取得';x.brandKnown=false;}
   const detailKey=p.id+'|'+p.key;
   detail[detailKey]=pick(p,['cardText','occurrences','sellingPointEvidence']);
+  detail[detailKey].duplicateSourceRecords=sourceProducts.filter(s=>p.duplicateSourceIds.includes(s.id)).map(s=>pick(s,['id','key','variationId','occurrences']));
   detail[detailKey].specs=Object.fromEntries(Object.entries(p.specs||{}).filter(([,s])=>s.values?.length));
   if(byKey.has(p.key))detail[detailKey].imageEvidence=byKey.get(p.key);
   return x;
@@ -38,8 +43,8 @@ for(const category of ['bikes','scooter','boxspring']){
   if(entry?.sourceSha256===crypto.createHash('sha256').update(JSON.stringify([r.title||'',r.body||''])).digest('hex'))x.translationZh=entry;
   return x;
  });
- const coverage=(data.reviewCoverage||[]).map(c=>pick(c,['productId','attempted','coverage','records','captured','publicCount','bodyCount','reason','error','status']));
- const manifest={schema:'otto-market-v1',meta:{...data.meta,webBundleVersion:version,webSourceFile:file+'.json',imageRecovery:{added:images.entries.length,missing:products.filter(p=>!p.image&&!p.imageUrl).length}},snapshots:[{date:snapshot.date,capturedAt:snapshot.capturedAt,products}],reviews:[],reviewCoverage:coverage,reviewFile:`${category}-web-reviews.json`,detailFile:`${category}-web-details.json`,reviewRecordCount:reviews.length};
+ const coverage=(data.reviewCoverage||[]).map(c=>pick(c,['productId','attempted','coverage','records','captured','publicCount','bodyCount','reason','error','errors','status','attemptedAt','completedAt','pages','pageCount','lastAttempt']));
+ const manifest={schema:'otto-market-v1',meta:{...data.meta,webBundleVersion:version,webSourceFile:file+'.json',displayDedup:{sourceRows:sourceProducts.length,uniqueLinks:products.length,duplicates:sourceProducts.length-products.length,rule:'完整href，仅忽略fragment；不同query保留'},imageRecovery:{added:images.entries.length,missing:products.filter(p=>!p.image&&!p.imageUrl).length}},snapshots:[{date:snapshot.date,capturedAt:snapshot.capturedAt,products}],reviews:[],reviewCoverage:coverage,reviewFile:`${category}-web-reviews.json`,detailFile:`${category}-web-details.json`,reviewRecordCount:reviews.length};
  await write(`${category}-web.json`,manifest);
  await write(`${category}-web-reviews.json`,{schema:'otto-market-web-reviews-v1',category,version,reviews});
  await write(`${category}-web-details.json`,{category,version,entries:detail});

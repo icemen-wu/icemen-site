@@ -18,7 +18,7 @@ for target in payload['products']:
    backlinks=tree.xpath('//*['+cls('js_cr_sidebar__headline-link')+']/@href');assert backlinks
    matched=re.search(r'-([A-Za-z0-9]+)/?$',urllib.parse.urlsplit(backlinks[0]).path);assert matched
    identified=matched[1].removeprefix('C')
-   allowed={target['productId'],target.get('collectionProductId'),target.get('offerId'),str(target.get('offerId') or '').removeprefix('C')};assert identified in allowed
+   allowed={target['productId'],target['productId'].removeprefix('C'),target.get('collectionProductId'),target.get('offerId'),str(target.get('offerId') or '').removeprefix('C')};assert identified in allowed
    if target['publicCount']==0:
     zeros=tree.xpath('//*['+cls('cr_list-wrapper--no-review')+']');assert 'noch keine Bewertung abgegeben' in ' '.join(text(n) for n in zeros)
    else:
@@ -45,6 +45,8 @@ for target in payload['products']:
     nodes=card.xpath('.//*['+cls(selector)+']//b');assert (text(nodes[0]) if nodes else '')==r[field]
   allids.extend(page['ids'])
  assert len(allids)==len(set(allids))==len(target['items'])
+ assert target.get('records',0)==len(allids)
+ assert target.get('bodyCount',0)==sum(bool(r['body']) for r in target['items'])
  if target['coverage']=='complete':
   assert target['identityEvidence']['verified'] and target['paginationComplete']
   assert len(allids)==target['publicCount']

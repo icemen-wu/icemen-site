@@ -5,11 +5,23 @@
  function inRange(value,min,max){min=bound(min);max=bound(max);if(min===null&&max===null)return true;return numeric(value)&&(min===null||value>=min)&&(max===null||value<=max);}
  const median=a=>{const b=a.filter(numeric).sort((x,y)=>x-y),n=b.length;return n?(b[Math.floor((n-1)/2)]+b[Math.floor(n/2)])/2:null;};
  const unique=a=>[...new Set(a)];
+ const articleNumber=v=>String(v||'').replace(/\s+/g,'').toUpperCase();
+ function searchTerms(q){const s=String(q||'').trim();return /^\d[\d\s]+$/.test(s)?[articleNumber(s)]:s.toLowerCase().split(/[\s,，;；]+/).filter(Boolean);}
+ function matchesAny(text,q){const terms=searchTerms(q),s=String(text||'').toLowerCase();return !terms.length||terms.some(t=>s.includes(t.toLowerCase()));}
+ function uniqueProducts(products){const map=new Map();for(const p of products){const key=String(p.href||p.key).split('#')[0];if(!map.has(key))map.set(key,{...p,key,href:key,duplicateSourceIds:[p.id]});else map.get(key).duplicateSourceIds.push(p.id);}return [...map.values()];}
+ function trendOptions(products,reviews,level,f={}){
+  if(level==='all')return [];
+  if(level==='city')return reviewCityStats(reviews,products,f).map(g=>({value:g.city,label:g.city+' · '+g.count+' 条评价',search:g.city}));
+  if(level==='product')return products.map(p=>({value:p.key,label:(p.articleNumber?'Artikel-Nr. '+p.articleNumber:'Artikel-Nr. 未采到')+' · '+p.brandNorm+' · '+(p.shortTitle||p.title),search:[p.articleNumber,p.brandNorm,p.title,p.titleZh,p.productId,p.variationId,p.key].join(' ')}));
+  return unique(products.map(p=>p[level]).filter(Boolean)).map(v=>({value:v,label:v,search:v}));
+ }
+ function resolveTargets(options,query='',selected=[]){const q=String(query).trim();return options.filter(o=>selected.includes(o.value)||(q?matchesAny(o.search,query):!selected.length));}
  function filter(products,f={}){
   const words=(f.q||'').toLowerCase().trim().split(/\s+/).filter(Boolean);
   return products.filter(p=>{
-   const text=[p.title,p.titleZh,p.brandNorm,p.productId,p.variationId,p.href,...(p.aliases||[]),p.sellingPoints,p.differentiation,...p.tags.map(t=>t.label)].join(' ').toLowerCase();
+   const text=[p.title,p.titleZh,p.brandNorm,p.articleNumber,p.productId,p.variationId,p.href,...(p.aliases||[]),p.sellingPoints,p.differentiation,...p.tags.map(t=>t.label)].join(' ').toLowerCase();
    if(!words.every(w=>text.includes(w)))return false;
+   if(f.articleNumber&&!matchesAny(articleNumber(p.articleNumber),f.articleNumber))return false;
    for(const field of ['kind','topic','category','brandNorm','motor','frameMaterial','transmission','brakes'])if(f[field]?.length&&!f[field].includes(p[field]))return false;
    if(f.id&&p.key!==f.id)return false;
    if(!inRange(p.analysisPrice,f.minPrice,f.maxPrice)||!inRange(p.reviews,f.minReviews,f.maxReviews)||!inRange(p.rating,f.minRating,f.maxRating))return false;
@@ -118,7 +130,7 @@
   const entries=new Map(document.entries.map(e=>[e.key,e]));
   return products.map(p=>{const entry=entries.get(p.key);return !p.image&&entry&&entry.productId===p.productId&&/^recovered-[\w-]+\.(?:jpg|png|webp)$/.test(entry.image)?{...p,image:entry.image,imageMatch:entry.match,imageEvidence:entry}:p;});
  }
- const api={mergeImages,isReviewTag,tagLabel,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,enrichReviewTags};
+ const api={articleNumber,searchTerms,matchesAny,uniqueProducts,trendOptions,resolveTargets,mergeImages,isReviewTag,tagLabel,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,enrichReviewTags};
  root.OttoMarketCore=api;if(typeof module==='object')module.exports=api;
 })(window);
 
