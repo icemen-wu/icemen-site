@@ -26,6 +26,14 @@
     }
     return date;
   }
+  function productMetrics(row, from = '', to = '', tag = '') {
+    const scoped = Boolean(from || to || tag);
+    if (!scoped) return { count: row.reviewCount, rating: row.rating, sales: row.estimatedSales, revenue: row.salesAmount, scoped };
+    const reviews = collectReviews([row], from, to, tag);
+    const stars = reviews.map((review) => Number(review.stars)).filter((value) => value >= 1 && value <= 5);
+    const count = reviews.length, sales = count * 20;
+    return { count, rating: stars.length ? stars.reduce((sum, value) => sum + value, 0) / stars.length : null, sales, revenue: row.price != null && Number.isFinite(Number(row.price)) ? sales * Number(row.price) : null, scoped };
+  }
   function aggregate(reviews, unit = 'day', from = '', to = '') {
     const groups = new Map();
     reviews.forEach((review) => {
@@ -57,7 +65,7 @@
     const top = y + gap + height <= viewportHeight - edge ? y + gap : y - height - gap;
     return { left: Math.max(edge, Math.min(left, viewportWidth - width - edge)), top: Math.max(edge, Math.min(top, viewportHeight - height - edge)) };
   }
-  const api = { collectReviews, matchesProductTag, tooltipPosition, periodKey, aggregate };
+  const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ZhioAnalytics = api;
 })(typeof window === 'undefined' ? globalThis : window);

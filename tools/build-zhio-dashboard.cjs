@@ -6,9 +6,17 @@ const model = JSON.parse(fs.readFileSync(path.join(sourceDir, 'model.json'), 'ut
 const ratingsPath = path.join(sourceDir, '评分评论数', 'ratings-input.json');
 const ratingsInput = JSON.parse(fs.readFileSync(ratingsPath, 'utf8'));
 const inspectPath = path.join(sourceDir, 'category-stage.xlsx.inspect.ndjson');
-const reviewDataPath = path.join('D:/报告/newchat/icemen-site-copy/data/zhio-technology/reviews.json');
+const reviewArg = process.argv.find((arg) => arg.startsWith('--reviews='));
+const reviewDataPath = reviewArg ? reviewArg.slice(10) : path.join('D:/报告/newchat/icemen-site-copy/data/zhio-technology/reviews.json');
 let reviewData = {};
-if (fs.existsSync(reviewDataPath)) { try { reviewData = JSON.parse(fs.readFileSync(reviewDataPath, 'utf8')); } catch (_) {} }
+if (fs.existsSync(reviewDataPath)) {
+  reviewData = JSON.parse(fs.readFileSync(reviewDataPath, 'utf8'));
+  if (reviewData.schema === 'zhio-review-parts-v1') {
+    const existingCatalog = JSON.parse(fs.readFileSync(path.join(path.dirname(reviewDataPath), 'catalog.json'), 'utf8'));
+    const records = Object.assign({}, ...reviewData.parts.map((file) => JSON.parse(fs.readFileSync(path.join(path.dirname(reviewDataPath), file), 'utf8'))));
+    reviewData = Object.fromEntries(existingCatalog.rows.map((row) => [row.id, { reviewSamples: records[row.id] || [], reviewTopicTags: row.reviewTopicTags, linkTags: row.linkTags, reviewCoverage: row.reviewCoverage, publicCount: row.reviewCount, rating: row.rating }]));
+  }
+}
 const moduleNames = ['桌子与台几', '宠物用品', '椅子与坐凳', '厨房与餐厨', '卧室与梳妆收纳', '沙发与客厅', '收纳与玄关', '卫浴与洗衣清洁', '户外与园艺', '运动与出行', '家居装饰', '工具与搬运'];
 const mapping = new Map();
 const ratings = new Map();
@@ -41,12 +49,14 @@ const rows = model.rows.map((row) => {
   const review = ratings.get(row.id) || { rating: null, reviewCount: null };
   const hrefKey = String(row.href || '').match(/-([A-Za-z0-9]+)(?:\/\?|$)/)?.[1]?.toUpperCase();
   const collected = reviewData[row.id] || reviewData[hrefKey] || {};
+  if (Number.isFinite(collected.publicCount)) review.reviewCount = collected.publicCount;
+  if (Number.isFinite(collected.rating)) review.rating = collected.rating;
   const baseTags = reviewTags(review.rating, review.reviewCount);
   const reviewSamples = Array.isArray(collected.reviewSamples) ? collected.reviewSamples : [];
   const reviewTopicTags = Array.isArray(collected.reviewTopicTags) ? collected.reviewTopicTags : [];
   const linkTags = Array.isArray(collected.linkTags) && collected.linkTags.length ? collected.linkTags : [Number.isFinite(review.reviewCount) && review.reviewCount > 0 ? '评论正文待补' : '暂无公开评论'];
   const estimatedSales = Number.isFinite(review.reviewCount) ? review.reviewCount * 20 : null;
-  return { ...row, module: mapping.get(row.id) || '未归属链接', rating: review.rating, reviewCount: review.reviewCount, estimatedSales, salesAmount: Number.isFinite(estimatedSales) && Number.isFinite(Number(row.price)) ? estimatedSales * Number(row.price) : null, reviewSamples, reviewTopicTags, linkTags, reviewTags: [...new Set([...baseTags, ...reviewTopicTags])] };
+  return { ...row, module: mapping.get(row.id) || '未归属链接', rating: review.rating, reviewCount: review.reviewCount, estimatedSales, salesAmount: Number.isFinite(estimatedSales) && Number.isFinite(Number(row.price)) ? estimatedSales * Number(row.price) : null, reviewSamples, reviewCoverage: collected.reviewCoverage || { status: 'unavailable', collected: 0, publicCount: review.reviewCount }, reviewTopicTags, linkTags, reviewTags: [...new Set([...baseTags, ...reviewTopicTags])] };
 });
 const validRows = rows.filter((row) => row.module !== '未归属链接');
 if (process.argv.includes('--debug')) {
@@ -123,5 +133,27 @@ const output = {
 
 const outDir = path.join('D:/报告/newchat/icemen-site-copy/data', 'zhio-technology');
 fs.mkdirSync(outDir, { recursive: true });
+const parts = [];
+let part = {}, partBytes = 0;
+function flushPart() {
+  if (!Object.keys(part).length) return;
+  const file = `review-records-${parts.length + 1}.json`;
+  fs.writeFileSync(path.join(outDir, file), JSON.stringify(part)); parts.push(file); part = {}; partBytes = 0;
+}
+for (const row of validRows) {
+  const bytes = Buffer.byteLength(JSON.stringify(row.reviewSamples));
+  if (partBytes + bytes > 5 * 1024 * 1024) flushPart();
+  part[row.id] = row.reviewSamples; partBytes += bytes;
+  row.collectedReviewCount = row.reviewSamples.length;
+  delete row.reviewSamples;
+}
+flushPart();
+const coverageCounts = { complete: 0, partial: 0, unavailable: 0 };
+for (const row of validRows) coverageCounts[row.reviewCoverage.status]++;
+const manifest = { schema: 'zhio-review-parts-v1', updatedAt: new Date().toISOString(), parts, coverage: coverageCounts, records: validRows.reduce((sum, row) => sum + row.collectedReviewCount, 0) };
+fs.writeFileSync(path.join(outDir, 'reviews.json'), JSON.stringify(manifest));
+output.reviewManifest = './data/zhio-technology/reviews.json';
+output.reviewMeta.collection = manifest;
+output.reviewMeta.sampleCoverage = validRows.filter((row) => row.collectedReviewCount > 0).length;
 fs.writeFileSync(path.join(outDir, 'catalog.json'), JSON.stringify(output));
 console.log(JSON.stringify({ rows: validRows.length, modules: modules.length, output: path.join(outDir, 'catalog.json') }, null, 2));
