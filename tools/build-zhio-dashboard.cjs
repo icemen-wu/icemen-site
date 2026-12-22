@@ -3,9 +3,15 @@ const path = require('path');
 
 const sourceDir = 'D:/报告/outputs/致欧_OTTO品牌研究_20261106/板块专题_20261109';
 const model = JSON.parse(fs.readFileSync(path.join(sourceDir, 'model.json'), 'utf8'));
+const ratingsPath = path.join(sourceDir, '评分评论数', 'ratings-input.json');
+const ratingsInput = JSON.parse(fs.readFileSync(ratingsPath, 'utf8'));
 const inspectPath = path.join(sourceDir, 'category-stage.xlsx.inspect.ndjson');
 const moduleNames = ['桌子与台几', '宠物用品', '椅子与坐凳', '厨房与餐厨', '卧室与梳妆收纳', '沙发与客厅', '收纳与玄关', '卫浴与洗衣清洁', '户外与园艺', '运动与出行', '家居装饰', '工具与搬运'];
 const mapping = new Map();
+const ratings = new Map();
+for (const module of ratingsInput.modules || []) {
+  for (const item of module.data || []) ratings.set(item.id, { rating: item.rating !== null && item.rating !== undefined && Number.isFinite(Number(item.rating)) ? Number(item.rating) : null, reviewCount: item.reviewCount !== null && item.reviewCount !== undefined && Number.isFinite(Number(item.reviewCount)) ? Number(item.reviewCount) : null });
+}
 
 for (const line of fs.readFileSync(inspectPath, 'utf8').split(/\r?\n/)) {
   if (!line) continue;
@@ -21,7 +27,17 @@ for (const line of fs.readFileSync(inspectPath, 'utf8').split(/\r?\n/)) {
   }
 }
 
-const rows = model.rows.map((row) => ({ ...row, module: mapping.get(row.id) || '未归属链接' }));
+const reviewTags = (rating, reviewCount) => {
+  const tags = [];
+  if (Number.isFinite(reviewCount)) tags.push(reviewCount >= 100 ? '高评论量' : reviewCount >= 20 ? '评论积累' : '少量评论');
+  if (Number.isFinite(rating)) tags.push(rating >= 4.5 ? '高评分' : rating >= 4 ? '评分良好' : '评分风险');
+  if (!tags.length) tags.push('评分/评论待补');
+  return tags;
+};
+const rows = model.rows.map((row) => {
+  const review = ratings.get(row.id) || { rating: null, reviewCount: null };
+  return { ...row, module: mapping.get(row.id) || '未归属链接', rating: review.rating, reviewCount: review.reviewCount, estimatedSales: Number.isFinite(review.reviewCount) ? review.reviewCount * 20 : null, reviewTags: reviewTags(review.rating, review.reviewCount) };
+});
 const validRows = rows.filter((row) => row.module !== '未归属链接');
 if (process.argv.includes('--debug')) {
   console.log('unmapped', rows.filter((row) => row.module === '未归属链接').map((row) => row.id));
@@ -84,10 +100,14 @@ const output = {
     categories: new Set(validRows.map((row) => row.category).filter(Boolean)).size,
     storeLinks: validRows.filter((row) => row.store).length,
     coreLinks: validRows.filter((row) => row.core).length,
+    ratingAvailable: validRows.filter((row) => Number.isFinite(row.rating)).length,
+    reviewCountAvailable: validRows.filter((row) => Number.isFinite(row.reviewCount)).length,
+    ratingMissing: validRows.filter((row) => !Number.isFinite(row.rating)).length,
   },
   modules,
   brandSummary,
   priceBands,
+  reviewMeta: { source: '评分评论数/ratings-input.json', sourceDate: ratingsInput.asOf || model.asOf, estimatedSalesRule: '公开评论数 × 20', coverage: ratings.size },
   rows: validRows,
 };
 
