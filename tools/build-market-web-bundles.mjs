@@ -5,7 +5,7 @@ import {applyObservations} from './apply-market-observations.mjs';
 import {applyReviewRepair} from './merge-verified-market-repair.mjs';
 globalThis.window=globalThis;
 await import('../assets/otto-market-core.js');
-const C=globalThis.OttoMarketCore,root='data/otto-market',version='20261222-v6';
+const C=globalThis.OttoMarketCore,root='data/otto-market',version='20261222-v7';
 const pick=(o,fields)=>Object.fromEntries(fields.filter(k=>o[k]!==undefined).map(k=>[k,o[k]]));
 const write=async(name,value)=>fs.writeFile(`${root}/${name}`,JSON.stringify(value));
 let imageCache={entries:{}};try{imageCache=JSON.parse(await fs.readFile(`${root}/boxspring-image-cache.json`,'utf8'));}catch{}
@@ -22,7 +22,11 @@ for(const category of ['bikes','scooter','boxspring']){
  let translations={entries:{}};try{translations=JSON.parse(await fs.readFile(`${root}/products-zh.json`,'utf8'));}catch{}
  let reviewTranslations={entries:{}};try{reviewTranslations=JSON.parse(await fs.readFile(`${root}/${category==='bikes'?'reviews-zh':category+'-reviews-zh'}.json`,'utf8'));}catch{}
  const detail={},products=displayProducts.map(p=>{
-  const x=pick(p,['id','key','productId','variationId','articleNumber','articleNumberEvidence','listingArticleNumber','selectedVariationIdEvidence','pageProductId','priceEvidence','priceObservedAt','previousListedPrice','priceAttempt','duplicateSourceIds','title','brandNorm','brandKnown','kind','category','topic','price','analysisPrice','priceCaveat','reviews','rating','ratingBasis','sellingPoints','differentiation','parameters','image','imageUrl','imageMatch','reviewCollectionKey','observedAt','motor','frameMaterial','transmission','brakes']);
+  const x=pick(p,['id','key','productId','variationId','articleNumber','articleNumberEvidence','listingArticleNumber','selectedVariationIdEvidence','pageProductId','priceEvidence','priceObservedAt','previousListedPrice','priceAttempt','duplicateSourceIds','title','brandNorm','brandKnown','kind','category','topic','price','priceType','analysisPrice','priceCaveat','reviews','rating','ratingBasis','sellingPoints','differentiation','parameters','image','imageUrl','imageMatch','reviewCollectionKey','observedAt','motor','frameMaterial','transmission','brakes']);
+  // Raw response/selection payloads remain in immutable evidence runs. Deliver
+  // only the provenance needed by the UI instead of duplicating them per card.
+  if(p.priceEvidence)x.priceEvidence=pick(p.priceEvidence,['verified','match','source','sourceDate','observedAt','sourceHref','selectedVariationId','sourceSha256']);
+  if(p.priceAttempt)x.priceAttempt=pick(p.priceAttempt,['attempted','resolutionAttempted','status','attemptedAt','observedAt','sourceHref','reason','httpStatus']);
   x.specs=Object.fromEntries(Object.entries(p.specs||{}).filter(([,s])=>s.values?.length).map(([k,s])=>[k,pick(s,['values','source','status'])]));
   x.tags=(p.baseTags||p.tags||[]).filter(t=>!t.reviewDerived&&!C.isReviewTag(t.label)&&!['页面标题可见卖点','标准箱床基础款'].includes(t.label));
   const key=crypto.createHash('sha256').update(p.title).digest('hex'),tr=translations.entries[key];

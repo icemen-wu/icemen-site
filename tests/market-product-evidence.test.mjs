@@ -12,3 +12,11 @@ test('reject cross-link, cross-variant, unsupported article and mismatched price
 test('queryless URL records actual selected SKU separately without changing the target',()=>{
  const base=key.split('?')[0],r={...capture,sourceHref:base,jsonLD:{...capture.jsonLD,offers:{...capture.jsonLD.offers,url:base}}},target={key:base,variationId:''};const out=readProductEvidence(r,target);assert.equal(out.selectedVariationIdEvidence.value,'1845321456');assert.equal(target.variationId,'');
 });
+
+test('verified canonical redirect retains original identity and rejects substitute products',()=>{
+ const actual='https://www.otto.de/p/renamed-CS09K50X6/',key='https://www.otto.de/p/old-S0TH20BL/';
+ const c={...capture,sourceHref:actual,requestedHref:key,productId:'S0TH20BL',selectedVariationId:'S0TH20BLVV70',productIdentityHtml:'<div data-product-id="S0TH20BL" data-variation-id="S0TH20BLVV70">',jsonLD:{...capture.jsonLD,sku:'S0TH20BLVV70',offers:{...capture.jsonLD.offers,url:actual}}};
+ const target={key,productId:'S0TH20BL',variationId:''};
+ assert.equal(readProductEvidence(c,target).price,619.99);
+ for(const patch of [{productId:'OTHER'},{requestedHref:actual},{productIdentityHtml:'<div data-product-id="OTHER" data-variation-id="S0TH20BLVV70">'},{jsonLD:{...c.jsonLD,sku:'OTHER'}}])assert.throws(()=>readProductEvidence({...c,...patch},target));
+});

@@ -1,6 +1,6 @@
 (function(root){
  'use strict';
- const VERSION='20261222-v6';
+ const VERSION='20261222-v7';
  function create(fetcher){
   const cache=new Map(),pendingReviews=new WeakMap();
   async function json(file){const r=await fetcher('./data/otto-market/'+file+'?v='+VERSION);if(!r.ok)throw Error('数据读取失败，请重试。');return r.json();}

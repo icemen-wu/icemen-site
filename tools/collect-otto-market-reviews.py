@@ -6,7 +6,7 @@ import argparse, concurrent.futures, datetime, gzip, hashlib, json, os, re, thre
 from pathlib import Path
 from lxml import html
 
-ap=argparse.ArgumentParser();ap.add_argument('--catalog',required=True);ap.add_argument('--work-dir',required=True);ap.add_argument('--workers',type=int,default=1);ap.add_argument('--only');ap.add_argument('--only-file');ap.add_argument('--no-summary',action='store_true');ap.add_argument('--delay',type=float,default=1.0);ap.add_argument('--failure-limit',type=int,default=3);args=ap.parse_args()
+ap=argparse.ArgumentParser();ap.add_argument('--catalog',required=True);ap.add_argument('--work-dir',required=True);ap.add_argument('--workers',type=int,default=1);ap.add_argument('--only');ap.add_argument('--only-file');ap.add_argument('--no-summary',action='store_true');ap.add_argument('--delay',type=float,default=1.0);ap.add_argument('--failure-limit',type=int,default=3);ap.add_argument('--product-evidence');args=ap.parse_args()
 root=Path(args.work_dir);root.mkdir(parents=True,exist_ok=True)
 catalog=json.loads(Path(args.catalog).read_text(encoding='utf8'));products=catalog['snapshots'][-1]['products']
 targets={}
@@ -32,6 +32,23 @@ def integer(value):
 def pathid(url):
  m=re.search(r'-([A-Za-z0-9]+)\/?$',urllib.parse.urlsplit(url or '').path)
  return m[1].removeprefix('C') if m else None
+
+def verified_redirect_zero(product_id,backlink):
+ if not args.product_evidence:return None
+ doc=json.loads(Path(args.product_evidence).read_text(encoding='utf8'))
+ for source in doc['sources']:
+  raw=Path(source['path']).read_bytes()
+  if hashlib.sha256(raw).hexdigest()!=source['sha256']:raise ValueError('Redirect DOM SHA mismatch')
+  capture=json.loads(raw)
+  for index,c in enumerate(capture.get('items',capture.get('records',[]))):
+   if c.get('productId')!=product_id or c.get('requestedHref') not in targets[product_id]:continue
+   node=html.fromstring(c.get('productIdentityHtml',''));variant=c.get('selectedVariationId');ld=c.get('jsonLD',{})
+   if node.get('data-product-id')!=product_id or node.get('data-variation-id')!=variant or ld.get('sku')!=variant:continue
+   actual=urllib.parse.urlsplit(c['sourceHref']);back=urllib.parse.urlsplit(urllib.parse.urljoin('https://www.otto.de',backlink))
+   if ld.get('offers',{}).get('url')!=c['sourceHref'] or (actual.scheme,actual.netloc,actual.path)!=(back.scheme,back.netloc,back.path):continue
+   if urllib.parse.parse_qs(back.query).get('variationId')!=[variant]:continue
+   return {'sourcePath':source['path'],'sourceSha256':source['sha256'],'recordIndex':index,'requestedHref':c['requestedHref'],'sourceHref':c['sourceHref'],'productId':product_id,'selectedVariationId':variant,'observedAt':c['observedAt']}
+ return None
 def fetch(url,directory,name):
  request=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36','Accept-Language':'de-DE,de;q=0.9'})
  started=now()
@@ -77,8 +94,10 @@ def collect(product_id):
   backlink=tree.xpath('//*['+cls('js_cr_sidebar__headline-link')+']/@href')
   if not wrappers:
    zero=tree.xpath('//*['+cls('cr_list-wrapper--no-review')+']');visible=' '.join(text(n) for n in zero)
-   if not ('noch keine Bewertung abgegeben' in visible and backlink and pathid(backlink[0])==route_id):raise ValueError('Review collection identity or explicit zero confirmation unavailable')
+   redirect=verified_redirect_zero(product_id,backlink[0]) if backlink and pathid(backlink[0])!=route_id else None
+   if not ('noch keine Bewertung abgegeben' in visible and backlink and (pathid(backlink[0])==route_id or redirect)):raise ValueError('Review collection identity or explicit zero confirmation unavailable')
    result.update(status='observed',coverage='complete',publicCount=0,records=0,bodyCount=0,paginationComplete=True,collectionProductId=product_id,identityEvidence={'verified':True,'backlink':backlink[0],'zeroText':visible})
+   if redirect:result['identityEvidence']['redirectProductEvidence']=redirect
   else:
    wrapper=wrappers[0];collection=wrapper.get('data-product-id');offer=wrapper.get('data-offer-id') or '';allowed={product_id,route_id,collection,offer,offer.removeprefix('C')}
    if not backlink or pathid(backlink[0]) not in allowed:raise ValueError('Review sidebar does not identify target or explicit offer')

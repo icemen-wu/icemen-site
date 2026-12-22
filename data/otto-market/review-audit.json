@@ -1,0 +1,47 @@
+{
+  "generatedAt": "2026-12-22T07:01:35.441Z",
+  "scope": "已保存有效采集及本轮补采合并覆盖；不表示全部记录均于今日刷新。完整指当次实采分页与当时公开计数一致。",
+  "categories": [
+    {
+      "category": "bikes",
+      "label": "自行车",
+      "links": 1394,
+      "families": 1379,
+      "attempted": 1379,
+      "complete": 1371,
+      "partial": 0,
+      "failed": 8,
+      "uniqueReviews": 5942,
+      "bodies": 4533,
+      "missingLinks": 8
+    },
+    {
+      "category": "scooter",
+      "label": "滑板车",
+      "links": 834,
+      "families": 821,
+      "attempted": 821,
+      "complete": 812,
+      "partial": 0,
+      "failed": 9,
+      "uniqueReviews": 7769,
+      "bodies": 4800,
+      "missingLinks": 9
+    },
+    {
+      "category": "boxspring",
+      "label": "箱床",
+      "links": 6876,
+      "families": 6876,
+      "attempted": 6876,
+      "complete": 6875,
+      "partial": 0,
+      "failed": 1,
+      "uniqueReviews": 32592,
+      "bodies": 27594,
+      "missingLinks": 1
+    }
+  ],
+  "globalUniqueReviews": 46303,
+  "globalBodies": 36927
+}

@@ -18,7 +18,20 @@ for target in payload['products']:
    backlinks=tree.xpath('//*['+cls('js_cr_sidebar__headline-link')+']/@href');assert backlinks
    matched=re.search(r'-([A-Za-z0-9]+)/?$',urllib.parse.urlsplit(backlinks[0]).path);assert matched
    identified=matched[1].removeprefix('C')
-   allowed={target['productId'],target['productId'].removeprefix('C'),target.get('collectionProductId'),target.get('offerId'),str(target.get('offerId') or '').removeprefix('C')};assert identified in allowed
+   allowed={target['productId'],target['productId'].removeprefix('C'),target.get('collectionProductId'),target.get('offerId'),str(target.get('offerId') or '').removeprefix('C')}
+   if identified not in allowed:
+    # A renamed canonical family is accepted only with immutable actual product
+    # DOM proving the original target and selected SKU; a substitute is rejected.
+    ev=target['identityEvidence']['redirectProductEvidence'];assert target['publicCount']==0
+    domraw=Path(ev['sourcePath']).read_bytes();assert hashlib.sha256(domraw).hexdigest()==ev['sourceSha256']
+    doc=json.loads(domraw);c=doc.get('items',doc.get('records',[]))[ev['recordIndex']]
+    assert c['requestedHref'] in target['targetKeys'] and c['productId']==target['productId']
+    node=html.fromstring(c['productIdentityHtml']);assert node.get('data-product-id')==target['productId']
+    assert node.get('data-variation-id')==c['selectedVariationId']==c['jsonLD']['sku']==ev['selectedVariationId']
+    assert c['jsonLD']['offers']['url']==c['sourceHref']==ev['sourceHref']
+    actual=urllib.parse.urlsplit(c['sourceHref']);back=urllib.parse.urlsplit(urllib.parse.urljoin('https://www.otto.de',backlinks[0]))
+    assert (actual.scheme,actual.netloc,actual.path)==(back.scheme,back.netloc,back.path)
+    assert urllib.parse.parse_qs(back.query).get('variationId')==[c['selectedVariationId']]
    if target['publicCount']==0:
     zeros=tree.xpath('//*['+cls('cr_list-wrapper--no-review')+']');assert 'noch keine Bewertung abgegeben' in ' '.join(text(n) for n in zeros)
    else:
