@@ -109,6 +109,7 @@ function route(request) {
     '/api/cards/asset/start': 'POST',
     '/api/cards/asset/chunk': 'POST',
     '/api/module-passwords': ['GET', 'POST'],
+    '/api/module-share': 'POST',
     '/api/module-password/access': 'POST',
     '/api/workspace/profile': ['GET', 'POST'],
     '/api/analytics': 'GET',
@@ -374,8 +375,8 @@ export class AuthState {
     return { token: body + '.' + base64url(new Uint8Array(signature)), expiresAt };
   }
 
-  async makeModuleToken(moduleId, revision) {
-    const now = Date.now(), expiresAt = now + SESSION_MS;
+  async makeModuleToken(moduleId, revision, expiresAt = Date.now() + SESSION_MS) {
+    const now = Date.now();
     const body = base64url(encoder.encode(JSON.stringify({kind:'module',moduleId,revision,issuedAt:now,expiresAt,nonce:randomHex(16)})));
     const signature = await crypto.subtle.sign('HMAC', await this.signingKey(), encoder.encode(body));
     return body + '.' + base64url(new Uint8Array(signature));
@@ -387,6 +388,23 @@ export class AuthState {
       const valid = await crypto.subtle.verify('HMAC', await this.signingKey(), decodeBase64url(parts[1]), encoder.encode(parts[0])); if(!valid)return false;
       const data = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(decodeBase64url(parts[0])));
       return data.kind==='module'&&data.moduleId===moduleId&&data.revision===revision&&Number.isSafeInteger(data.expiresAt)&&data.expiresAt>Date.now();
+    } catch (_) { return false; }
+  }
+
+  async makeModuleShareToken(moduleId, revision, days) {
+    const now = Date.now(), expiresAt = now + days * 24 * 60 * 60 * 1000;
+    const body = base64url(encoder.encode(JSON.stringify({kind:'module-share',moduleId,revision,issuedAt:now,expiresAt,nonce:randomHex(16)})));
+    const signature = await crypto.subtle.sign('HMAC', await this.signingKey(), encoder.encode(body));
+    return {token:body + '.' + base64url(new Uint8Array(signature)),expiresAt};
+  }
+
+  async verifyModuleShareToken(moduleId, token, revision) {
+    try {
+      const parts = String(token).split('.'); if(parts.length!==2)return false;
+      const valid = await crypto.subtle.verify('HMAC', await this.signingKey(), decodeBase64url(parts[1]), encoder.encode(parts[0])); if(!valid)return false;
+      const data = JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(decodeBase64url(parts[0])));
+      if(data.kind!=='module-share'||data.moduleId!==moduleId||data.revision!==revision||!Number.isSafeInteger(data.expiresAt)||data.expiresAt<=Date.now())return false;
+      return data;
     } catch (_) { return false; }
   }
 
@@ -434,11 +452,13 @@ export class AuthState {
       }
       return jsonResponse(request,{token:value.token,expiresAt:value.expiresAt});
     }
-    if (pathname === '/api/module-passwords' || pathname === '/api/module-password/access') {
+    if (pathname === '/api/module-passwords' || pathname === '/api/module-share' || pathname === '/api/module-password/access') {
       return handleModulePasswords(request, this.ctx, {
         readJson:value=>readJson(value, 8192), fail:(status,code,message)=>{throw new ApiError(status,code,message);},
         json:(data,status=200)=>jsonResponse(request,data,status), session:requestValue=>this.session(requestValue),
-        makeToken:async(moduleId,revision)=>({token:await this.makeModuleToken(moduleId,revision),expiresAt:Date.now()+SESSION_MS}),
+        makeToken:async(moduleId,revision,expiresAt)=>({token:await this.makeModuleToken(moduleId,revision,expiresAt),expiresAt:expiresAt||Date.now()+SESSION_MS}),
+        makeShareToken:(moduleId,revision,days)=>this.makeModuleShareToken(moduleId,revision,days),
+        verifyShareToken:(moduleId,value,revision)=>this.verifyModuleShareToken(moduleId,value,revision),
         verifyToken:(moduleId,value,revision)=>this.verifyModuleToken(moduleId,value,revision),
       });
     }
@@ -531,11 +551,20 @@ export class AuthState {
     }
     if (pathname === '/api/module-session') {
       const moduleId = new URL(request.url).searchParams.get('moduleId');
-      if (moduleId !== 'otto-knowledge') throw new ApiError(403, 'invalid_module', '模块标识无效。');
+      if (!['otto-knowledge', 'builtin-erp-analytics'].includes(moduleId)) throw new ApiError(403, 'invalid_module', '模块标识无效。');
       const saved = await this.ctx.storage.get('workspace-module-passwords');
       const authorization = request.headers.get('Authorization') || '';
       const match = /^Bearer ([A-Za-z0-9_.-]+)$/.exec(authorization);
       if (!match || !await this.verifyModuleToken(moduleId, match[1], saved?.revision || 0)) throw invalidSession();
+      if (moduleId === 'builtin-erp-analytics') {
+        const storageKey = 'erp-analytics:page-access-v1';
+        let analyticsToken = await this.ctx.storage.get(storageKey);
+        if (!analyticsToken) {
+          analyticsToken = 'analytics_' + randomHex(32);
+          await this.ctx.storage.put(storageKey, analyticsToken);
+        }
+        return jsonResponse(request, { ok: true, moduleId, analyticsToken });
+      }
       return jsonResponse(request, { ok: true, moduleId });
     }
     if (pathname === '/api/login') {

@@ -4,8 +4,8 @@
   let token='',apiBase='',panel,orders,toastTimer,activeReport='orders';
   const read=()=>{try{return localStorage.getItem(key)||'';}catch(_){return '';}};
   function announce(message){clearTimeout(toastTimer);$('panel-toast').textContent=message;$('panel-toast').hidden=false;toastTimer=setTimeout(()=>$('panel-toast').hidden=true,4000);}
-  function unavailable(message){panel?.reset();orders?.reset();$('analytics-view').hidden=true;$('panel-access-message').hidden=false;$('panel-access-message').textContent=message;$('panel-copy-link').disabled=true;}
-  function remember(){try{localStorage.setItem(key,token);}catch(_){}history.replaceState(null,'','#access='+token);$('panel-copy-link').disabled=false;}
+  function unavailable(message){panel?.reset();orders?.reset();$('analytics-view').hidden=true;$('panel-access-message').hidden=false;$('panel-access-message').textContent=message;}
+  function remember(){try{localStorage.setItem(key,token);}catch(_){}history.replaceState(null,'','#access='+token);}
   async function request(path,body,asBlob=false){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),asBlob?180000:30000);
     try{
@@ -15,16 +15,18 @@
     }catch(error){if(error.name==='AbortError'||error instanceof TypeError)throw new Error('无法连接数据服务，请检查网络后重试。');throw error;}
     finally{clearTimeout(timer);}
   }
-  $('panel-copy-link').onclick=async()=>{
-    const url=new URL(location.href);url.hash='access='+token;
-    try{await navigator.clipboard.writeText(url.href);announce('专属链接已复制，持有链接即可免密码查看。');}
-    catch(_){const input=document.createElement('textarea');input.value=url.href;input.setAttribute('readonly','');input.style.position='fixed';input.style.left='-9999px';document.body.append(input);input.select();const copied=document.execCommand('copy');input.remove();announce(copied?'专属链接已复制。':'请复制浏览器地址栏中的完整网址。');}
-  };
   async function initialize(){
     try{
       const response=await fetch('./site-config.json');if(!response.ok)throw new Error('无法读取网站配置，请刷新重试。');const config=await response.json(),base=new URL(config.authApi,location.href);
       if(base.protocol!=='https:'&&!(location.hostname==='127.0.0.1'&&base.hostname==='127.0.0.1'&&base.protocol==='http:'))throw new Error('数据服务地址不可用。');apiBase=base.href.replace(/\/$/,'');
       const supplied=new URLSearchParams(location.hash.slice(1)).get('access');token=supplied||read();
+      if(!supplied&&!/^analytics_[a-f0-9]{64}$/.test(token)){
+        let moduleToken='';try{moduleToken=sessionStorage.getItem('icemen.module.access.builtin-erp-analytics')||'';}catch(_){}
+        if(moduleToken){
+          const exchange=await fetch(apiBase+'/api/module-session?moduleId=builtin-erp-analytics',{headers:{Authorization:'Bearer '+moduleToken},credentials:'omit',cache:'no-store'});
+          if(exchange.ok){const result=await exchange.json();token=result.analyticsToken||'';}
+        }
+      }
       if(!supplied){
         let session;try{session=JSON.parse(sessionStorage.getItem('icemen.navigation.access')||'null');}catch(_){}
         if(session?.token&&session.until>Date.now()){
