@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-22T07:01:34.948Z",
+  "generatedAt": "2026-12-22T08:20:29.413Z",
   "auditDate": "2026-12-22",
   "timeZone": "Asia/Shanghai",
   "scope": "当前已保存类目链接的缺价核对，不代表本次全市场重新抓取",
@@ -8,45 +8,45 @@
       "category": "bikes",
       "label": "自行车",
       "links": 1394,
-      "priced": 1387,
-      "missingPrices": 7,
+      "priced": 1388,
+      "missingPrices": 6,
       "articleNumbers": 1,
-      "detailObservedOnAuditDate": 16,
+      "detailObservedOnAuditDate": 17,
       "firstMissing": [
         {
           "title": "PixelPilot E-Bike Cityrad 27,5 Zoll Fatbike 48V 20Ah, 9-G Schaltung, Shimano Hydraulikbremsen, 9 Gang, Nabenmotor, 960 Wh, (Packung)",
           "key": "https://www.otto.de/p/pixelpilot-e-bike-cityrad-27-5-zoll-fatbike-48v-20ah-9-g-schaltung-shimano-hydraulikbremsen-9-gang-nabenmotor-960-wh-packung-S00J603I/?variationId=SYB9UCNEEUM2",
           "productId": "S00J603I",
           "variationId": "SYB9UCNEEUM2",
-          "reason": "原链接跳转到其他商品，商品/变体身份不匹配，不能沿用推荐商品标价。"
+          "reason": "接口未返回该变体"
         },
         {
           "title": "PixelPilot E-Bike Trekkingrad 26 Zoll Fully Fatbike mit 20Ah Akku, Shimano 7-Gang, DNM Dämpfung pro, 7 Gang, Heckmotor, 960 Wh, (Packung)",
           "key": "https://www.otto.de/p/pixelpilot-e-bike-trekkingrad-26-zoll-fully-fatbike-mit-20ah-akku-shimano-7-gang-dnm-daempfung-pro-7-gang-heckmotor-960-wh-packung-S0ZJ50O3/?variationId=SHW3D1L4UD8C",
           "productId": "S0ZJ50O3",
           "variationId": "SHW3D1L4UD8C",
-          "reason": "原链接跳转到其他商品，商品/变体身份不匹配，不能沿用推荐商品标价。"
+          "reason": "接口未返回该变体"
         },
         {
           "title": "PixelPilot E-Bike Trekkingrad 26 Zoll Fully Fatbike 20Ah Akku, Shimano 7-Gang, DNM Dämpfung, 7 Gang, Heckmotor, 960 Wh",
           "key": "https://www.otto.de/p/pixelpilot-e-bike-trekkingrad-26-zoll-fully-fatbike-20ah-akku-shimano-7-gang-dnm-daempfung-7-gang-heckmotor-960-wh-S0ZJ50NP/?variationId=S873CB67ZE5D",
           "productId": "S0ZJ50NP",
           "variationId": "S873CB67ZE5D",
-          "reason": "原链接跳转到其他商品，商品/变体身份不匹配，不能沿用推荐商品标价。"
-        },
-        {
-          "title": "E-Bike EK25 für Erwachsene, Drehmomentsensor, 36V 468Wh,100km Reichweite, 7 Gang, Heckmotor, 468 Wh, 27,5 Zoll, 7-Gang Shimano, App Bluetooth Steuerung, mit Gepäckträger",
-          "key": "https://www.otto.de/p/evercross-tech-e-bike-ek25-fuer-erwachsene-drehmomentsensor-36v-468wh-100km-reichweite-7-gang-heckmotor-468-wh-27-5-zoll-7-gang-shimano-app-bluetooth-steuerung-mit-gepaecktraeger-S0YL20JA/?variationId=SYMYDIQ4LVXL",
-          "productId": "S0HJM0K5",
-          "variationId": "SYMYDIQ4LVXL",
-          "reason": "API exact product path mismatch"
+          "reason": "接口未返回该变体"
         },
         {
           "title": "PixelPilot E-Bike Klapprad 20 Zoll faltbar Elektrofahrrad mit Carbonrahmen 36V 7Ah bis 25km/h, 3 Gang, Nabenmotor, 252 Wh, (Packung)",
           "key": "https://www.otto.de/p/pixelpilot-e-bike-klapprad-20-zoll-faltbar-elektrofahrrad-mit-carbonrahmen-36v-7ah-bis-25km-h-3-gang-nabenmotor-252-wh-packung-S00J60IQ/?variationId=SGLLEPKCVF91",
           "productId": "S00J60IQ",
           "variationId": "SGLLEPKCVF91",
-          "reason": "原链接跳转到其他商品，商品/变体身份不匹配，不能沿用推荐商品标价。"
+          "reason": "接口未返回该变体"
+        },
+        {
+          "title": "PixelPilot E-Bike Faltrad FM2.0 Fat Tire 20 Zoll Elektrofahrrad 48V 15Ah Akku, 7 Gang, Heckmotor, 720 Wh, Shimano 7 Gang LCD Display LED Licht Aluminium Rahmen",
+          "key": "https://www.otto.de/p/pixelpilot-e-bike-faltrad-fm2-0-fat-tire-20-zoll-elektrofahrrad-48v-15ah-akku-7-gang-heckmotor-720-wh-shimano-7-gang-lcd-display-led-licht-aluminium-rahmen-S07KI0IZ/?variationId=SKTB5D6KSJHY",
+          "productId": "S07KI0IZ",
+          "variationId": "SKTB5D6KSJHY",
+          "reason": "接口未返回该变体"
         }
       ],
       "sourceDate": "2026-12-16"
@@ -65,35 +65,35 @@
           "key": "https://www.otto.de/p/e-scooter-egret-unit-federung-stauraum-100km-reichweite-500-w-20-km-h-mit-strassenzulassung-130kg-traglast-blinker-CS06JH06X/",
           "productId": "CS06JH06X",
           "variationId": "S0AGZ0VH7TKM",
-          "reason": "接口未返回该变体；未判定无价/下架"
+          "reason": "接口未返回该变体"
         },
         {
           "title": "Fantic26 Stuntscooter Fantic26 Stunt-Scooter Griptape 58,5cm x 15,5cm Qsilver Liquid Türkis",
           "key": "https://www.otto.de/p/fantic26-stuntscooter-fantic26-stunt-scooter-griptape-58-5cm-x-15-5cm-qsilver-liquid-tuerkis-S0ULC0GU/",
           "productId": "S0ULC0GU",
           "variationId": "S247VRKLS7EX",
-          "reason": "原链接跳转到其他商品，商品/变体身份不匹配，不能沿用推荐商品标价。"
+          "reason": "接口未返回该变体"
         },
         {
           "title": "Movino Cityroller MOVINO INFINITY für Kinder & Jugendliche 200 mm klappbar leicht 3,5 kg",
           "key": "https://www.otto.de/p/movino-cityroller-movino-infinity-fuer-kinder-jugendliche-200-mm-klappbar-leicht-3-5-kg-S0GLW0Z6/",
           "productId": "S0GLW0Z6",
           "variationId": "SKSCUQ3831KS",
-          "reason": "接口未返回该变体；未判定无价/下架"
+          "reason": "接口未返回该变体"
         },
         {
           "title": "Fantic26 Stuntscooter Fantic26 Stunt-Scooter Griptape 58,5cm x 15cm Swirl Schwarz/Hell Blau",
           "key": "https://www.otto.de/p/fantic26-stuntscooter-fantic26-stunt-scooter-griptape-58-5cm-x-15cm-swirl-schwarz-hell-blau-S09KA028/",
           "productId": "S09KA028",
           "variationId": "S2YXBHBZP4A2",
-          "reason": "原链接跳转到其他商品，商品/变体身份不匹配，不能沿用推荐商品标价。"
+          "reason": "API exact product path mismatch"
         },
         {
           "title": "Fantic26 Stuntscooter Fantic26 Stunt-Scooter Griptape 58,5cm x 15,5cm Schwarz/Weiß",
           "key": "https://www.otto.de/p/fantic26-stuntscooter-fantic26-stunt-scooter-griptape-58-5cm-x-15-5cm-schwarz-weiss-S04940FV/",
           "productId": "S04940FV",
           "variationId": "S04940FVTB0S",
-          "reason": "原链接跳转到其他商品，商品/变体身份不匹配，不能沿用推荐商品标价。"
+          "reason": "接口未返回该变体"
         }
       ],
       "sourceDate": "2026-12-21"
@@ -146,5 +146,5 @@
       "sourceDate": "2026-12-21"
     }
   ],
-  "totalMissing": 24
+  "totalMissing": 23
 }

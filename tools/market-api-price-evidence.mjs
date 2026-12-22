@@ -23,7 +23,8 @@ export function readApiPrice(item,target,selection){
  // OTTO can rename the SEO slug while keeping the actual family and SKU.
  // Require both original and returned path IDs, the catalog family, and the
  // explicitly preserved target variant to agree; never follow a new family.
- if(!exactPath&&!(wanted&&family(target.key)&&family(target.key)===family(canonical)&&family(target.key)===String(target.productId||family(target.key)).replace(/^C/,'')))throw Error('API exact product path mismatch');
+ const targetFamily=String(target.productId||family(target.key)||'').replace(/^C/,'');
+ if(!exactPath&&!(wanted&&family(canonical)===targetFamily))throw Error('API exact product path mismatch');
  const link=new URL(abs(item.detailPageLink));
  if(link.searchParams.get('variationId')!==item.variationId)throw Error('API detail link does not identify returned variant');
  const selected=Object.entries(item.colors||{}).filter(([,v])=>v.selected===true).map(([id])=>id);

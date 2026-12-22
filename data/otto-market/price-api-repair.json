@@ -1,1 +1,16 @@
-{"sources":[{"runPath":"D:/报告/.otto-price-fill-20261222-1345/public-api-run/prices-current.json","verificationPath":"D:/报告/.otto-price-fill-20261222-1345/public-api-run/verification-canonical-family.json"},{"runPath":"D:/报告/.otto-price-fill-20261222-1345/public-api-retry-1/prices-current.json","verificationPath":"D:/报告/.otto-price-fill-20261222-1345/public-api-retry-1/verification-html-entities.json"}]}
+{
+  "sources": [
+    {
+      "runPath": "D:/报告/.otto-price-fill-20261222-1345/public-api-run/prices-current.json",
+      "verificationPath": "D:/报告/.otto-price-fill-20261222-1518/focused/verification-old-source-with-current-code.json"
+    },
+    {
+      "runPath": "D:/报告/.otto-price-fill-20261222-1345/public-api-retry-1/prices-current.json",
+      "verificationPath": "D:/报告/.otto-price-fill-20261222-1345/public-api-retry-1/verification-html-entities.json"
+    },
+    {
+      "runPath": "D:/报告/.otto-price-fill-20261222-1518/focused/prices-current.json",
+      "verificationPath": "D:/报告/.otto-price-fill-20261222-1518/focused/verification-v3.json"
+    }
+  ]
+}
