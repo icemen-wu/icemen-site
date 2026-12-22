@@ -1,0 +1,97 @@
+const fs = require('fs');
+const path = require('path');
+
+const sourceDir = 'D:/报告/outputs/致欧_OTTO品牌研究_20261106/板块专题_20261109';
+const model = JSON.parse(fs.readFileSync(path.join(sourceDir, 'model.json'), 'utf8'));
+const inspectPath = path.join(sourceDir, 'category-stage.xlsx.inspect.ndjson');
+const moduleNames = ['桌子与台几', '宠物用品', '椅子与坐凳', '厨房与餐厨', '卧室与梳妆收纳', '沙发与客厅', '收纳与玄关', '卫浴与洗衣清洁', '户外与园艺', '运动与出行', '家居装饰', '工具与搬运'];
+const mapping = new Map();
+
+for (const line of fs.readFileSync(inspectPath, 'utf8').split(/\r?\n/)) {
+  if (!line) continue;
+  let record;
+  try { record = JSON.parse(line); } catch (_) { continue; }
+  if (record.kind !== 'table' || !record.sheet || !record.sheet.endsWith('专题') || !Array.isArray(record.values)) continue;
+  const module = record.sheet.replace(/专题$/, '');
+  if (!moduleNames.includes(module)) continue;
+  const headerIndex = record.values.findIndex((row) => Array.isArray(row) && row[1] === '记录ID');
+  for (const row of record.values.slice(headerIndex >= 0 ? headerIndex + 1 : 17)) {
+    const id = row && row[1];
+    if (typeof id === 'string' && /^ZO\d+$/.test(id)) mapping.set(id, module);
+  }
+}
+
+const rows = model.rows.map((row) => ({ ...row, module: mapping.get(row.id) || '未归属链接' }));
+const validRows = rows.filter((row) => row.module !== '未归属链接');
+if (process.argv.includes('--debug')) {
+  console.log('unmapped', rows.filter((row) => row.module === '未归属链接').map((row) => row.id));
+  console.log('mapping counts', Object.fromEntries(moduleNames.map((name) => [name, [...mapping.values()].filter((v) => v === name).length])));
+}
+const modules = moduleNames.map((name) => {
+  const items = validRows.filter((row) => row.module === name);
+  const prices = items.map((row) => Number(row.price)).filter(Number.isFinite).sort((a, b) => a - b);
+  const brands = {};
+  const categories = {};
+  for (const row of items) {
+    brands[row.brand || '未标注'] = (brands[row.brand || '未标注'] || 0) + 1;
+    categories[row.category || '未分类'] = (categories[row.category || '未分类'] || 0) + 1;
+  }
+  return {
+    name,
+    count: items.length,
+    categoryCount: Object.keys(categories).length,
+    minPrice: prices[0] ?? null,
+    medianPrice: prices.length ? prices[Math.floor((prices.length - 1) / 2)] : null,
+    maxPrice: prices[prices.length - 1] ?? null,
+    brands,
+    categories,
+  };
+});
+
+const brandSummary = [...new Set(validRows.map((row) => row.brand).filter(Boolean))].map((brand) => {
+  const items = validRows.filter((row) => row.brand === brand);
+  const prices = items.map((row) => Number(row.price)).filter(Number.isFinite).sort((a, b) => a - b);
+  return {
+    brand,
+    count: items.length,
+    moduleCount: new Set(items.map((row) => row.module)).size,
+    categoryCount: new Set(items.map((row) => row.category)).size,
+    minPrice: prices[0] ?? null,
+    medianPrice: prices.length ? prices[Math.floor((prices.length - 1) / 2)] : null,
+    maxPrice: prices[prices.length - 1] ?? null,
+    storeCount: items.filter((row) => row.store).length,
+  };
+}).sort((a, b) => b.count - a.count);
+
+const priceBands = [
+  ['€0–20', 0, 20], ['€20–50', 20, 50], ['€50–100', 50, 100], ['€100–200', 100, 200], ['€200+', 200, Infinity],
+].map(([label, min, max]) => ({ label, count: validRows.filter((row) => Number.isFinite(Number(row.price)) && Number(row.price) >= min && Number(row.price) < max).length }));
+
+const output = {
+  title: '致欧科技 · OTTO 大板块专题分析',
+  sourceFile: '致欧_OTTO大板块专题分析_2026-11-09.xlsx',
+  sourceDate: '2026-11-09',
+  dataSnapshot: model.asOf || '2026-11-06',
+  revisedAt: model.revisedAt || '2026-11-09',
+  note: '数据面板由专题分析工作簿静态生成，保留源表的商品链接、品牌、细分类、价格、首图和中文分析字段。',
+  brands: model.brands,
+  categories: model.categories,
+  totals: {
+    links: validRows.length,
+    allRows: rows.length,
+    modules: modules.length,
+    brands: brandSummary.length,
+    categories: new Set(validRows.map((row) => row.category).filter(Boolean)).size,
+    storeLinks: validRows.filter((row) => row.store).length,
+    coreLinks: validRows.filter((row) => row.core).length,
+  },
+  modules,
+  brandSummary,
+  priceBands,
+  rows: validRows,
+};
+
+const outDir = path.join('D:/报告/newchat/icemen-site-copy/data', 'zhio-technology');
+fs.mkdirSync(outDir, { recursive: true });
+fs.writeFileSync(path.join(outDir, 'catalog.json'), JSON.stringify(output));
+console.log(JSON.stringify({ rows: validRows.length, modules: modules.length, output: path.join(outDir, 'catalog.json') }, null, 2));
