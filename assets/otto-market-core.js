@@ -8,7 +8,7 @@
  function filter(products,f={}){
   const words=(f.q||'').toLowerCase().trim().split(/\s+/).filter(Boolean);
   return products.filter(p=>{
-   const text=[p.title,p.brandNorm,p.productId,p.variationId,p.href,...(p.aliases||[]),p.sellingPoints,p.differentiation,...p.tags.map(t=>t.label)].join(' ').toLowerCase();
+   const text=[p.title,p.titleZh,p.brandNorm,p.productId,p.variationId,p.href,...(p.aliases||[]),p.sellingPoints,p.differentiation,...p.tags.map(t=>t.label)].join(' ').toLowerCase();
    if(!words.every(w=>text.includes(w)))return false;
    for(const field of ['kind','topic','category','brandNorm','motor','frameMaterial','transmission','brakes'])if(f[field]?.length&&!f[field].includes(p[field]))return false;
    if(f.id&&p.key!==f.id)return false;
@@ -20,7 +20,7 @@
    }
    if(f.reviewStatus==='known'&&!numeric(p.reviews)||f.reviewStatus==='missing'&&numeric(p.reviews))return false;
    if(f.bodyStatus==='yes'&&!f.bodyProducts?.has(p.productId)||f.bodyStatus==='no'&&f.bodyProducts?.has(p.productId))return false;
-   if(f.imageStatus==='yes'&&!p.image||f.imageStatus==='no'&&p.image)return false;
+   if(f.imageStatus==='yes'&&!p.image&&!p.imageUrl||f.imageStatus==='no'&&(p.image||p.imageUrl))return false;
    const tags=p.tags.map(t=>t.label);if(f.tags?.length&&!(f.tagMode==='all'?f.tags.every(t=>tags.includes(t)):f.tags.some(t=>tags.includes(t))))return false;
    return true;
   });
@@ -53,7 +53,19 @@
  function reviewCityStats(reviews,products,f={}){const rows=reviewFilter(reviews,products,f),groups=new Map();for(const r of rows){const city=reviewCity(r)||'城市未提供';if(!groups.has(city))groups.set(city,{city,count:0,bodies:0,low:0,stars:0});const g=groups.get(city);g.count++;g.bodies+=Boolean(r.body);g.low+=r.stars<=2?1:0;g.stars+=Number(r.stars)||0;}return [...groups.values()].map(g=>({...g,avgRating:g.count?g.stars/g.count:null,estimatedSales:g.count*20})).sort((a,b)=>b.count-a.count||a.city.localeCompare(b.city,'de'));}
  function reviewTrend(reviews,products,period='day',metric='reviews',f={}){const groups=new Map();for(const r of reviewFilter(reviews,products,f)){const d=reviewDate(r);if(!d)continue;const key=d.slice(0,period==='year'?4:period==='month'?7:10);if(!groups.has(key))groups.set(key,{period:key,count:0,bodies:0,low:0});const g=groups.get(key);g.count++;if(r.body)g.bodies++;if(r.stars<=2)g.low++;}const points=[...groups.values()].sort((a,b)=>a.period.localeCompare(b.period));if(points.length){let d=new Date((period==='year'?points[0].period+'-01-01':period==='month'?points[0].period+'-01':points[0].period)+'T00:00:00Z'),end=points.at(-1).period;while(d.toISOString().slice(0,period==='year'?4:period==='month'?7:10)<=end){const key=d.toISOString().slice(0,period==='year'?4:period==='month'?7:10);if(!groups.has(key))groups.set(key,{period:key,count:0,bodies:0,low:0});if(period==='year')d.setUTCFullYear(d.getUTCFullYear()+1);else if(period==='month')d.setUTCMonth(d.getUTCMonth()+1);else d.setUTCDate(d.getUTCDate()+1);}}return [...groups.values()].sort((a,b)=>a.period.localeCompare(b.period)).map(g=>({...g,value:g.count*(metric==='sales'?20:1)}));}
  const reviewTopics=[['电池与续航',/akku|batterie|reichweite|lad(?:en|ung|ezeit)/i],['骑行与电机',/motor|fahr(?:en|t|gefühl)|antrieb|unterstütz/i],['质量与耐用',/qualität|verarbeit|defekt|kaputt|haltbar|rost|bruch/i],['价格与性价比',/preis|günstig|teuer|geld|leistung.*verhältnis/i],['舒适与适配',/bequem|komfort|sattel|sitz|körpergröße|passform/i],['物流与包装',/liefer|versand|verpack|transport/i],['装配与说明',/montage|aufbau|anleitung|zusammenbau|zusammenbau/i],['外观与颜色',/aussehen|optik|farbe|design|schön/i],['刹车与变速',/brems|schalt|gang|gänge/i],['售后与退货',/service|kundendienst|reklam|retour|rücksend|garantie/i]];
- function reviewInsights(r){const text=[r.title,r.body].filter(Boolean).join('. ');if(!text)return [];const clauses=text.split(/(?<=[.!?;,])\s+|\b(?:aber|jedoch|allerdings)\b/i);return reviewTopics.filter(([,rx])=>rx.test(text)).map(([topic,rx])=>{const evidence=clauses.find(c=>rx.test(c))||text;
+ const bedReviewTopics=[
+  ['睡感与舒适度',/\b(?:bequem\w*|komfort\w*|schlaf\w*|liegekomfort|rückenschmerz\w*|rueckenschmerz\w*)/i],
+  ['床垫与硬度',/\b(?:matratze\w*|härtegrad\w*|haertegrad\w*|hart\w*|härt\w*|haert\w*|weich\w*|federkern\w*|bonnell\w*|taschenfeder\w*|multipocket\w*|H[1-5]\b)/i],
+  ['顶垫与床垫移位',/\b(?:topper\w*|verrutsch\w*|rutsch\w*)/i],
+  ['床箱与储物',/\b(?:bettkast\w*|bettkäst\w*|bettkaest\w*|stauraum\w*|schublad\w*|gasdruck\w*|hydraul\w*)/i],
+  ['尺寸与躺卧高度',/\b(?:maß\w*|maße\w*|abmess\w*|breite\w*|länge\w*|laenge\w*|höhe\w*|hoehe\w*|liegefläch\w*|liegeflaech\w*)/i],
+  ['床架稳固与异响',/\b(?:knarr\w*|quietsch\w*|wackel\w*|stabil\w*|bettgestell\w*|bettrahmen\w*|holzrahmen\w*|latten\w*)/i],
+  ['面料与清洁',/\b(?:bezug\w*|bezüge\w*|bezuege\w*|stoff\w*|samt\w*|velour\w*|cord\w*|boucl\w*|fleck\w*|reinig\w*|wasch\w*|geruch\w*|riech\w*)/i],
+  ['床头与靠背',/\b(?:kopfteil\w*|rückenlehn\w*|rueckenlehn\w*)/i],
+  ['电动调节与照明',/\b(?:motor\w*|elektrisch\w*|fernbedien\w*|verstell\w*|beleuchtung\w*|led|usb)/i]
+ ];
+ const commonTopics=reviewTopics.filter(([t])=>!['电池与续航','骑行与电机','刹车与变速','舒适与适配'].includes(t));
+ function reviewInsights(r){const text=[r.title,r.body].filter(Boolean).join('. ');if(!text)return [];const topics=r.marketCategory==='boxspring'?[...bedReviewTopics,...commonTopics]:reviewTopics.map(([t,rx])=>[t,t==='刹车与变速'?/\b(?:brems\w*|schalt\w*|gang|gänge|gaenge)\b/i:rx]);const clauses=text.split(/(?<=[.!?;,])\s+|\b(?:aber|jedoch|allerdings)\b/i);return topics.filter(([,rx])=>rx.test(text)).map(([topic,rx])=>{const evidence=clauses.find(c=>rx.test(c))||text;
   const qualified=evidence.replace(/nicht\s+(?:nur|sogar|schlecht)|(?:kein(?:e|en|er|es)?|ohne)\s+(?:Problem|Peoblem)e?|problemlos/ig,'');
   const negative=/\bnicht\b|\bkein(?:e|en|er)?\b|schlecht|defekt|kaputt|enttäusch|problem|mangel|zu teuer|leider/i.test(qualified),positive=!negative&&/gut|super|toll|perfekt|bequem|zufrieden|einfach|günstig|schön|hervorrag|empfehl|überzeug|schnell|pünktlich|problemlos|(?:kein(?:e)?|ohne)\s+Probleme?/i.test(evidence),explicit=!negative&&/gekauft.{0,55}(?:weil|wegen)|(?:wegen|aufgrund).{0,65}gekauft|kaufgrund|entscheidend/i.test(evidence);return {topic,label:'评论关注·'+topic,reason:positive?'评论认可·'+topic:explicit?'评论购买理由·'+topic:'',sentiment:negative?'负面表述':positive?'正面表述':'中性/待判断',evidence,id:r.id,date:reviewDate(r)};});}
  function enrichReviewTags(products,reviews,f={}){const byId=new Map();for(const r of reviewFilter(reviews,products,f))for(const id of r.targetIds){if(!byId.has(id))byId.set(id,[]);byId.get(id).push(r);}return products.map(p=>{const tags=(p.baseTags||p.tags).filter(t=>!t.reviewDerived).map(t=>({...t})),map=new Map();for(const r of byId.get(p.productId)||[])for(const insight of r.insights||reviewInsights(r))for(const label of [insight.label,insight.reason].filter(Boolean)){if(!map.has(label))map.set(label,{label,basis:label.startsWith('评论关注')?'实际评论主题；提及不代表认可或购买原因':'评论原文正面表述/明确原因，规则识别待人工复核',evidence:insight.evidence,reviewDerived:true,count:0,reviewIds:[]});const t=map.get(label);t.count++;t.reviewIds.push(r.id);}return {...p,baseTags:p.baseTags||p.tags.filter(t=>!t.reviewDerived),tags:[...tags,...map.values()]};});}
@@ -63,9 +75,9 @@
  const tagLabel=label=>label.replace(/^评论(?:标签|关注|认可|购买理由)·/,'');
  const reviewLabelCache=new WeakMap();
  function reviewLabels(r){
-  const hit=reviewLabelCache.get(r);if(hit&&hit.title===r.title&&hit.body===r.body)return hit.labels;
+  const hit=reviewLabelCache.get(r);if(hit&&hit.title===r.title&&hit.body===r.body&&hit.marketCategory===r.marketCategory)return hit.labels;
   if(![r.title,r.body].some(v=>typeof v==='string'&&v.trim()))return ['评论标签·只评分无评论'];
-  const labels=unique(reviewInsights(r).map(i=>'评论标签·'+i.topic));reviewLabelCache.set(r,{title:r.title,body:r.body,labels});return labels;
+  const labels=unique(reviewInsights(r).map(i=>'评论标签·'+i.topic));reviewLabelCache.set(r,{title:r.title,body:r.body,marketCategory:r.marketCategory,labels});return labels;
  }
  function displayTags(product,mode='both'){
   const tags=product.tags||[],page=tags.filter(t=>!t.reviewDerived&&!isReviewTag(t.label)),review=tags.filter(t=>t.label.startsWith('评论标签·')).sort((a,b)=>(b.count||0)-(a.count||0)||a.label.localeCompare(b.label,'zh'));

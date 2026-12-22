@@ -1,3 +1,4 @@
+import seededTranslations from './market-translations-seed.js';
 const MODEL='@cf/qwen/qwen3.8-27b';
 const fail=(status,code,message)=>{throw Object.assign(new Error(message),{status,code});};
 export function validReviewTranslation(source,text){
@@ -12,7 +13,7 @@ export async function translateReview(input,storage,ai){
  if(!input||typeof input.id!=='string'||!/^[\w-]{1,100}$/.test(input.id)||typeof input.title!=='string'||typeof input.body!=='string'||!input.body.trim()&&!input.title.trim())fail(400,'invalid_review','缺少有效评论编号和原文。');
  if(input.title.length>2000||input.body.length>20000)fail(413,'review_too_large','评论过长，暂不能一次翻译。原文已完整保留。');
  const source=JSON.stringify([input.title,input.body]),sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(source))),x=>x.toString(16).padStart(2,'0')).join(''),key='market:translation:'+sha;
- const cached=await storage.get(key);if(cached)return {...cached,cached:true};
+ const cached=seededTranslations[sha]||await storage.get(key);if(cached)return {...cached,cached:true};
  const cooldown=await storage.get('market:translation:cooldown');if(cooldown>Date.now())fail(429,'translation_quota','翻译服务当日额度已用尽，请稍后再试；已翻译内容和原文仍可查看。');
  if(!ai)fail(503,'translation_unavailable','翻译服务暂不可用，原文已保留。');
  const rate=await storage.get('market:translation:rate');if(rate&&rate.start>Date.now()-60000&&rate.count>=20)fail(429,'translation_rate','翻译请求较多，请一分钟后重试。');
@@ -39,7 +40,7 @@ export async function translateReviewBatch(input,storage,ai){
   if(r.title.length>2000||r.body.length>20000)fail(413,'review_too_large','评论过长，原文已完整保留。');
   ids.add(r.id);
   const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([r.title,r.body])))),x=>x.toString(16).padStart(2,'0')).join('');
-  const key='market:translation:'+sha;keys.set(r.id,{key,sha});const cached=await storage.get(key);
+  const key='market:translation:'+sha;keys.set(r.id,{key,sha});const cached=seededTranslations[sha]||await storage.get(key);
   if(cached)results.set(r.id,{id:r.id,...cached,cached:true});else pending.push(r);
  }
  if(!pending.length)return {items:items.map(r=>results.get(r.id))};
@@ -72,4 +73,47 @@ export async function translateReviewBatch(input,storage,ai){
  // Validate the entire batch before saving any result.
  for(const r of pending){const t=parsed.items.find(t=>t.id===r.id),entry={title:t.title,body:t.body,sourceSha256:keys.get(r.id).sha,model:MODEL,translatedAt:new Date().toISOString()};await storage.put(keys.get(r.id).key,entry);results.set(r.id,{id:r.id,...entry,cached:false});}
  return {items:items.map(r=>results.get(r.id))};
+}
+
+// A separate provider keeps authorized module translation usable when Workers AI
+// reaches its allowance. Validate every field and retain source-based cache keys.
+export async function translateReviewBatchFallback(input,storage,fetcher=fetch){
+ const items=input?.items;
+ if(!Array.isArray(items)||!items.length||items.length>6)fail(400,'invalid_batch','每批支持 1–6 条评论。');
+ const seen=new Set(),jobs=[];
+ for(const r of items){
+  if(!r||typeof r.id!=='string'||!/^[\w-]{1,100}$/.test(r.id)||seen.has(r.id)||typeof r.title!=='string'||typeof r.body!=='string'||!r.title.trim()&&!r.body.trim())fail(400,'invalid_review','评论编号或原文无效。');
+  if(r.title.length>2000||r.body.length>20000)fail(413,'review_too_large','评论过长，原文已保留。');
+  seen.add(r.id);const sha=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify([r.title,r.body])))),x=>x.toString(16).padStart(2,'0')).join('');
+  const key='market:translation:'+sha;jobs.push({r,sha,key,cached:seededTranslations[sha]||await storage.get(key)});
+ }
+ const missing=jobs.filter(j=>!j.cached);
+ if(missing.length){const rate=await storage.get('market:translation:fallback-rate');if(rate&&rate.start>Date.now()-60000&&rate.count>=20)fail(429,'translation_rate','翻译请求较多，一分钟后自动继续。');await storage.put('market:translation:fallback-rate',rate&&rate.start>Date.now()-60000?{...rate,count:rate.count+1}:{start:Date.now(),count:1});}
+ async function translate(source){
+  if(!source.trim()||!/[\p{L}]/u.test(source))return source;
+  const chunks=[];for(let i=0;i<source.length;){let end=Math.min(i+1500,source.length);if(end<source.length){const cut=source.lastIndexOf(' ',end);if(cut>i+700)end=cut;}chunks.push(source.slice(i,end));i=end;}
+  const result=[];
+  for(const chunk of chunks){
+   const numbers=[];const text=chunk.replace(/\d+(?:[.,]\d+)*/g,n=>{numbers.push(n);return 'ZXQNUMBER'+String(numbers.length-1).padStart(4,'0')+'QXZ';});
+   async function run(value){
+    const query=new URLSearchParams({client:'gtx',sl:'de',tl:'zh-CN',dt:'t',q:value});let response;
+    for(const host of ['translate.google.com','translate.google.de']){response=await fetcher('https://'+host+'/translate_a/single?'+query,{signal:AbortSignal.timeout(20000)});if(response.status!==429)break;}
+    if(response.status===429)fail(429,'translation_rate','翻译服务繁忙，请稍后重试。');if(!response.ok)fail(502,'translation_failed','翻译服务暂不可用，原文已保留。');
+    const payload=await response.json();if(!Array.isArray(payload?.[0]))fail(502,'translation_failed','翻译返回格式不完整，原文已保留。');return payload[0].map(r=>r[0]||'').join('');
+   }
+   let out=await run(text);for(const [i,n] of numbers.entries())out=out.replaceAll('ZXQNUMBER'+String(i).padStart(4,'0')+'QXZ',n);
+   // Embedded model numbers can make an MT provider omit a whole clause.
+   // Retry the untouched source and accept only a fully validated numeric result.
+   if(!validReviewTranslation(chunk,out)||/ZXQNUMBER/.test(out)){
+    out=await run(chunk);
+    const sourceNumbers=chunk.match(/\d+(?:[.,]\d+)*/g)||[],outputNumbers=out.match(/\d+(?:[.,]\d+)*/g)||[];
+    if(sourceNumbers.length===outputNumbers.length&&sourceNumbers.every((n,i)=>n.replace(',','.')===outputNumbers[i].replace(',','.'))){let i=0;out=out.replace(/\d+(?:[.,]\d+)*/g,()=>sourceNumbers[i++]);}
+   }
+   if(/ZXQNUMBER/.test(out)||!validReviewTranslation(chunk,out))fail(502,'translation_failed','译文校验未通过，保留原文。');result.push(out);
+  }
+  return result.join('\n');
+ }
+ for(const j of missing){const title=await translate(j.r.title),body=await translate(j.r.body);j.result={title,body,sourceSha256:j.sha,model:'Google Translate',translatedAt:new Date().toISOString()};}
+ for(const j of missing)await storage.put(j.key,j.result);
+ return {items:jobs.map(j=>({id:j.r.id,...(j.cached||j.result),cached:Boolean(j.cached)}))};
 }

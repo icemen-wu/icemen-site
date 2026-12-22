@@ -36,14 +36,14 @@
    const batch=[...this.queue.values()].slice(0,6);
    if(!batch.length){this.queue.clear();return;}
    for(const r of batch){this.queue.delete(r.id);this.inFlight.add(r.id);}
-   this.running=true;this.onChange();
+   this.running=true;this.rateLimitedUntil=0;this.onChange();
    try {
     const result=await this.request(batch.map(r=>({id:r.id,title:r.title||'',body:r.body||''})));
     if(!Array.isArray(result.items)||result.items.length!==batch.length)throw Error('批量翻译返回不完整，当前保留原文。');
     for(const r of batch){const translated=result.items.find(x=>x.id===r.id);if(!translated||typeof translated.title!=='string'||typeof translated.body!=='string'||r.body.trim()&&!translated.body.trim())throw Error('翻译内容缺失，当前保留原文。');}
     for(const r of batch){const translated=resultItem(result,r.id),saved={source:this.source(r),result:translated};this.cache.set(r.id,saved);try{this.storage?.setItem('otto.review.zh.'+r.id,JSON.stringify(saved));}catch{}this.failed.delete(r.id);}
    }catch(error){
-    if(error.code==='translation_rate'){for(const r of batch)this.queue.set(r.id,r);this.timer=setTimeout(()=>{this.timer=null;this.pump();},61000);}
+    if(error.code==='translation_rate'){this.rateLimitedUntil=Date.now()+61000;for(const r of batch)this.queue.set(r.id,r);this.timer=setTimeout(()=>{this.timer=null;this.pump();},61000);}
     else {for(const r of batch)this.failed.set(r.id,error.message||'翻译暂未成功');if(error.code==='translation_quota'||error.status===401)this.paused=error.message;}
    }finally{
     for(const r of batch)this.inFlight.delete(r.id);
