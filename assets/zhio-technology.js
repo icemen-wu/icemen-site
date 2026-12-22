@@ -113,7 +113,7 @@
   }
 
   function render() {
-    const rows = filteredRows(); state.rows = rows; renderKpis(rows); renderCharts(rows); renderCategoryTable(rows); renderBrandTable(rows); renderReviewTagSummary(rows); renderModuleTable(rows); renderBrandBenchmark(rows); renderProducts(rows);
+    const rows = filteredRows(); state.rows = rows; renderKpis(rows); renderCharts(rows); renderCategoryTable(rows); renderReviewTagSummary(rows); renderModuleTable(rows); renderBrandBenchmark(rows); renderProducts(rows);
     const reviews = rows.map((row) => row.reviewCount).filter(Number.isFinite); $('filter-summary').textContent = `已筛选 ${rows.length.toLocaleString()} 条产品链接 · ${new Set(rows.map((row) => row.module)).size} 个大板块 · ${new Set(rows.map((row) => row.category)).size} 个细分类 · 评论数 ${reviews.reduce((sum, value) => sum + value, 0).toLocaleString()} · 预估销量 ${(reviews.reduce((sum, value) => sum + value, 0) * 20).toLocaleString()}`;
   }
 
