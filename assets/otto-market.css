@@ -18,3 +18,8 @@
 /* Keep the active filter summary visible while scrolling the analysis. */
 .active-filters:not(:empty){position:sticky;top:0;z-index:30;align-self:stretch;padding:10px 12px;background:rgba(255,255,255,.96);border:1px solid #dbe4f4;border-radius:10px;box-shadow:0 6px 18px rgba(24,36,59,.12);backdrop-filter:blur(8px)}
 
+
+/* Pin the page header and keep the active-filter bar directly below it. */
+header{position:sticky;top:0;z-index:40}
+.active-filters:not(:empty){top:66px}
+
