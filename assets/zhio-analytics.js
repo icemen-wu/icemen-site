@@ -2,6 +2,7 @@
   'use strict';
   function matchesProductTag(row, tag, from = '', to = '') {
     if (!tag) return true;
+    if (tag.scope === 'selling') return sellingTags(row).includes(tag.value);
     return tag.scope === 'review'
       ? (row.reviewSamples || []).some((review) => (review.reviewTags || []).includes(tag.value) && (!from || (review.date && review.date >= from)) && (!to || (review.date && review.date <= to)))
       : [...(row.linkTags || []), ...(row.reviewTags || [])].includes(tag.value);
@@ -15,6 +16,23 @@
       if (!unique.has(key)) unique.set(key, { ...review, row });
     }));
     return [...unique.values()];
+  }
+  function sellingTags(row) {
+    const raw = row.analysis?.rawFeatures;
+    return [...new Set((Array.isArray(raw) && raw.length ? raw : String(row.analysis?.selling || '').split(/[；;]/)).map((tag) => String(tag).trim()).filter(Boolean))];
+  }
+  function commentTags(review) {
+    return (review.body || '').trim() || (review.title || '').trim()
+      ? [...new Set((review.reviewTags || []).filter((tag) => tag !== '仅评分无正文'))]
+      : ['仅评分无正文'];
+  }
+  function countCommentTags(reviews) {
+    const counts = new Map();
+    reviews.forEach((review) => commentTags(review).forEach((tag) => counts.set(tag, (counts.get(tag) || 0) + 1)));
+    return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'zh'));
+  }
+  function productReviewSource(row, scope = 'all', from = '', to = '', tag = '') {
+    return scope === 'filtered' ? collectReviews([row], from, to, tag) : collectReviews([row]);
   }
   function periodKey(date, unit) {
     if (unit === 'year') return date.slice(0, 4) + '-01-01';
@@ -65,7 +83,7 @@
     const top = y + gap + height <= viewportHeight - edge ? y + gap : y - height - gap;
     return { left: Math.max(edge, Math.min(left, viewportWidth - width - edge)), top: Math.max(edge, Math.min(top, viewportHeight - height - edge)) };
   }
-  const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate };
+  const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate, sellingTags, commentTags, countCommentTags, productReviewSource };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ZhioAnalytics = api;
 })(typeof window === 'undefined' ? globalThis : window);

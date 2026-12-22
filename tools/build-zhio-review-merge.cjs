@@ -25,7 +25,7 @@ for (const sourceDir of [...fallbackDirs, dir]) {
   if (!fs.existsSync(sourceDir)) continue;
   for (const file of fs.readdirSync(sourceDir).filter((name) => name.endsWith('.json'))) {
     let data; try { data = JSON.parse(fs.readFileSync(path.join(sourceDir, file), 'utf8')); } catch (_) { continue; }
-    if (!data.identityEvidence?.verified) continue;
+    if (!data.identityEvidence?.verified) { if (data.items?.length) continue; data = { ...data, items: [], publicCount: null, rating: null, coverage: 'unavailable' }; }
     const id = String(data.productId || path.basename(file, '.json')).toUpperCase();
     const previous = candidates.get(id);
     const rank = (item) => (item.coverage === 'complete' ? 10000000 : 0) + (item.items || []).length;
@@ -36,9 +36,9 @@ const map = {}, priority = {};
 for (const [id, data] of candidates) {
   const unique = [...new Map((data.items || []).map((item) => [item.id || JSON.stringify([item.date, item.author, item.title, item.body]), item])).values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   const samples = unique.map((item) => ({ id: item.id || '', date: item.date || '', dateText: item.dateText || '', stars: Number.isFinite(Number(item.stars)) ? Number(item.stars) : null, title: item.title || '', body: item.body || '', city: item.city || '', author: item.author || '', seller: item.seller || '', bodyStatus: item.bodyStatus || '', reviewTags: tagsFor(item) }));
-  const complete = data.coverage === 'complete' && samples.length === data.publicCount && data.paginationComplete === true;
-  const coverage = { status: complete ? 'complete' : samples.length ? 'partial' : 'unavailable', collected: samples.length, publicCount: data.publicCount ?? null, pages: data.pages?.length || 0, expectedPages: data.fullPageCount || data.pageCount || null, updatedAt: data.completedAt || data.attemptedAt || '' };
-  const linkTags = [samples.some((item) => item.body || item.title) ? '有评论正文' : '仅评分无正文', complete ? '评论已完整采集' : '评论待补齐'];
+  const complete = data.identityEvidence?.verified && data.coverage === 'complete' && samples.length === data.publicCount && data.paginationComplete === true;
+  const coverage = { status: complete ? 'complete' : samples.length ? 'partial' : 'unavailable', collected: samples.length, publicCount: data.publicCount ?? null, pages: data.pages?.length || 0, expectedPages: data.fullPageCount || data.pageCount || null, updatedAt: data.completedAt || data.attemptedAt || '', reason: (data.errors || []).some((message) => /HTTP 404/.test(message)) ? '源站评论页返回 404' : '' };
+  const linkTags = [!samples.length ? (complete && data.publicCount === 0 ? '暂无公开评论' : '评论暂未获取') : samples.some((item) => item.body || item.title) ? '有评论正文' : '仅评分无正文', complete ? '评论已完整采集' : '评论待补齐'];
   const value = { reviewSamples: samples, reviewTopicTags: [...new Set(samples.flatMap((item) => item.reviewTags))], linkTags, reviewCoverage: coverage, publicCount: data.publicCount ?? null, rating: data.rating ?? null };
   for (const alias of [id, data.collectionProductId, data.offerId].filter(Boolean).map((key) => String(key).toUpperCase())) {
     const score = (alias === id ? 100000000 : 0) + (complete ? 10000000 : 0) + samples.length;

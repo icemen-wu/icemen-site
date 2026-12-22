@@ -31,10 +31,14 @@ export async function handleModulePasswords(request, ctx, {readJson, fail, json,
   }
   if (path === '/api/module-password/access' && request.method === 'POST') {
     const body = await readJson(request), moduleId = id(body.moduleId, fail), saved = await ctx.storage.get(STORE), entry = saved?.items?.[moduleId];
-    if (!entry) return json({allowed:true,protected:false});
+    if (!entry) {
+      const issued = await makeToken(moduleId, saved?.revision || 0);
+      return json({allowed:true,protected:false,token:issued.token,expiresAt:issued.expiresAt});
+    }
     if (typeof body.token === 'string' && await verifyToken(moduleId, body.token, saved.revision)) return json({allowed:true,protected:true});
     if (typeof body.password !== 'string' || !body.password || body.password.length > 64 || !same(await hash(body.password, entry.salt), entry.hash)) fail(401, 'module_password_required', '请输入模块口令。');
-    return json({allowed:true,protected:true,token:await makeToken(moduleId, saved.revision)});
+    const issued = await makeToken(moduleId, saved.revision);
+    return json({allowed:true,protected:true,token:issued.token,expiresAt:issued.expiresAt});
   }
   fail(404, 'not_found', '接口不存在。');
 }
