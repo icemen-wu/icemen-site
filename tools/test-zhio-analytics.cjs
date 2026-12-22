@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { collectReviews, aggregate, periodKey, matchesProductTag, productMetrics, tooltipPosition } = require('../assets/zhio-analytics.js');
+const { collectReviews, aggregate, periodKey, matchesProductTag, productMetrics, tooltipPosition, sellingTags, countCommentTags, productReviewSource } = require('../assets/zhio-analytics.js');
 
 test('date filtering applies to individual reviews, including shared offer samples', () => {
   const shared = { date: '2026-12-21', stars: 5, author: 'A', body: 'Good', city: 'Berlin' };
@@ -63,4 +63,31 @@ test('product columns switch from public totals to the same date and tag selecti
   assert.deepEqual(productMetrics(row, '2026-12-21', '', '质量/做工'), { count: 1, rating: 3, sales: 20, revenue: 250, scoped: true });
   assert.deepEqual(productMetrics(row, '2026-12-22'), { count: 0, rating: null, sales: 0, revenue: 0, scoped: true });
   assert.equal(collectReviews([row]).length, 3, 'single product all-comments source remains independent of global selection');
+});
+
+test('filtered product comments preserve date and tag while all comments ignore both', () => {
+  const row = { id: 'A', reviewSamples: [
+    { id: 'old', date: '2020-01-01', stars: 5, title: 'Old', reviewTags: ['质量/做工'] },
+    { id: 'new', date: '2026-12-04', stars: 5, body: 'New', reviewTags: ['质量/做工'] },
+    { id: 'rating', date: '2026-12-04', stars: 4, reviewTags: ['仅评分无正文'] }
+  ] };
+  assert.equal(productReviewSource(row, 'all', '2026-12-04', '2026-12-04', '质量/做工').length, 3);
+  assert.deepEqual(productReviewSource(row, 'filtered', '2026-12-04', '2026-12-04', '质量/做工').map((r) => r.id), ['new']);
+  assert.equal(productReviewSource(row, 'filtered', '2026-12-04', '2026-12-04').length, 2);
+  assert.equal(productReviewSource(row, 'filtered', '2027-01-01').length, 0);
+});
+
+test('comment counts follow the selected dates and stay separate from product selling points', () => {
+  const row = { analysis: { rawFeatures: ['滚轮移动', '伸缩/扩展', '滚轮移动'] }, reviewSamples: [
+    { id: 'old', date: '2020-01-01', body: 'Assembly', reviewTags: ['组装/安装'] },
+    { id: 'new', date: '2026-12-04', title: 'Stable', reviewTags: ['质量/做工', '质量/做工', '仅评分无正文'] },
+    { id: 'rating', date: '2026-12-04', stars: 4, reviewTags: ['质量/做工'] }
+  ] };
+  assert.deepEqual(sellingTags(row), ['滚轮移动', '伸缩/扩展']);
+  const tags = new Map(countCommentTags(collectReviews([row], '2026-12-04', '2026-12-04')));
+  assert.equal(tags.get('质量/做工'), 1);
+  assert.equal(tags.get('仅评分无正文'), 1);
+  assert.equal(tags.has('组装/安装'), false);
+  assert.equal(matchesProductTag(row, { scope: 'selling', value: '滚轮移动' }), true);
+  assert.equal(matchesProductTag(row, { scope: 'selling', value: '质量/做工' }), false);
 });
