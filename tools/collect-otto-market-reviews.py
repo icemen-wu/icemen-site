@@ -1,12 +1,21 @@
 """Read public OTTO review HTML and its documented frontend pagination endpoint.
 Raw responses are immutable gzip files with SHA256 of the original bytes.
-Requires lxml. No browser sessions or private shop data are used.
+Requires lxml; requests is optional for --reuse-connections. No browser sessions or private shop data are used.
 """
 import argparse, concurrent.futures, datetime, gzip, hashlib, json, os, re, threading, time, urllib.request, urllib.parse, urllib.error
 from pathlib import Path
 from lxml import html
 
-ap=argparse.ArgumentParser();ap.add_argument('--catalog',required=True);ap.add_argument('--work-dir',required=True);ap.add_argument('--workers',type=int,default=1);ap.add_argument('--only');ap.add_argument('--only-file');ap.add_argument('--no-summary',action='store_true');ap.add_argument('--delay',type=float,default=1.0);ap.add_argument('--failure-limit',type=int,default=3);ap.add_argument('--product-evidence');ap.add_argument('--max-pages',type=int,default=0,help='只抓每个链接最新的前 N 页；0 表示完整分页');args=ap.parse_args()
+# Optional transport keeps the normal proxy and TLS validation behavior while
+# reusing connections for long public pagination runs. urllib remains default.
+try:
+ import requests
+except ImportError:
+ requests=None
+http_sessions=threading.local()
+
+ap=argparse.ArgumentParser();ap.add_argument('--catalog',required=True);ap.add_argument('--work-dir',required=True);ap.add_argument('--workers',type=int,default=1);ap.add_argument('--only');ap.add_argument('--only-file');ap.add_argument('--no-summary',action='store_true');ap.add_argument('--delay',type=float,default=1.0);ap.add_argument('--failure-limit',type=int,default=3);ap.add_argument('--product-evidence');ap.add_argument('--reuse-connections',action='store_true');ap.add_argument('--max-pages',type=int,default=0,help='只抓每个链接最新的前 N 页；0 表示完整分页');args=ap.parse_args()
+if args.reuse_connections and requests is None:ap.error('--reuse-connections requires requests')
 root=Path(args.work_dir);root.mkdir(parents=True,exist_ok=True)
 catalog=json.loads(Path(args.catalog).read_text(encoding='utf8'));products=catalog['snapshots'][-1]['products']
 targets={}
@@ -52,9 +61,18 @@ def verified_redirect_zero(product_id,backlink):
 def fetch(url,directory,name):
  request=urllib.request.Request(url,headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/146.0.0.0 Safari/537.36','Accept-Language':'de-DE,de;q=0.9'})
  started=now()
- try:
-  with urllib.request.urlopen(request,timeout=35) as response: raw=response.read();status=response.status;actual=response.url
- except urllib.error.HTTPError as response:raw=response.read();status=response.code;actual=response.url
+ if args.reuse_connections:
+  if requests is None:raise RuntimeError('--reuse-connections requires requests')
+  if not hasattr(http_sessions,'session'):
+   http_sessions.session=requests.Session();http_sessions.session.headers.update(dict(request.header_items()))
+  try:
+   response=http_sessions.session.get(url,timeout=35)
+   raw=response.content;status=response.status_code;actual=response.url
+  except requests.RequestException as error:raise urllib.error.URLError(str(error)) from error
+ else:
+  try:
+   with urllib.request.urlopen(request,timeout=35) as response: raw=response.read();status=response.status;actual=response.url
+  except urllib.error.HTTPError as response:raw=response.read();status=response.code;actual=response.url
  directory.mkdir(parents=True,exist_ok=True);file=directory/(name+'.html.gz');suffix=1
  while file.exists():
   file=directory/(name+f'-retry{suffix}.html.gz');suffix+=1

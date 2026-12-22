@@ -133,7 +133,7 @@ const output = {
 
 const outDir = path.join('D:/报告/newchat/icemen-site-copy/data', 'zhio-technology');
 fs.mkdirSync(outDir, { recursive: true });
-const parts = [];
+const parts = [], uniqueReviewIds = new Set();
 let part = {}, partBytes = 0;
 function flushPart() {
   if (!Object.keys(part).length) return;
@@ -141,6 +141,7 @@ function flushPart() {
   fs.writeFileSync(path.join(outDir, file), JSON.stringify(part)); parts.push(file); part = {}; partBytes = 0;
 }
 for (const row of validRows) {
+  row.reviewSamples.forEach((review) => uniqueReviewIds.add(review.id || JSON.stringify([review.date, review.stars, review.author, review.city, review.title, review.body, review.seller])));
   const bytes = Buffer.byteLength(JSON.stringify(row.reviewSamples));
   if (partBytes + bytes > 5 * 1024 * 1024) flushPart();
   part[row.id] = row.reviewSamples; partBytes += bytes;
@@ -150,7 +151,7 @@ for (const row of validRows) {
 flushPart();
 const coverageCounts = { complete: 0, partial: 0, unavailable: 0 };
 for (const row of validRows) coverageCounts[row.reviewCoverage.status]++;
-const manifest = { schema: 'zhio-review-parts-v1', updatedAt: new Date().toISOString(), parts, coverage: coverageCounts, records: validRows.reduce((sum, row) => sum + row.collectedReviewCount, 0) };
+const manifest = { schema: 'zhio-review-parts-v1', updatedAt: new Date().toISOString(), parts, coverage: coverageCounts, records: validRows.reduce((sum, row) => sum + row.collectedReviewCount, 0), uniqueReviews: uniqueReviewIds.size };
 fs.writeFileSync(path.join(outDir, 'reviews.json'), JSON.stringify(manifest));
 output.reviewManifest = './data/zhio-technology/reviews.json';
 output.reviewMeta.collection = manifest;

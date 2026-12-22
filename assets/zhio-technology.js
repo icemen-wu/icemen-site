@@ -195,7 +195,7 @@
     const coverage = row.reviewCoverage || {};
     const count = (row.reviewSamples || []).length;
     const total = Number.isFinite(coverage.publicCount) ? coverage.publicCount : row.reviewCount;
-    return `已采集 ${count.toLocaleString()} / ${Number.isFinite(total) ? total.toLocaleString() : '未知'} 条 · ${coverage.status === 'complete' ? '完整' : count ? '待补齐' : '暂未获取'}`;
+    return `已采集 ${count.toLocaleString()} / ${Number.isFinite(total) ? total.toLocaleString() : '未知'} 条 · ${coverage.status === 'complete' ? '完整' : count ? '待补齐' : '暂未获取'}${coverage.reason ? ` · ${coverage.reason}` : ''}`;
   }
 
   function filteredReviews(ignoreTag = false) {
@@ -327,7 +327,7 @@
   }
 
   function exportCsv() {
-    const rows = state.rows; const headers = ['记录ID', '大板块', '品牌', '细分类', '类型', '标价EUR', '价格口径', '评论数', '评分', '预估销量', '销售额EUR', '链接标签', '评论标签', '评论正文样本', '标题', '中文买点', '优势与用途', '链接'];
+    const rows = state.rows; const headers = ['记录ID', '大板块', '品牌', '细分类', '类型', '标价EUR', '价格口径', '评论数', '评分', '预估销量', '销售额EUR', '链接标签', '评论标签', '筛选评论正文', '标题', '中文买点', '优势与用途', '链接'];
     const body = rows.map((row) => { const values = metricsFor(row); return [row.id, row.module, row.brand, row.category, row.type, row.price, row.starting ? 'ab起价' : '页面标价', values.count, values.rating, values.sales, values.revenue, (row.linkTags || []).join('；'), (row.reviewTags || []).join('；'), analytics.collectReviews([row], filters().reviewFrom, filters().reviewTo, state.productTag?.scope === 'review' ? state.productTag.value : '').map((review) => [review.date, review.title, review.body].filter(Boolean).join('：')).join(' | '), row.title, row.analysis?.selling, row.analysis?.advantage, row.href]; });
     const csv = [headers, ...body].map((line) => line.map((value) => `"${String(value ?? '').replace(/^[=+@-]/, "'$&").replace(/"/g, '""')}"`).join(',')).join('\r\n'); const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' }); const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `致欧科技_OTTO专题分析_${new Date().toISOString().slice(0, 10)}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
@@ -346,9 +346,9 @@
 
   async function init() {
     try {
-      const response = await fetch('./data/zhio-technology/catalog.json?v=20261222-fullreviews1', { cache: 'default' }); if (!response.ok) throw new Error('数据文件读取失败'); state.data = await response.json();
+      const response = await fetch('./data/zhio-technology/catalog.json?v=20261222-fullreviews2', { cache: 'default' }); if (!response.ok) throw new Error('数据文件读取失败'); state.data = await response.json();
       if (state.data.reviewManifest) {
-        const manifestResponse = await fetch(`${state.data.reviewManifest}?v=20261222-fullreviews1`);
+        const manifestResponse = await fetch(`${state.data.reviewManifest}?v=20261222-fullreviews2`);
         if (!manifestResponse.ok) throw new Error('评论目录读取失败');
         const manifest = await manifestResponse.json(); let loaded = 0;
         const parts = await Promise.all(manifest.parts.map(async (file) => {
@@ -360,7 +360,8 @@
         state.data.rows.forEach((row) => { row.reviewSamples = records[row.id] || []; });
       }
       setOptions($('module'), state.data.modules.map((item) => item.name), '全部大板块'); setOptions($('brand'), state.data.brands, '全部品牌'); updateCategoryOptions();
-      $('source-date').textContent = state.data.sourceDate; $('snapshot-date').textContent = `数据快照 ${state.data.dataSnapshot}`; $('refresh-date').textContent = `分析与首图 ${state.data.revisedAt}`; $('coverage-note').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接 · ${state.data.totals.modules} 个大板块 · ${state.data.totals.categories} 个分析品类 · 评分/评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条，${state.data.totals.ratingMissing.toLocaleString()} 条待补 · 已采集评论覆盖 ${state.data.reviewMeta?.sampleCoverage || 0} 个链接`; $('loading').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接，评分/评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条，已加载 ${state.data.reviewMeta?.collection?.records?.toLocaleString() || 0} 条商品评论记录，${state.data.reviewMeta?.collection?.coverage?.complete || 0} 个商品已完整采集，${state.data.reviewMeta?.collection?.coverage?.partial || 0} 个待补齐，数据来源日期 ${state.data.sourceDate}。`;
+      $('reviews-updated').textContent = state.data.reviewMeta?.collection?.updatedAt ? `评论更新 ${new Date(state.data.reviewMeta.collection.updatedAt).toLocaleString('zh-CN', { hour12: false })}` : '';
+      $('source-date').textContent = state.data.sourceDate; $('snapshot-date').textContent = `数据快照 ${state.data.dataSnapshot}`; $('refresh-date').textContent = `分析与首图 ${state.data.revisedAt}`; $('coverage-note').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接 · ${state.data.totals.modules} 个大板块 · ${state.data.totals.categories} 个分析品类 · 评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条 · 评分覆盖 ${state.data.totals.ratingAvailable.toLocaleString()} 条 · 已采集评论覆盖 ${state.data.reviewMeta?.sampleCoverage || 0} 个链接`; $('loading').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接，评分/评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条，已加载 ${state.data.reviewMeta?.collection?.uniqueReviews?.toLocaleString() || 0} 条去重评论（${state.data.reviewMeta?.collection?.records?.toLocaleString() || 0} 条商品关联记录），${state.data.reviewMeta?.collection?.coverage?.complete || 0} 个商品已完整采集，${state.data.reviewMeta?.collection?.coverage?.partial || 0} 个待补齐，${state.data.reviewMeta?.collection?.coverage?.unavailable || 0} 个暂未获取，源工作簿日期 ${state.data.sourceDate}。`;
       setOptions($('reviews-tag'), [...new Set(state.data.rows.flatMap((row) => (row.reviewSamples || []).flatMap(reviewTags)))].sort((a,b) => a.localeCompare(b,'zh')), '全部标签'); bind(); bindAnalytics(); bindProductExplorer(); render();
     } catch (error) { $('loading').classList.add('error'); $('loading').textContent = `加载失败：${error.message}`; }
   }
