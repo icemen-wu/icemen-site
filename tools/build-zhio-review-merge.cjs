@@ -16,32 +16,35 @@ const topicRules = [
 function tagsFor(item) {
   const text = `${item.title || ''} ${item.body || ''}`;
   const tags = topicRules.filter(([, re]) => re.test(text)).map(([label]) => label);
-  if (!item.body && item.stars) tags.push('仅评分无正文');
+  if (!item.body && !item.title && item.stars) tags.push('仅评分无正文');
   return [...new Set(tags)];
 }
-const map = {};
-for (const file of files) {
-  let data; try { data = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')); } catch (_) { continue; }
-  const allItems = Array.isArray(data.items) ? data.items : [];
-  const byProduct = new Map();
-  for (const item of allItems) {
-    for (const id of [item.collectionProductId, item.productId, ...(item.targetIds || []), data.productId, path.basename(file, '.json')]) {
-      if (!id) continue;
-      const key = String(id).toUpperCase();
-      if (!byProduct.has(key)) byProduct.set(key, []);
-      byProduct.get(key).push(item);
-    }
+const fallbackDirs = process.argv.slice(4).filter((arg) => arg.startsWith('--fallback=')).map((arg) => arg.slice(11));
+const candidates = new Map();
+for (const sourceDir of [...fallbackDirs, dir]) {
+  if (!fs.existsSync(sourceDir)) continue;
+  for (const file of fs.readdirSync(sourceDir).filter((name) => name.endsWith('.json'))) {
+    let data; try { data = JSON.parse(fs.readFileSync(path.join(sourceDir, file), 'utf8')); } catch (_) { continue; }
+    if (!data.identityEvidence?.verified) continue;
+    const id = String(data.productId || path.basename(file, '.json')).toUpperCase();
+    const previous = candidates.get(id);
+    const rank = (item) => (item.coverage === 'complete' ? 10000000 : 0) + (item.items || []).length;
+    if (!previous || rank(data) >= rank(previous)) candidates.set(id, data);
   }
-  for (const [key, items] of byProduct) {
-    const unique = [...new Map(items.map((item) => [item.id || `${item.date}-${item.body}`, item])).values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || ''))).slice(0, 30);
-    if (!unique.length) continue;
-    const samples = unique.map((item) => ({ date: item.date || '', dateText: item.dateText || '', stars: Number.isFinite(Number(item.stars)) ? Number(item.stars) : null, title: item.title || '', body: item.body || '', city: item.city || '', author: item.author || '', seller: item.seller || '', bodyStatus: item.bodyStatus || '', reviewTags: tagsFor(item) }));
-    const hasBody = samples.some((item) => item.body);
-    const topicTags = [...new Set(samples.flatMap((item) => item.reviewTags || []))];
-    const linkTags = [hasBody ? '有评论正文' : '仅评分无正文', '评论样本已抓取'];
-    map[key] = { reviewSamples: samples, reviewTopicTags: topicTags, linkTags };
+}
+const map = {}, priority = {};
+for (const [id, data] of candidates) {
+  const unique = [...new Map((data.items || []).map((item) => [item.id || JSON.stringify([item.date, item.author, item.title, item.body]), item])).values()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  const samples = unique.map((item) => ({ id: item.id || '', date: item.date || '', dateText: item.dateText || '', stars: Number.isFinite(Number(item.stars)) ? Number(item.stars) : null, title: item.title || '', body: item.body || '', city: item.city || '', author: item.author || '', seller: item.seller || '', bodyStatus: item.bodyStatus || '', reviewTags: tagsFor(item) }));
+  const complete = data.coverage === 'complete' && samples.length === data.publicCount && data.paginationComplete === true;
+  const coverage = { status: complete ? 'complete' : samples.length ? 'partial' : 'unavailable', collected: samples.length, publicCount: data.publicCount ?? null, pages: data.pages?.length || 0, expectedPages: data.fullPageCount || data.pageCount || null, updatedAt: data.completedAt || data.attemptedAt || '' };
+  const linkTags = [samples.some((item) => item.body || item.title) ? '有评论正文' : '仅评分无正文', complete ? '评论已完整采集' : '评论待补齐'];
+  const value = { reviewSamples: samples, reviewTopicTags: [...new Set(samples.flatMap((item) => item.reviewTags))], linkTags, reviewCoverage: coverage, publicCount: data.publicCount ?? null, rating: data.rating ?? null };
+  for (const alias of [id, data.collectionProductId, data.offerId].filter(Boolean).map((key) => String(key).toUpperCase())) {
+    const score = (alias === id ? 100000000 : 0) + (complete ? 10000000 : 0) + samples.length;
+    if (priority[alias] === undefined || score >= priority[alias]) { map[alias] = value; priority[alias] = score; }
   }
 }
 fs.mkdirSync(path.dirname(out), { recursive: true });
 fs.writeFileSync(out, JSON.stringify(map));
-console.log(JSON.stringify({ files: files.length, products: Object.keys(map).length, out }, null, 2));
+console.log(JSON.stringify({ targets: candidates.size, products: Object.keys(map).length, complete: [...candidates.values()].filter((item) => item.coverage === 'complete').length, out }, null, 2));

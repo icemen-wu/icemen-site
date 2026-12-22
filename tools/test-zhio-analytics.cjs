@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { collectReviews, aggregate, periodKey, matchesProductTag, tooltipPosition } = require('../assets/zhio-analytics.js');
+const { collectReviews, aggregate, periodKey, matchesProductTag, productMetrics, tooltipPosition } = require('../assets/zhio-analytics.js');
 
 test('date filtering applies to individual reviews, including shared offer samples', () => {
   const shared = { date: '2026-12-21', stars: 5, author: 'A', body: 'Good', city: 'Berlin' };
@@ -53,4 +53,14 @@ test('tooltip tracks both cursor axes and flips inside viewport edges', () => {
   const mobile = tooltipPosition(300, 650, 225, 140, 320, 680);
   assert.ok(mobile.left >= 8 && mobile.left + 225 <= 312);
   assert.ok(mobile.top >= 8 && mobile.top + 140 <= 672);
+});
+
+test('product columns switch from public totals to the same date and tag selection', () => {
+  const row = { price: 12.5, reviewCount: 358, rating: 4.5, estimatedSales: 7160, salesAmount: 89500,
+    reviewSamples: [{ id: '1', date: '2026-12-20', stars: 5, reviewTags: ['质量/做工'] }, { id: '2', date: '2026-12-21', stars: 3, reviewTags: ['质量/做工'] }, { id: '3', date: '2026-12-21', stars: 1, reviewTags: ['尺寸/空间'] }] };
+  assert.equal(productMetrics(row).count, 358);
+  assert.deepEqual(productMetrics(row, '2026-12-21', '2026-12-21'), { count: 2, rating: 2, sales: 40, revenue: 500, scoped: true });
+  assert.deepEqual(productMetrics(row, '2026-12-21', '', '质量/做工'), { count: 1, rating: 3, sales: 20, revenue: 250, scoped: true });
+  assert.deepEqual(productMetrics(row, '2026-12-22'), { count: 0, rating: null, sales: 0, revenue: 0, scoped: true });
+  assert.equal(collectReviews([row]).length, 3, 'single product all-comments source remains independent of global selection');
 });

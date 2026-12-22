@@ -139,7 +139,7 @@ def collect(product_id):
   consecutive_transport_errors=consecutive_transport_errors+1 if transport else 0
   if consecutive_transport_errors>=args.failure_limit:stop.set()
   done+=1;progress={'date':today,'targets':len(targets),'attempted':done,'notAttempted':len(targets)-done,'stoppedForTransportFailure':stop.is_set(),'updatedAt':now()}
-  temp=root/'progress.tmp';temp.write_text(json.dumps(progress),encoding='utf8');temp.replace(root/'progress.json')
+  temp=root/f'progress-{os.getpid()}.tmp';temp.write_text(json.dumps(progress),encoding='utf8');temp.replace(root/'progress.json')
   print(json.dumps({'productId':product_id,'status':result['status'],'coverage':result['coverage'],'count':result.get('records'),'public':result.get('publicCount'),'pages':len(result['pages']),'error':result['errors'][:1],**progress},ensure_ascii=True),flush=True)
  return result
 
