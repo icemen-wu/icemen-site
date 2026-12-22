@@ -14,3 +14,7 @@
 
 .target-picker{position:relative;min-width:260px;max-width:520px;flex:2}.target-picker input{display:block;width:100%;margin-top:4px;padding:8px;border:1px solid var(--line);border-radius:7px}.target-options{position:absolute;z-index:10;top:65px;left:0;right:0;background:white;border:1px solid var(--line);box-shadow:0 6px 20px #18243b22;max-height:300px;overflow:auto;border-radius:8px}.target-options button{display:block;width:100%;text-align:left;font-size:12px;border:0;border-radius:0;padding:8px 10px}.target-options button[aria-selected=true]{background:#e8eeff}.target-options p{padding:8px;font-size:11px}.target-picker .chips{margin-top:5px}.target-picker .chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.target-picker small{font-size:10px;color:var(--muted)}
 .product-table .summary-row td{background:#eef3ff;border-top:2px solid #cbd8ff}.product-table .summary-row strong{font-size:13px}
+
+/* Keep the active filter summary visible while scrolling the analysis. */
+.active-filters:not(:empty){position:sticky;top:0;z-index:30;align-self:stretch;padding:10px 12px;background:rgba(255,255,255,.96);border:1px solid #dbe4f4;border-radius:10px;box-shadow:0 6px 18px rgba(24,36,59,.12);backdrop-filter:blur(8px)}
+
