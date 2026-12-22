@@ -83,6 +83,7 @@ function route(request) {
     '/api/health': 'GET',
     '/api/login': 'POST',
     '/api/session': 'GET',
+    '/api/module-session': 'GET',
     '/api/market/translate': 'POST',
     '/api/market/translate-batch': 'POST',
     '/api/market/module-translate-batch': 'POST',
@@ -290,7 +291,10 @@ export class AuthState {
       const validated = this.queue.then(async () => {
         await this.ready;
         route(request);
-        await this.session(request);
+        const access = await this.knowledgeAccess(request);
+        if (access.module && request.method === 'POST' && new URL(request.url).pathname !== '/api/knowledge/translate') {
+          throw new ApiError(403, 'knowledge_read_only', '公开文档库仅允许阅读、搜索、下载和翻译；资料管理请使用工作台登录。');
+        }
         if (!this.env.OTTO_KNOWLEDGE) throw new ApiError(503, 'knowledge_not_configured', '知识库服务尚未配置。');
         return this.env.OTTO_KNOWLEDGE.get(this.env.OTTO_KNOWLEDGE.idFromName('otto-helpdesk'));
       });
@@ -386,6 +390,19 @@ export class AuthState {
     } catch (_) { return false; }
   }
 
+  async knowledgeAccess(request) {
+    try {
+      await this.session(request);
+      return { module: false };
+    } catch (_) {
+      const authorization = request.headers.get('Authorization') || '';
+      const match = /^Bearer ([A-Za-z0-9_.-]+)$/.exec(authorization);
+      const saved = await this.ctx.storage.get('workspace-module-passwords');
+      if (!match || !await this.verifyModuleToken('otto-knowledge', match[1], saved?.revision || 0)) throw invalidSession();
+      return { module: true };
+    }
+  }
+
   async session(request) {
     const authorization = request.headers.get('Authorization') || '';
     const match = /^Bearer ([A-Za-z0-9_.-]+)$/.exec(authorization);
@@ -421,7 +438,7 @@ export class AuthState {
       return handleModulePasswords(request, this.ctx, {
         readJson:value=>readJson(value, 8192), fail:(status,code,message)=>{throw new ApiError(status,code,message);},
         json:(data,status=200)=>jsonResponse(request,data,status), session:requestValue=>this.session(requestValue),
-        makeToken:(moduleId,revision)=>this.makeModuleToken(moduleId,revision),
+        makeToken:async(moduleId,revision)=>({token:await this.makeModuleToken(moduleId,revision),expiresAt:Date.now()+SESSION_MS}),
         verifyToken:(moduleId,value,revision)=>this.verifyModuleToken(moduleId,value,revision),
       });
     }
@@ -511,6 +528,15 @@ export class AuthState {
     if (pathname === '/api/session') {
       const session = await this.session(request);
       return jsonResponse(request, { ok: true, expiresAt: session.expiresAt });
+    }
+    if (pathname === '/api/module-session') {
+      const moduleId = new URL(request.url).searchParams.get('moduleId');
+      if (moduleId !== 'otto-knowledge') throw new ApiError(403, 'invalid_module', '模块标识无效。');
+      const saved = await this.ctx.storage.get('workspace-module-passwords');
+      const authorization = request.headers.get('Authorization') || '';
+      const match = /^Bearer ([A-Za-z0-9_.-]+)$/.exec(authorization);
+      if (!match || !await this.verifyModuleToken(moduleId, match[1], saved?.revision || 0)) throw invalidSession();
+      return jsonResponse(request, { ok: true, moduleId });
     }
     if (pathname === '/api/login') {
       const key = this.rateKey(request);
