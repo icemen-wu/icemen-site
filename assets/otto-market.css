@@ -23,3 +23,7 @@
 header{position:sticky;top:0;z-index:40}
 .active-filters:not(:empty){top:66px}
 
+
+.active-filters.filter-fixed{position:fixed;top:66px;z-index:60;margin:0}
+.active-filters-spacer{min-height:0}
+
