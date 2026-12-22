@@ -21,7 +21,7 @@
 
 `GET/POST /api/otto/operations` 使用原有 AuthState Durable Object，前缀 `otto:operations:v1:`，单独保存配置、每条建议、事件及索引。规则采用 revision 并发检查，过期修改返回 409。AuthState 原有请求队列串行处理。
 
-原 analytics 专属链接只允许读取运营数据，不获得规则维护权限。工作台登录会话通过 `POST /api/otto/operations/access` 获取独立的 8 小时 `operations_` 凭据，仅用于运营协作接口；不能访问会话、文件管理等接口，修改口令后随版本失效。新标签页将运营凭据放入 sessionStorage 并从地址移除；“复制专属链接”只复制原只读访问权限。
+模块专属链接统一在工作台「设置 → 管理模块」中生成，可按模块选择有效期；模块页面右上角不提供分享入口。链接只授予对应模块的读取范围，不能访问工作台会话、文件管理或其他模块。运营工作台仍通过 `POST /api/otto/operations/access` 获取独立的 8 小时 `operations_` 凭据，仅用于运营协作接口；修改工作台口令后随版本失效。
 
 公司当前共用工作台权限，处理记录不冒充个人审计日志；尚无员工身份、角色管理和员工级操作归属。
 

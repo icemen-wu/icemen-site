@@ -12,7 +12,7 @@ async function hash(password, salt) {
 function same(a, b) { if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let n=0; for(let i=0;i<a.length;i++) n|=a.charCodeAt(i)^b.charCodeAt(i); return n===0; }
 function id(value, fail) { if (typeof value !== 'string' || !ID.test(value)) fail(400, 'invalid_module', '模块标识无效。'); return value; }
 function publicState(saved) { return {revision:saved?.revision||0, items:Object.fromEntries(Object.entries(saved?.items||{}).map(([key,value])=>[key,{protected:true,updatedAt:value.updatedAt}]))}; }
-export async function handleModulePasswords(request, ctx, {readJson, fail, json, session, makeToken, verifyToken}) {
+export async function handleModulePasswords(request, ctx, {readJson, fail, json, session, makeToken, verifyToken, makeShareToken, verifyShareToken}) {
   const path = new URL(request.url).pathname;
   if (path === '/api/module-passwords' && request.method === 'GET') {
     await session(request); return json(publicState(await ctx.storage.get(STORE)));
@@ -29,8 +29,21 @@ export async function handleModulePasswords(request, ctx, {readJson, fail, json,
     }
     const next = {revision:(saved.revision||0)+1,items}; await ctx.storage.put(STORE,next); return json(publicState(next));
   }
+  if (path === '/api/module-share' && request.method === 'POST') {
+    await session(request);
+    const body = await readJson(request), moduleId = id(body.moduleId, fail), days = Number(body.days);
+    if (!Number.isInteger(days) || days < 1 || days > 3650) fail(400, 'invalid_share_expiry', '专属链接有效期须为 1–3650 天。');
+    const saved = await ctx.storage.get(STORE), issued = await makeShareToken(moduleId, saved?.revision || 0, days);
+    return json({moduleId,token:issued.token,expiresAt:issued.expiresAt,days});
+  }
   if (path === '/api/module-password/access' && request.method === 'POST') {
     const body = await readJson(request), moduleId = id(body.moduleId, fail), saved = await ctx.storage.get(STORE), entry = saved?.items?.[moduleId];
+    const share = typeof body.share === 'string' ? await verifyShareToken(moduleId, body.share, saved?.revision || 0) : false;
+    if (share) {
+      const issued = await makeToken(moduleId, saved?.revision || 0, share.expiresAt);
+      return json({allowed:true,protected:!!entry,token:issued.token,expiresAt:issued.expiresAt});
+    }
+    if (body.requirePassword && !entry) fail(401, 'module_password_required', '专属链接已过期；该模块未设置模块口令，请从工作台生成新的专属链接。');
     if (!entry) {
       const issued = await makeToken(moduleId, saved?.revision || 0);
       return json({allowed:true,protected:false,token:issued.token,expiresAt:issued.expiresAt});

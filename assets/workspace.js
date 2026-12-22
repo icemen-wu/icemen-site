@@ -73,12 +73,20 @@
       const mode=document.createElement('select'); mode.dataset.moduleMode=''; mode.setAttribute('aria-label',item.name+'访问方式'); mode.innerHTML='<option value="public">公开访问（无口令）</option><option value="protected">需要口令</option>'; mode.value=protectedModule?'protected':'public';
       const input=document.createElement('input'); input.type='password'; input.maxLength=64; input.autocomplete='new-password'; input.dataset.modulePassword=''; input.placeholder=protectedModule?'输入新口令；留空保持原口令':'设置口令（留空保持公开）'; input.disabled=!protectedModule;
       mode.onchange=()=>{input.disabled=mode.value!=='protected';if(mode.value==='public')input.value='';};
-      row.append(title,mode,input);list.append(row);
+      const share=make('div','module-share-controls');
+      const days=document.createElement('select'); days.dataset.shareDays=''; days.setAttribute('aria-label',item.name+'专属链接有效期'); for(const value of [1,7,30,60,90,180,365]){const option=document.createElement('option');option.value=String(value);option.textContent=value+' 天';if(value===30)option.selected=true;days.append(option);}
+      const generate=make('button','secondary-button','生成专属链接');generate.type='button';
+      const output=document.createElement('input');output.type='text';output.readOnly=true;output.placeholder='生成后显示专属链接';output.dataset.shareLink='';
+      const copy=make('button','secondary-button','复制');copy.type='button';copy.disabled=true;
+      const status=make('small','share-status','链接到期后需重新验证模块口令');
+      generate.onclick=async()=>{generate.disabled=true;copy.disabled=true;status.textContent='正在生成…';try{const result=await requestApi('/api/module-share',{moduleId:item.id,days:Number(days.value)});const url=new URL(item.path,location.origin+'/');url.hash='share='+result.token;output.value=url.href;copy.disabled=false;status.textContent='有效期至 '+new Date(result.expiresAt).toLocaleString('zh-CN',{hour12:false});}catch(error){status.textContent=error.message||'生成失败，请重试。';}finally{generate.disabled=false;}};
+      copy.onclick=async()=>{if(!output.value)return;try{await navigator.clipboard.writeText(output.value);status.textContent='专属链接已复制。';}catch{output.focus();output.select();status.textContent='请手动复制已选中的链接。';}};
+      share.append(days,generate,output,copy,status);row.append(title,mode,input,share);list.append(row);
     }
   }
   async function openModulePasswords() {
     if (!unlocked) return; const dialog=$('module-password-dialog'); $('module-password-feedback').textContent='正在读取模块状态…'; $('module-password-save').disabled=true;
-    try { await loadModulePasswordState(); renderModulePasswordRows(); $('module-password-feedback').textContent='公开访问表示无需口令；设置口令后，模块链接会先显示验证页。'; dialog.showModal(); }
+    try { await loadModulePasswordState(); renderModulePasswordRows(); $('module-password-feedback').textContent='在这里设置模块访问方式和口令；选择有效期后即可生成专属链接。'; dialog.showModal(); }
     catch(error){ $('module-password-feedback').textContent=error.message; if(error.status===401)lock('登录已过期，请重新进入。'); }
     finally { $('module-password-save').disabled=false; }
   }
@@ -91,7 +99,7 @@
         const body={moduleId:row.dataset.moduleId}; if(mode==='public')body.password=''; else if(input.value)body.password=input.value;
         const result=await requestApi('/api/module-passwords',body); modulePasswordState=result;
       }
-      $('module-password-feedback').textContent='模块口令已保存。清空为公开访问后，新的链接访问无需输入口令。'; dialog.close();
+      $('module-password-feedback').textContent='模块设置已保存。清空为公开访问后，新的链接访问无需输入口令。'; dialog.close();
     } catch(error){ $('module-password-feedback').textContent=error.message; if(error.status===401)lock('登录已过期，请重新进入。'); }
     finally {button.disabled=false;dialog.removeAttribute('aria-busy');}
   }
