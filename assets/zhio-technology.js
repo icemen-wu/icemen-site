@@ -70,20 +70,56 @@
 
   function filteredRows() {
     const f = filters();
-    return state.data.rows.filter((row) => {
+    const rows = state.data.rows.filter((row) => {
       const price = Number(row.price);
       const selectedMetrics = metricsFor(row);
       const samples = row.reviewSamples || [];
       const reviewDateMatch = (!f.reviewFrom && !f.reviewTo) || samples.some((review) => review.date && (!f.reviewFrom || review.date >= f.reviewFrom) && (!f.reviewTo || review.date <= f.reviewTo));
       return analytics.matchesProductTag(row, state.productTag, f.reviewFrom, f.reviewTo) && (!f.module || row.module === f.module) && (!f.brand || row.brand === f.brand) && (!f.category || row.category === f.category) && (!f.query || rowText(row).includes(f.query)) && (!Number.isFinite(f.min) || price >= f.min) && (!Number.isFinite(f.max) || price <= f.max) && (!Number.isFinite(f.minReviews) || (Number.isFinite(selectedMetrics.count) && selectedMetrics.count >= f.minReviews)) && (!Number.isFinite(f.minRating) || (Number.isFinite(selectedMetrics.rating) && selectedMetrics.rating >= f.minRating)) && reviewDateMatch;
-    }).sort((a, b) => {
-      const sort = $('sort').value;
-      if (sort === 'price-desc') return (Number(b.price) || 0) - (Number(a.price) || 0);
-      if (sort === 'price-asc') return (Number(a.price) || 0) - (Number(b.price) || 0);
-      if (sort === 'brand-asc') return String(a.brand).localeCompare(String(b.brand), 'zh');
-      if (sort === 'category-asc') return String(a.category).localeCompare(String(b.category), 'zh');
-      return String(a.id).localeCompare(String(b.id), 'en', { numeric: true });
     });
+    const sort = productSort();
+    return analytics.sortProductRows(rows, sort.key, sort.direction, metricsFor);
+  }
+
+  const productSortFields = [
+    ['title', '产品', false], ['brand', '品牌 · 细分类', false], ['category', '细分类', false], ['module', '大板块', false],
+    ['price', '标价 EUR', true], ['reviews', '评论数', true], ['rating', '评分', true],
+    ['sales', '预估销量', true], ['revenue', '销售额 EUR', true], ['selling', '卖点与分析', false]
+  ];
+
+  function productSort() {
+    const value = $('sort').value;
+    if (value === 'count-desc') return { key: 'id', direction: 'asc' };
+    const split = value.lastIndexOf('-');
+    return { key: value.slice(0, split), direction: value.slice(split + 1) };
+  }
+
+  function updateProductSortHeaders() {
+    const selected = productSort();
+    document.querySelectorAll('[data-product-sort]').forEach((button) => {
+      const key = button.dataset.productSort;
+      const active = selected.key === key;
+      const initial = productSortFields.find(([field]) => field === key)?.[2] ? 'desc' : 'asc';
+      const shown = active ? selected.direction : initial;
+      const next = active ? selected.direction === 'asc' ? 'desc' : 'asc' : initial;
+      const label = button.querySelector('.sort-label').textContent;
+      button.querySelector('.sort-arrow').textContent = shown === 'asc' ? '↑' : '↓';
+      button.closest('th').setAttribute('aria-sort', active ? shown === 'asc' ? 'ascending' : 'descending' : 'none');
+      button.classList.toggle('sorted', active);
+      button.setAttribute('aria-label', `${label}${active ? `，当前${shown === 'asc' ? '升序' : '降序'}` : ''}；点击${next === 'asc' ? '升序' : '降序'}排列`);
+      button.title = `${active ? `当前${shown === 'asc' ? '升序' : '降序'}；` : ''}点击${next === 'asc' ? '升序' : '降序'}排列`;
+    });
+  }
+
+  function bindProductSorting() {
+    $('sort').innerHTML = '<option value="count-desc">默认顺序</option>' + productSortFields.flatMap(([key, label]) => ['asc','desc'].map((direction) => `<option value="${key}-${direction}">${escapeHtml(label)}${direction === 'asc' ? '升序 ↑' : '降序 ↓'}</option>`)).join('');
+    document.querySelectorAll('[data-product-sort]').forEach((button) => button.addEventListener('click', () => {
+      const current = productSort(), key = button.dataset.productSort;
+      const direction = current.key === key ? current.direction === 'asc' ? 'desc' : 'asc' : productSortFields.find(([field]) => field === key)?.[2] ? 'desc' : 'asc';
+      $('sort').value = `${key}-${direction}`;
+      state.rows = analytics.sortProductRows(state.rows, key, direction, metricsFor);
+      state.page = 1; renderProducts(state.rows); renderActiveFilters();
+    }));
   }
 
   function updateCategoryOptions() {
@@ -320,7 +356,7 @@
     $('reviews-product-filter').addEventListener('click', (event) => { if (event.target.closest('#clear-review-product')) { state.reviewProduct = ''; state.reviewPage = 1; renderReviews(); } });
     window.addEventListener('scroll', () => document.querySelectorAll('.line-tooltip').forEach((tooltip) => { tooltip.hidden = true; }), { passive: true });
     window.addEventListener('resize', () => document.querySelectorAll('.line-tooltip').forEach((tooltip) => { tooltip.hidden = true; }));
-    bindProductColumnWidths();
+    bindProductColumnWidths(); bindProductSorting();
   }
 
   function renderReviewPreview(detail, limit = 10) {
@@ -344,7 +380,7 @@
     const apply = () => { columns.forEach((column, i) => column.style.width = `${widths[i]}px`); table.style.width = `${widths.reduce((sum, value) => sum + value, 0)}px`; };
     const save = () => { try { localStorage.setItem(storageKey, JSON.stringify(widths)); } catch (_) { /* Keep resizing available without storage. */ } };
     table.querySelectorAll('th').forEach((header, index) => {
-      const handle = document.createElement('span'); handle.className = 'column-resizer'; handle.tabIndex = 0; handle.setAttribute('role', 'separator'); handle.setAttribute('aria-orientation', 'vertical'); handle.setAttribute('aria-label', `调整${header.textContent}列宽`); handle.title = '拖动调整列宽；双击恢复此列；方向键微调';
+      const handle = document.createElement('span'); handle.className = 'column-resizer'; handle.tabIndex = 0; handle.setAttribute('role', 'separator'); handle.setAttribute('aria-orientation', 'vertical'); handle.setAttribute('aria-label', `调整${header.querySelector('.sort-label')?.textContent || header.textContent}列宽`); handle.title = '拖动调整列宽；双击恢复此列；方向键微调';
       const update = (value) => { widths[index] = Math.max(minimums[index], Math.min(900, value)); apply(); handle.setAttribute('aria-valuenow', String(Math.round(widths[index]))); };
       handle.setAttribute('aria-valuemin', minimums[index]); handle.setAttribute('aria-valuemax', '900'); handle.setAttribute('aria-valuenow', widths[index]);
       handle.addEventListener('pointerdown', (event) => {
@@ -379,13 +415,14 @@
     const scoped = Boolean(filters().reviewFrom || filters().reviewTo || state.productTag?.scope === 'review');
     $('result-count').textContent = `当前筛选 ${rows.length.toLocaleString()} 条 · ${scoped ? '评论数、评分、预估销量与销售额按筛选内已采集评论计算' : '数值为所选商品的公开累计数据'}；采集完整度见各商品标注`;
     document.querySelectorAll('.product-table [data-metric-heading]').forEach((head) => { head.textContent = `${scoped ? '筛选' : '累计'}${head.dataset.metricHeading}`; });
+    updateProductSortHeaders();
     $('product-table').innerHTML = list.map((row) => { const values = metricsFor(row); const analysis = row.analysis || {}; const detail = [analysis.selling, analysis.advantage, analysis.use].filter(Boolean).join('；'); const tags = productTagGroups(row); const f = filters(); const reviews = analytics.productReviewSource(row, 'filtered', f.reviewFrom, f.reviewTo, state.productTag?.scope === 'review' ? state.productTag.value : '');  const reviewHtml = reviews.length ? `<details class="review-details" data-preview-product="${escapeHtml(row.id)}"><summary>筛选内评论 ${reviews.length} 条 · 展开预览</summary><div class="review-preview"></div></details>` : '<span class="muted">当前筛选暂无评论</span>'; return `<tr><td><img class="product-img" src="${escapeHtml(row.image || '')}" alt="${escapeHtml(row.brand || '')}" loading="lazy" onerror="this.removeAttribute('src');this.alt='暂无主图';"></td><td><div class="product-title" title="${escapeHtml(row.title)}">${escapeHtml(row.title || '未命名产品')}</div><div class="product-sub">${escapeHtml(row.id)} · ${escapeHtml(row.type || '')}</div></td><td>${escapeHtml(row.brand || '未标注')}<div class="product-sub">${escapeHtml(row.category || '未分类')}</div></td><td>${escapeHtml(row.module)}</td><td class="num">${money(row.price)}<div class="product-sub">${escapeHtml(row.starting ? 'ab 起价' : '页面标价')}</div></td><td class="num">${Number.isFinite(values.count) ? values.count.toLocaleString() : '待补'}</td><td class="num">${Number.isFinite(values.rating) ? `${values.rating.toFixed(2)} / 5` : '待补'}</td><td class="num">${Number.isFinite(values.sales) ? values.sales.toLocaleString() : '待补'}</td><td class="num">${Number.isFinite(values.revenue) ? money(values.revenue) : '待补'}</td><td>${tags}</td><td><button type="button" class="view-product-reviews" data-product-reviews="${escapeHtml(row.id)}">查看此商品全部评论（${(row.reviewSamples || []).length}） →</button><p class="review-coverage">${escapeHtml(coverageText(row))}</p><button type="button" class="view-product-reviews filtered-review-button" data-product-reviews="${escapeHtml(row.id)}" data-review-scope="filtered">查看筛选内评论（${reviews.length.toLocaleString()}） →</button>${reviewHtml}</td><td class="selling">${detail ? `<strong>${escapeHtml(analysis.selling || '')}</strong><br>${escapeHtml([analysis.advantage, analysis.use].filter(Boolean).join('；'))}` : '—'}</td><td><a class="source-link" href="${escapeHtml(row.href)}" target="_blank" rel="noopener noreferrer">打开 OTTO ↗</a></td></tr>`; }).join('') || '<tr><td colspan="13" class="muted">当前筛选暂无产品。</td></tr>';
     $('page-info').textContent = `${state.page} / ${pages}`; $('prev').disabled = state.page <= 1; $('next').disabled = state.page >= pages;
   }
 
   function render() {
     state.metrics = new Map();
-    const rows = filteredRows(); state.rows = rows; const f = filters(); state.reviews = analytics.collectReviews(rows, f.reviewFrom, f.reviewTo, state.productTag?.scope === 'review' ? state.productTag.value : ''); state.reviewPage = 1; renderKpis(rows); renderCharts(rows); renderTrend(); renderCategoryTable(rows); renderReviewTagSummary(rows); renderModuleTable(rows); renderBrandBenchmark(rows); renderProducts(rows); if (document.querySelector('[data-panel="reviews"]').classList.contains('active')) renderReviews();
+    const rows = filteredRows(); state.rows = rows; const f = filters(); const selectedIds = new Set(rows.map((row) => row.id)); state.reviews = analytics.collectReviews(state.data.rows.filter((row) => selectedIds.has(row.id)), f.reviewFrom, f.reviewTo, state.productTag?.scope === 'review' ? state.productTag.value : ''); state.reviewPage = 1; renderKpis(rows); renderCharts(rows); renderTrend(); renderCategoryTable(rows); renderReviewTagSummary(rows); renderModuleTable(rows); renderBrandBenchmark(rows); renderProducts(rows); if (document.querySelector('[data-panel="reviews"]').classList.contains('active')) renderReviews();
     renderActiveFilters();
     const reviews = rows.map((row) => metricsFor(row).count).filter(Number.isFinite); const revenue = rows.map((row) => metricsFor(row).revenue).filter(Number.isFinite).reduce((sum, value) => sum + value, 0); $('filter-summary').textContent = `已筛选 ${rows.length.toLocaleString()} 条产品链接 · ${new Set(rows.map((row) => row.module)).size} 个大板块 · ${new Set(rows.map((row) => row.category)).size} 个细分类 · 评论数 ${reviews.reduce((sum, value) => sum + value, 0).toLocaleString()} · 预估销量 ${(reviews.reduce((sum, value) => sum + value, 0) * 20).toLocaleString()} · 销售额 ${money(revenue)}`;
   }
