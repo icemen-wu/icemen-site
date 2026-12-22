@@ -1,0 +1,56 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { collectReviews, aggregate, periodKey, matchesProductTag, tooltipPosition } = require('../assets/zhio-analytics.js');
+
+test('date filtering applies to individual reviews, including shared offer samples', () => {
+  const shared = { date: '2026-12-21', stars: 5, author: 'A', body: 'Good', city: 'Berlin' };
+  const rows = [{ price: 10, reviewSamples: [{ ...shared, date: '2026-12-20' }, shared] }, { price: 11, reviewSamples: [shared] }];
+  const reviews = collectReviews(rows, '2026-12-21', '2026-12-21');
+  assert.equal(reviews.length, 1);
+  assert.deepEqual(aggregate(reviews), [{ date: '2026-12-21', reviews: 1, sales: 20, revenue: 200, unpriced: 0 }]);
+});
+
+test('day gaps are filled and a single day remains a valid point', () => {
+  const reviews = [{ date: '2026-12-01', row: { price: 15 } }, { date: '2026-12-03', row: { price: null } }];
+  const list = aggregate(reviews, 'day', '2026-12-01', '2026-12-03');
+  assert.equal(list.length, 3);
+  assert.equal(list[1].reviews, 0);
+  assert.equal(list[2].unpriced, 1);
+  assert.equal(aggregate(reviews, 'day', '2026-12-01', '2026-12-01').length, 1);
+  assert.deepEqual(aggregate(reviews, 'day', '2026-12-04', '2026-12-01'), []);
+});
+
+test('calendar week, month and year rollovers aggregate without truncating periods', () => {
+  assert.equal(periodKey('2027-01-03', 'week'), '2026-12-28');
+  const reviews = [{ date: '2026-12-31', row: { price: 10 } }, { date: '2027-01-01', row: { price: 20 } }];
+  assert.equal(aggregate(reviews, 'week').length, 1);
+  assert.equal(aggregate(reviews, 'week')[0].revenue, 600);
+  assert.equal(aggregate(reviews, 'month').length, 2);
+  assert.equal(aggregate(reviews, 'year').length, 2);
+});
+
+test('product and comment tag scopes intersect dates without losing shared product reviews', () => {
+  const shared = { date: '2026-12-21', body: 'Stable', reviewTags: ['质量/做工'] };
+  const rows = [
+    { id: 'A', linkTags: ['有评论正文'], reviewTags: ['评论量高'], reviewSamples: [shared, { date: '2026-12-20', body: 'Assembly', reviewTags: ['组装/安装'] }] },
+    { id: 'B', reviewSamples: [shared] }
+  ];
+  assert.equal(matchesProductTag(rows[0], { scope: 'link', value: '评论量高' }), true);
+  assert.equal(matchesProductTag(rows[1], { scope: 'link', value: '评论量高' }), false);
+  assert.equal(matchesProductTag(rows[1], { scope: 'review', value: '质量/做工' }), true);
+  assert.equal(matchesProductTag(rows[0], { scope: 'review', value: '组装/安装' }, '2026-12-21'), false);
+  assert.equal(collectReviews(rows, '', '', '质量/做工').length, 1);
+  assert.equal(collectReviews(rows, '2026-12-22', '', '质量/做工').length, 0);
+  const selected = collectReviews(rows.filter((row) => row.id === 'B'), '', '', '质量/做工');
+  assert.equal(selected.length, 1);
+  assert.equal(selected[0].row.id, 'B');
+});
+
+test('tooltip tracks both cursor axes and flips inside viewport edges', () => {
+  assert.deepEqual(tooltipPosition(100, 100, 225, 140, 1000, 700), { left: 116, top: 116 });
+  assert.deepEqual(tooltipPosition(200, 200, 225, 140, 1000, 700), { left: 216, top: 216 });
+  assert.deepEqual(tooltipPosition(990, 690, 225, 140, 1000, 700), { left: 749, top: 534 });
+  const mobile = tooltipPosition(300, 650, 225, 140, 320, 680);
+  assert.ok(mobile.left >= 8 && mobile.left + 225 <= 312);
+  assert.ok(mobile.top >= 8 && mobile.top + 140 <= 672);
+});

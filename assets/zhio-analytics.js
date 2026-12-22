@@ -1,0 +1,63 @@
+(function (root) {
+  'use strict';
+  function matchesProductTag(row, tag, from = '', to = '') {
+    if (!tag) return true;
+    return tag.scope === 'review'
+      ? (row.reviewSamples || []).some((review) => (review.reviewTags || []).includes(tag.value) && (!from || (review.date && review.date >= from)) && (!to || (review.date && review.date <= to)))
+      : [...(row.linkTags || []), ...(row.reviewTags || [])].includes(tag.value);
+  }
+  function collectReviews(rows, from = '', to = '', tag = '') {
+    const unique = new Map();
+    rows.forEach((row) => (row.reviewSamples || []).forEach((review) => {
+      if ((from && (!review.date || review.date < from)) || (to && (!review.date || review.date > to))) return;
+      if (tag && !(review.reviewTags || []).includes(tag)) return;
+      const key = review.id || JSON.stringify([review.date, review.stars, review.author, review.city, review.title, review.body, review.seller]);
+      if (!unique.has(key)) unique.set(key, { ...review, row });
+    }));
+    return [...unique.values()];
+  }
+  function periodKey(date, unit) {
+    if (unit === 'year') return date.slice(0, 4) + '-01-01';
+    if (unit === 'month') return date.slice(0, 7) + '-01';
+    if (unit === 'week') {
+      const d = new Date(date + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() - (d.getUTCDay() + 6) % 7);
+      return d.toISOString().slice(0, 10);
+    }
+    return date;
+  }
+  function aggregate(reviews, unit = 'day', from = '', to = '') {
+    const groups = new Map();
+    reviews.forEach((review) => {
+      if (!review.date || (from && review.date < from) || (to && review.date > to)) return;
+      const key = periodKey(review.date, unit);
+      const item = groups.get(key) || { date: key, reviews: 0, sales: 0, revenue: 0, unpriced: 0 };
+      item.reviews++; item.sales += 20;
+      if (review.row.price != null && Number.isFinite(Number(review.row.price))) item.revenue += Number(review.row.price) * 20;
+      else item.unpriced++;
+      groups.set(key, item);
+    });
+    if (!groups.size) return [];
+    const keys = [...groups.keys()].sort();
+    const cursor = new Date(periodKey(from || keys[0], unit) + 'T00:00:00Z');
+    const end = periodKey(to || keys[keys.length - 1], unit);
+    const list = [];
+    while (cursor.toISOString().slice(0, 10) <= end) {
+      const key = cursor.toISOString().slice(0, 10);
+      list.push(groups.get(key) || { date: key, reviews: 0, sales: 0, revenue: 0, unpriced: 0 });
+      if (unit === 'year') cursor.setUTCFullYear(cursor.getUTCFullYear() + 1);
+      else if (unit === 'month') cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+      else cursor.setUTCDate(cursor.getUTCDate() + (unit === 'week' ? 7 : 1));
+    }
+    return list;
+  }
+  function tooltipPosition(x, y, width, height, viewportWidth, viewportHeight) {
+    const gap = 16, edge = 8;
+    const left = x + gap + width <= viewportWidth - edge ? x + gap : x - width - gap;
+    const top = y + gap + height <= viewportHeight - edge ? y + gap : y - height - gap;
+    return { left: Math.max(edge, Math.min(left, viewportWidth - width - edge)), top: Math.max(edge, Math.min(top, viewportHeight - height - edge)) };
+  }
+  const api = { collectReviews, matchesProductTag, tooltipPosition, periodKey, aggregate };
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.ZhioAnalytics = api;
+})(typeof window === 'undefined' ? globalThis : window);

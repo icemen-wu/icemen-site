@@ -6,6 +6,9 @@ const model = JSON.parse(fs.readFileSync(path.join(sourceDir, 'model.json'), 'ut
 const ratingsPath = path.join(sourceDir, '评分评论数', 'ratings-input.json');
 const ratingsInput = JSON.parse(fs.readFileSync(ratingsPath, 'utf8'));
 const inspectPath = path.join(sourceDir, 'category-stage.xlsx.inspect.ndjson');
+const reviewDataPath = path.join('D:/报告/newchat/icemen-site-copy/data/zhio-technology/reviews.json');
+let reviewData = {};
+if (fs.existsSync(reviewDataPath)) { try { reviewData = JSON.parse(fs.readFileSync(reviewDataPath, 'utf8')); } catch (_) {} }
 const moduleNames = ['桌子与台几', '宠物用品', '椅子与坐凳', '厨房与餐厨', '卧室与梳妆收纳', '沙发与客厅', '收纳与玄关', '卫浴与洗衣清洁', '户外与园艺', '运动与出行', '家居装饰', '工具与搬运'];
 const mapping = new Map();
 const ratings = new Map();
@@ -36,7 +39,14 @@ const reviewTags = (rating, reviewCount) => {
 };
 const rows = model.rows.map((row) => {
   const review = ratings.get(row.id) || { rating: null, reviewCount: null };
-  return { ...row, module: mapping.get(row.id) || '未归属链接', rating: review.rating, reviewCount: review.reviewCount, estimatedSales: Number.isFinite(review.reviewCount) ? review.reviewCount * 20 : null, reviewTags: reviewTags(review.rating, review.reviewCount) };
+  const hrefKey = String(row.href || '').match(/-([A-Za-z0-9]+)(?:\/\?|$)/)?.[1]?.toUpperCase();
+  const collected = reviewData[row.id] || reviewData[hrefKey] || {};
+  const baseTags = reviewTags(review.rating, review.reviewCount);
+  const reviewSamples = Array.isArray(collected.reviewSamples) ? collected.reviewSamples : [];
+  const reviewTopicTags = Array.isArray(collected.reviewTopicTags) ? collected.reviewTopicTags : [];
+  const linkTags = Array.isArray(collected.linkTags) && collected.linkTags.length ? collected.linkTags : [Number.isFinite(review.reviewCount) && review.reviewCount > 0 ? '评论正文待补' : '暂无公开评论'];
+  const estimatedSales = Number.isFinite(review.reviewCount) ? review.reviewCount * 20 : null;
+  return { ...row, module: mapping.get(row.id) || '未归属链接', rating: review.rating, reviewCount: review.reviewCount, estimatedSales, salesAmount: Number.isFinite(estimatedSales) && Number.isFinite(Number(row.price)) ? estimatedSales * Number(row.price) : null, reviewSamples, reviewTopicTags, linkTags, reviewTags: [...new Set([...baseTags, ...reviewTopicTags])] };
 });
 const validRows = rows.filter((row) => row.module !== '未归属链接');
 if (process.argv.includes('--debug')) {
@@ -107,7 +117,7 @@ const output = {
   modules,
   brandSummary,
   priceBands,
-  reviewMeta: { source: '评分评论数/ratings-input.json', sourceDate: ratingsInput.asOf || model.asOf, estimatedSalesRule: '公开评论数 × 20', coverage: ratings.size },
+  reviewMeta: { source: '评分评论数/ratings-input.json + OTTO公开评论页', sourceDate: ratingsInput.asOf || model.asOf, estimatedSalesRule: '公开评论数 × 20', revenueRule: '预估销量 × 页面标价 EUR', coverage: ratings.size, sampleCoverage: Object.values(reviewData).filter((item) => Array.isArray(item.reviewSamples) && item.reviewSamples.length).length },
   rows: validRows,
 };
 
