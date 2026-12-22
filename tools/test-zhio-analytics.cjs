@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { collectReviews, aggregate, periodKey, matchesProductTag, productMetrics, tooltipPosition, sellingTags, countCommentTags, productReviewSource } = require('../assets/zhio-analytics.js');
+const { collectReviews, aggregate, periodKey, matchesProductTag, productMetrics, tooltipPosition, sellingTags, countCommentTags, productReviewSource, sortProductRows } = require('../assets/zhio-analytics.js');
 
 test('date filtering applies to individual reviews, including shared offer samples', () => {
   const shared = { date: '2026-12-21', stars: 5, author: 'A', body: 'Good', city: 'Berlin' };
@@ -90,4 +90,22 @@ test('comment counts follow the selected dates and stay separate from product se
   assert.equal(tags.has('组装/安装'), false);
   assert.equal(matchesProductTag(row, { scope: 'selling', value: '滚轮移动' }), true);
   assert.equal(matchesProductTag(row, { scope: 'selling', value: '质量/做工' }), false);
+});
+
+test('product sorting uses scoped numeric values across all rows and leaves missing values last', () => {
+  const rows = [
+    { id: 'ZO10', title: '商品10', price: 0, reviewCount: 100, reviewSamples: [{ id: 'a', date: '2026-12-04', stars: 1 }] },
+    { id: 'ZO2', title: '商品2', price: 9, reviewCount: 10, reviewSamples: [{ id: 'b', date: '2026-12-04', stars: 5 }, { id: 'c', date: '2026-12-04', stars: 4 }] },
+    { id: 'ZO3', title: '商品3', price: null, reviewCount: null, reviewSamples: [] }
+  ];
+  const ids = (list) => list.map((row) => row.id);
+  assert.deepEqual(ids(sortProductRows(rows, 'price', 'asc')), ['ZO10', 'ZO2', 'ZO3']);
+  assert.deepEqual(ids(sortProductRows(rows, 'price', 'desc')), ['ZO2', 'ZO10', 'ZO3']);
+  assert.deepEqual(ids(sortProductRows(rows, 'reviews', 'desc')), ['ZO10', 'ZO2', 'ZO3']);
+  const scoped = (row) => productMetrics(row, '2026-12-04', '2026-12-04');
+  assert.deepEqual(ids(sortProductRows(rows, 'reviews', 'desc', scoped)), ['ZO2', 'ZO10', 'ZO3']);
+  assert.deepEqual(ids(sortProductRows(rows, 'rating', 'asc', scoped)), ['ZO10', 'ZO2', 'ZO3']);
+  assert.deepEqual(ids(sortProductRows(rows, 'revenue', 'desc', scoped)), ['ZO2', 'ZO10', 'ZO3']);
+  assert.deepEqual(ids(sortProductRows(rows, 'title', 'asc')), ['ZO2', 'ZO3', 'ZO10']);
+  assert.deepEqual(ids(rows), ['ZO10', 'ZO2', 'ZO3'], 'display sorting does not mutate the source order');
 });

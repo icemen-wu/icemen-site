@@ -34,6 +34,23 @@
   function productReviewSource(row, scope = 'all', from = '', to = '', tag = '') {
     return scope === 'filtered' ? collectReviews([row], from, to, tag) : collectReviews([row]);
   }
+  function sortProductRows(rows, key = 'id', direction = 'asc', metricsFor = (row) => productMetrics(row)) {
+    const collator = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' });
+    const numeric = ['price', 'reviews', 'rating', 'sales', 'revenue'].includes(key);
+    const values = new Map(rows.map((row) => {
+      const metrics = ['reviews', 'rating', 'sales', 'revenue'].includes(key) ? metricsFor(row) : null;
+      const value = key === 'reviews' ? metrics.count : metrics ? metrics[key]
+        : key === 'selling' ? row.analysis?.selling : key === 'brand' ? [row.brand, row.category].filter(Boolean).join(' · ') : row[key];
+      return [row, value];
+    }));
+    return [...rows].sort((a, b) => {
+      const av = values.get(a), bv = values.get(b);
+      const missing = (v) => v == null || v === '' || (numeric && !Number.isFinite(Number(v)));
+      if (missing(av) !== missing(bv)) return missing(av) ? 1 : -1;
+      const order = missing(av) ? 0 : numeric ? Number(av) - Number(bv) : collator.compare(String(av), String(bv));
+      return order * (direction === 'desc' ? -1 : 1) || collator.compare(String(a.id), String(b.id));
+    });
+  }
   function periodKey(date, unit) {
     if (unit === 'year') return date.slice(0, 4) + '-01-01';
     if (unit === 'month') return date.slice(0, 7) + '-01';
@@ -83,7 +100,7 @@
     const top = y + gap + height <= viewportHeight - edge ? y + gap : y - height - gap;
     return { left: Math.max(edge, Math.min(left, viewportWidth - width - edge)), top: Math.max(edge, Math.min(top, viewportHeight - height - edge)) };
   }
-  const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate, sellingTags, commentTags, countCommentTags, productReviewSource };
+  const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate, sellingTags, commentTags, countCommentTags, productReviewSource, sortProductRows };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ZhioAnalytics = api;
 })(typeof window === 'undefined' ? globalThis : window);

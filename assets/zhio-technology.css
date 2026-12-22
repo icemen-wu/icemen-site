@@ -15,3 +15,5 @@
 @media(max-width:680px){.filter-status-bar{top:62px;max-height:145px}.filter-status-bar .active-filter{font-size:10px}.product-table-actions{gap:8px}}
 
 .tabs{scroll-margin-top:260px}.tiny-tag small{font-size:9px;font-weight:400;opacity:.75}@media(max-width:680px){.tabs{scroll-margin-top:220px}}
+
+.column-sort{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:0;text-align:left;font-weight:inherit;color:inherit;white-space:nowrap}.sort-arrow{display:inline-block;color:#a7b7cb;font-size:13px;line-height:1;flex-shrink:0}.column-sort:hover,.column-sort.sorted{color:#4e73b1}.column-sort.sorted .sort-arrow{color:#4e73b1;font-weight:700}.column-sort:focus-visible{outline-offset:3px}
