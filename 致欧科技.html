@@ -5,7 +5,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
   <title>致欧科技 · OTTO 大板块专题分析</title>
-  <link rel="icon" href="./assets/favicon-otto.svg"><link rel="stylesheet" href="./assets/zhio-technology.css?v=20261222-zhio-lines-20261222">
+  <link rel="icon" href="./assets/favicon-otto.svg"><link rel="stylesheet" href="./assets/zhio-technology.css?v=20261222-explorer2">
 </head>
 <body>
   <header class="topbar"><a class="brand" href="./#tools">I <span>ICEMEN <small>数据面板</small></span></a><div class="top-actions"><span class="source-pill">OTTO · 专题研究</span><a href="./#tools">返回工作台 ↗</a></div></header>
@@ -30,7 +30,7 @@
         <label>评论截止日期<input id="review-to" type="date"></label>
         <label>排序<select id="sort"><option value="count-desc">默认顺序</option><option value="price-desc">价格从高到低</option><option value="price-asc">价格从低到高</option><option value="brand-asc">品牌 A–Z</option><option value="category-asc">细分类 A–Z</option></select></label>
       </div>
-      <div id="filter-summary" class="filter-summary"></div><p class="muted">汇总卡片显示所选商品的公开累计数据；评论日期筛选逐条作用于下方趋势图与评论板块。</p>
+      <div id="active-product-filters" class="active-filters" aria-label="当前标签筛选"></div><div id="filter-summary" class="filter-summary"></div><p class="muted">汇总卡片显示所选商品的公开累计数据；评论日期筛选逐条作用于下方趋势图与评论板块。</p>
     </section>
     <section id="kpis" class="kpis"></section>
     <nav class="tabs" aria-label="分析板块"><button class="tab active" data-tab="overview">经营概览</button><button class="tab" data-tab="modules">大板块与品牌</button><button class="tab" data-tab="products">产品明细</button><button class="tab" data-tab="reviews">评论</button></nav>
@@ -44,17 +44,17 @@
       </section>
     </section>
     <section class="tab-panel" data-panel="modules"><section class="panel"><div class="section-head"><div><p class="eyebrow">PORTFOLIO MAP</p><h2>大板块汇总</h2><p class="muted">数据按专题工作簿中的唯一归属统计，每条链接只计入一个大板块。</p></div></div><div class="table-wrap"><table><thead><tr><th>大板块</th><th>链接数</th><th>细分类数</th><th>最低价 EUR</th><th>中位价 EUR</th><th>最高价 EUR</th><th>主要品牌</th></tr></thead><tbody id="module-table"></tbody></table></div></section><section class="panel"><div class="section-head"><div><p class="eyebrow">BRAND BENCHMARK</p><h2>品牌对比</h2></div></div><div class="table-wrap"><table><thead><tr><th>品牌</th><th>链接数</th><th>覆盖大板块</th><th>细分类数</th><th>最低价 EUR</th><th>中位价 EUR</th><th>最高价 EUR</th></tr></thead><tbody id="brand-benchmark"></tbody></table></div></section></section>
-    <section class="tab-panel" data-panel="products"><section class="panel"><div class="section-head"><div><p class="eyebrow">PRODUCT EXPLORER</p><h2>产品明细与评论正文</h2><p id="result-count" class="muted"></p></div><label class="page-size">每页<select id="page-size"><option>24</option><option>48</option><option>96</option></select></label></div><div class="table-wrap products-wrap"><table class="product-table"><thead><tr><th>主图</th><th>产品</th><th>品牌 · 细分类</th><th>大板块</th><th>标价 EUR</th><th>评论数</th><th>评分</th><th>预估销量</th><th>销售额 EUR</th><th>链接标签</th><th>评论标签/正文</th><th>卖点与分析</th><th>来源</th></tr></thead><tbody id="product-table"></tbody></table></div><div class="pager"><button id="prev" type="button">← 上一页</button><span id="page-info"></span><button id="next" type="button">下一页 →</button></div></section></section>
+    <section class="tab-panel" data-panel="products"><section class="panel"><div class="section-head"><div><p class="eyebrow">PRODUCT EXPLORER</p><h2>产品明细与评论正文</h2><p id="result-count" class="muted"></p></div><div class="product-table-actions"><button id="reset-columns" type="button" class="outline-button">恢复默认列宽</button><label class="page-size">每页<select id="page-size"><option>24</option><option>48</option><option>96</option></select></label></div></div><p class="muted">点击标签筛选商品及评论；拖动表头右侧边界调整列宽，调整会自动保存。</p><div class="table-wrap products-wrap"><table class="product-table"><thead><tr><th>主图</th><th>产品</th><th>品牌 · 细分类</th><th>大板块</th><th>标价 EUR</th><th>评论数</th><th>评分</th><th>预估销量</th><th>销售额 EUR</th><th>链接标签</th><th>评论标签/正文</th><th>卖点与分析</th><th>来源</th></tr></thead><tbody id="product-table"></tbody></table></div><div class="pager"><button id="prev" type="button">← 上一页</button><span id="page-info"></span><button id="next" type="button">下一页 →</button></div></section></section>
     <section class="tab-panel" data-panel="reviews"><section class="panel reviews-panel">
       <div class="section-head"><div><p class="eyebrow">CUSTOMER REVIEWS</p><h2>评论</h2><p class="muted">集中查看原文正文、星级、日期与标签；跟随上方产品和评论日期筛选。</p></div><button id="reviews-export" type="button" class="outline-button">导出筛选评论 CSV</button></div>
       <div class="compact-controls review-controls"><label>搜索评论<input id="reviews-query" type="search" placeholder="正文、标题、产品、作者…"></label><label>星级<select id="reviews-stars"><option value="">全部星级</option><option value="5">5 星</option><option value="4">4 星</option><option value="3">3 星</option><option value="2">2 星</option><option value="1">1 星</option></select></label><label>评论标签<select id="reviews-tag"><option value="">全部标签</option></select></label><label>城市<input id="reviews-city" type="search" placeholder="输入城市名"></label><label>内容类型<select id="reviews-content"><option value="text">有文字评论</option><option value="all">全部评论及评分</option><option value="rating">仅评分无文字</option></select></label><label>排序<select id="reviews-sort"><option value="newest">日期从新到旧</option><option value="oldest">日期从旧到新</option><option value="low">星级从低到高</option><option value="high">星级从高到低</option></select></label><button id="reviews-reset" type="button" class="outline-button">重置评论筛选</button></div>
-      <p id="reviews-summary" class="filter-summary" role="status"></p><div id="reviews-tags" class="tag-summary" aria-label="按评论标签筛选"></div><div id="reviews-list" class="reviews-list"></div>
+      <div id="reviews-product-filter" class="active-filters"></div><p id="reviews-summary" class="filter-summary" role="status"></p><div id="reviews-tags" class="tag-summary" aria-label="按评论标签筛选"></div><div id="reviews-list" class="reviews-list"></div>
       <div class="pager"><button id="reviews-prev" type="button">← 上一页</button><span id="reviews-page"></span><button id="reviews-next" type="button">下一页 →</button><label class="page-size">每页<select id="reviews-size"><option>20</option><option>50</option><option>100</option></select></label></div>
       <p class="muted">评论为已采集样本，并非全部历史评论。标签为关键词自动归类，表示提及主题，不直接表示正面或负面态度。</p>
     </section></section>
     <footer class="footer"><details><summary>数据范围与口径说明</summary><p>数据来自《致欧_OTTO大板块专题分析_2026-11-09.xlsx》及同目录已验证的评分/评论数补采结果。工作簿数据快照为 2026-11-06，分析与首图嵌入完成于 2026-11-09。本面板保留 12 个大板块、1,147 条唯一产品链接及源表中的中文分析字段；公开评论数和评分以可读取的页面值为准，缺失项显示“待补”。每个有评论的链接展示最新抓取样本中的评论正文、日期、星级和标签；预估销量按公开评论数 × 20 计算，销售额按预估销量 × 页面标价 EUR 计算，均是统一估算口径，不代表真实订单。页面不自动改写源表历史值。</p></details><span id="coverage-note"></span></footer>
   </main>
-  <script src="./assets/zhio-analytics.js?v=20261222-lines1" defer></script>
-  <script src="./assets/zhio-technology.js?v=20261222-zhio-lines-20261222" defer></script>
+  <script src="./assets/zhio-analytics.js?v=20261222-explorer2" defer></script>
+  <script src="./assets/zhio-technology.js?v=20261222-explorer2" defer></script>
 </body>
 </html>

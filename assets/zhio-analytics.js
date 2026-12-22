@@ -1,9 +1,16 @@
 (function (root) {
   'use strict';
-  function collectReviews(rows, from = '', to = '') {
+  function matchesProductTag(row, tag, from = '', to = '') {
+    if (!tag) return true;
+    return tag.scope === 'review'
+      ? (row.reviewSamples || []).some((review) => (review.reviewTags || []).includes(tag.value) && (!from || (review.date && review.date >= from)) && (!to || (review.date && review.date <= to)))
+      : [...(row.linkTags || []), ...(row.reviewTags || [])].includes(tag.value);
+  }
+  function collectReviews(rows, from = '', to = '', tag = '') {
     const unique = new Map();
     rows.forEach((row) => (row.reviewSamples || []).forEach((review) => {
       if ((from && (!review.date || review.date < from)) || (to && (!review.date || review.date > to))) return;
+      if (tag && !(review.reviewTags || []).includes(tag)) return;
       const key = review.id || JSON.stringify([review.date, review.stars, review.author, review.city, review.title, review.body, review.seller]);
       if (!unique.has(key)) unique.set(key, { ...review, row });
     }));
@@ -44,7 +51,13 @@
     }
     return list;
   }
-  const api = { collectReviews, periodKey, aggregate };
+  function tooltipPosition(x, y, width, height, viewportWidth, viewportHeight) {
+    const gap = 16, edge = 8;
+    const left = x + gap + width <= viewportWidth - edge ? x + gap : x - width - gap;
+    const top = y + gap + height <= viewportHeight - edge ? y + gap : y - height - gap;
+    return { left: Math.max(edge, Math.min(left, viewportWidth - width - edge)), top: Math.max(edge, Math.min(top, viewportHeight - height - edge)) };
+  }
+  const api = { collectReviews, matchesProductTag, tooltipPosition, periodKey, aggregate };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ZhioAnalytics = api;
 })(typeof window === 'undefined' ? globalThis : window);
