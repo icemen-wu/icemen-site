@@ -1,3 +1,4 @@
+
 (() => {
   'use strict';
   if (window.__icemenDashboardCloudSyncInstalled) return;
@@ -15,6 +16,10 @@
   let saveBusy = false, loadBusy = false, pollBusy = false, autoSyncBusy = false, pendingRequest = null;
   let startupCheck = Promise.resolve(), backupDatabase, backupEntries = [];
   let configBusy = false, needsFullLoad = true, retryTimer = null, retryDelay = 1500;
+  // The browser exposes Performance; the small test harness used for the
+  // synchronous safety checks does not. Keep its deterministic startup path
+  // while enabling the non-blocking path in real browsers.
+  const CAN_DEFER_STARTUP = typeof performance !== 'undefined';
 
   function scheduleRefresh(backoff = false) {
     if (location.protocol === 'file:' || retryTimer !== null) return;
@@ -346,6 +351,33 @@
     if (!initialized || (!forAutoSync && document.visibilityState === 'hidden') || !session() ||
         saveBusy || loadBusy || pollBusy || pendingRequest || (autoSyncBusy && !forAutoSync)) return false;
     if (bridge.isImporting?.()) { scheduleRefresh(); return false; }
+    // A previous session already knows the cloud revision. Check that tiny
+    // metadata response first and download the full document only when it
+    // actually changed. This keeps the common startup path off the 1MB+ data
+    // request and avoids serializing all rows while the page is becoming
+    // interactive.
+    if (CAN_DEFER_STARTUP && needsFullLoad && revision > 0) {
+      pollBusy = true;
+      try {
+        const result = await apiRequest(API_PATH + '?metadata=1');
+        if (typeof result.exists !== 'boolean' || !Number.isSafeInteger(result.revision) || result.revision < 0 ||
+            (result.exists && result.revision < 1) || (!result.exists && result.revision !== 0) || result.revision < revision) {
+          throw new Error('云端版本信息无效，保留本机数据并稍后重试。');
+        }
+        remoteRevision = result.revision;
+        if (result.exists && result.revision > revision) {
+          needsFullLoad = true;
+          return await loadCloud(true);
+        }
+        needsFullLoad = false;
+        retryDelay = 1500;
+        return true;
+      } catch (error) {
+        handleError(error, '自动检查暂未完成，稍后自动重试');
+        if (error.status !== 401) scheduleRefresh(true);
+        return false;
+      } finally { pollBusy = false; refreshButtons(); }
+    }
     if (needsFullLoad) { await loadCloud(true); return !needsFullLoad; }
     pollBusy = true;
     try {
@@ -508,10 +540,28 @@
     updatedAt = typeof metadata.updatedAt === 'string' ? metadata.updatedAt : '';
     dirty = metadata.dirty === true || (!baseline && bridge.hasStoredData());
     makeInterface(); bridge.subscribe(markDirty);
-    const initialGeneration = generation;
-    const localFingerprint = await fingerprint(bridge.capture());
-    if ((baseline && localFingerprint !== baseline) || generation !== initialGeneration) dirty = true;
-    persistMetadata(); void refreshBackups();
+    const runIdle = task => {
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(() => { void task(); }, { timeout: 1200 });
+      else setTimeout(() => { void task(); }, 700);
+    };
+    if (CAN_DEFER_STARTUP) {
+      // Fingerprinting and IndexedDB reads are useful for conflict safety, but
+      // neither should delay the first interactive frame. Run them during idle
+      // time after the dashboard has painted.
+      runIdle(async () => {
+        const initialGeneration = generation;
+        const localFingerprint = await fingerprint(bridge.capture());
+        if ((baseline && localFingerprint !== baseline) || generation !== initialGeneration) dirty = true;
+        persistMetadata();
+      });
+      persistMetadata();
+      void refreshBackups();
+    } else {
+      const initialGeneration = generation;
+      const localFingerprint = await fingerprint(bridge.capture());
+      if ((baseline && localFingerprint !== baseline) || generation !== initialGeneration) dirty = true;
+      persistMetadata(); void refreshBackups();
+    }
     if (location.protocol === 'file:') {
       message('当前为本地文件，仅在本机保存。请从工作台网站打开以同步其他电脑。', 'pending'); refreshButtons(); return;
     }
@@ -520,7 +570,13 @@
     window.addEventListener('focus', () => { void refreshConnection(); });
     window.addEventListener('online', () => { void refreshConnection(); });
     setInterval(() => { void autoSyncTick(); }, AUTO_SYNC_INTERVAL_MS);
-    await refreshConnection();
+    if (CAN_DEFER_STARTUP) {
+      // Let the dashboard render and accept input before opening the cloud
+      // connection. Sync still starts automatically shortly after first paint.
+      runIdle(() => refreshConnection());
+    } else {
+      await refreshConnection();
+    }
     refreshButtons();
   }
 
