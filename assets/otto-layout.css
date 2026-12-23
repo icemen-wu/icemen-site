@@ -17,6 +17,7 @@
 #otto-layout-module-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 16px;max-height:46vh;overflow:auto;margin:16px 0;padding:4px}
 #otto-layout-module-list label{display:flex;align-items:center;gap:8px;padding:8px 6px;font-size:12px;line-height:1.6;overflow-wrap:anywhere;border:1px solid #e1e8f3;border-radius:7px;cursor:pointer}
 #otto-layout-module-list input{flex:none}
+#otto-layout-module-list input.module-rename{flex:1;min-width:0;cursor:pointer;text-align:left}
 .otto-layout-dialog-actions{display:flex;justify-content:flex-end;gap:10px;border-top:1px solid #e5ebf4;padding-top:14px}
 #otto-layout-modules-top{background:#edf4ff;border-color:#bbceea}
 .otto-layout-handle{display:none!important}
