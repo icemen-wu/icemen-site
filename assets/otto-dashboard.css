@@ -99,3 +99,47 @@ tbody tr:hover{background:#f2f7fd}
 .tl-dot:hover{fill:var(--v2-primary-2)}
 .bar-row i{background:linear-gradient(90deg,#7fb2f0,var(--v2-primary-2))}
 .v2-bar .v2-track i{background:linear-gradient(90deg,#7fb2f0,var(--v2-primary-2))}
+
+/* ===== v3 多彩配色 · 吸顶筛选 · 可读性修复 ===== */
+:root{--v2-primary:#2f4aa0;--v2-primary-2:#3f6fe0;--v2-accent:#16b39a;--v2-purple:#7c5cf0;--v2-warm:#f5863a;--v2-pink:#ef5a9c;--v2-teal:#12a6c7}
+/* 顶栏按钮统一可读，覆盖 otto-layout.css 的亮底 */
+.otto-topbar .top-actions button{background:#ffffff1a;border-color:#ffffff38;color:#f2f7ff}
+.otto-topbar .top-actions button:hover{background:#ffffff2e;color:#fff}
+.otto-topbar #otto-layout-modules-top{background:#ffffff2e;border-color:#ffffff4d;color:#fff}
+/* 背景多彩氛围 */
+body{background:linear-gradient(180deg,#eef3fb 0,#f0f2fa 240px,#eef1f8 100%);}
+.otto-topbar{background:linear-gradient(120deg,#2b4fb8 0,#3f6fe0 48%,#2bb4c9 100%);}
+.otto-logo{background:linear-gradient(135deg,#7c5cf0,#16b39a);}
+/* 卡片多彩顶部色条 */
+.analysis-card,.analysis-controls{border-top:3px solid var(--v2-primary-2)}
+.analysis-card:nth-of-type(3n+2){border-top-color:var(--v2-accent)}
+.analysis-card:nth-of-type(3n){border-top-color:var(--v2-purple)}
+/* KPI 多彩色条 */
+.kpi:nth-child(6n+2)::before{background:linear-gradient(180deg,var(--v2-accent),#0e9a86)}
+.kpi:nth-child(6n+3)::before{background:linear-gradient(180deg,var(--v2-purple),#6a45e0)}
+.kpi:nth-child(6n+4)::before{background:linear-gradient(180deg,var(--v2-warm),#e5732a)}
+.kpi:nth-child(6n+5)::before{background:linear-gradient(180deg,var(--v2-teal),#0e93b0)}
+.kpi:nth-child(6n)::before{background:linear-gradient(180deg,var(--v2-pink),#dc4a8a)}
+.kpi:nth-child(6n+2)>strong{color:#0e9a86}
+.kpi:nth-child(6n+3)>strong{color:#6a45e0}
+.kpi:nth-child(6n+4)>strong{color:#e5732a}
+.kpi:nth-child(6n+5)>strong{color:#0e93b0}
+.kpi:nth-child(6n)>strong{color:#dc4a8a}
+/* 业务卡片多彩 */
+.business-card-grid .analysis-card:nth-child(3n+1){border-top-color:var(--v2-primary-2)}
+.business-card-grid .analysis-card:nth-child(3n+2){border-top-color:var(--v2-accent)}
+.business-card-grid .analysis-card:nth-child(3n){border-top-color:var(--v2-warm)}
+/* 筛选标签多彩 */
+.filter-box{border-top:2px solid var(--v2-primary-2)}
+.filter-box:nth-child(5n+2){border-top-color:var(--v2-accent)}
+.filter-box:nth-child(5n+3){border-top-color:var(--v2-purple)}
+.filter-box:nth-child(5n+4){border-top-color:var(--v2-warm)}
+.filter-box:nth-child(5n){border-top-color:var(--v2-teal)}
+/* 吸顶：日期 + 多条件筛选 */
+#range-form{position:sticky;top:0;z-index:6;background:#fbfdff}
+#analysis-filters{position:sticky;top:0;z-index:5;background:#ffffffe8;backdrop-filter:blur(6px)}
+/* 筛选 chip：单项可叉 */
+.filter-chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.filter-chips button{background:#edf4ff;border-color:#cfe0f7;color:#3f6fe0;font-size:11px;padding:5px 10px;border-radius:20px}
+.filter-chips button:hover{background:#dbe9ff}
+.filter-chips .chip-x{display:inline-block;margin-left:6px;font-weight:700;color:#e05a7a}
