@@ -40,7 +40,7 @@
     },
     {
       "id": "otto-knowledge",
-      "name": "OTTO 规则与 API 知识库",
+      "name": "OTTO知识库",
       "path": "./otto-knowledge.html",
       "view": "knowledge",
       "description": "两个知识库合一：OTTO 规则知识库（FAQ 与帮助中心）与 OTTO API 知识库（api.otto.market 全站文档），顶部一键切换，中文搜索、原文阅读与下载。",
