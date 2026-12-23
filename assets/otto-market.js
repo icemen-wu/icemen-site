@@ -132,7 +132,7 @@
  }
 
 
- function sortDisplayedProducts(products,field,direction,metricMap,scoped){if(!scoped||!['reviews','rating'].includes(field))return C.sortProducts(products,field,direction);const metricField=field==='reviews'?'count':'rating';return [...products].sort((a,b)=>{const x=metricMap.get(a.key)?.[metricField],y=metricMap.get(b.key)?.[metricField];if(x==null)return y==null?a.key.localeCompare(b.key):1;if(y==null)return -1;return (x-y)*direction||a.key.localeCompare(b.key);});}
+ function sortDisplayedProducts(products,field,direction,metricMap,scoped){if(!['reviews','rating'].includes(field))return C.sortProducts(products,field,direction);const metricField=field==='reviews'?'count':'rating';return [...products].sort((a,b)=>{const x=metricMap.get(a.key)?.[metricField],y=metricMap.get(b.key)?.[metricField];if(x==null)return y==null?a.key.localeCompare(b.key):1;if(y==null)return -1;return (x-y)*direction||a.key.localeCompare(b.key);});}
  function productSortArrow(field){const [active,direction]=($('sort').value||'reviews:-1').split(':');return active===field?(Number(direction)<0?'↓':'↑'):'↕';}
  function bindProductSortHeaders(){for(const button of document.querySelectorAll('#links-section .column-sort')){const field=button.dataset.sortField,arrow=button.querySelector('span');if(arrow)arrow.textContent=productSortArrow(field);button.setAttribute('aria-label',button.textContent.trim()+'，点击切换升序或降序');button.onclick=()=>{const [active,direction]=($('sort').value||'reviews:-1').split(':');const next=active===field?-Number(direction):(field==='analysisPrice'||field==='brandNorm'?1:-1);$('sort').value=field+':'+next;page=0;renderProducts();};}}
  function renderProducts(){
