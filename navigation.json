@@ -100,7 +100,12 @@
       "path": "./files/%E4%BB%B7%E6%A0%BC%E6%B5%8B%E7%AE%97%E8%A1%A8-11.27.html",
       "description": "",
       "category": "经营工具",
-      "tags": []
+      "tags": [],
+      "cardSize": {
+        "width": 1,
+        "height": 270,
+        "span": 3
+      }
     },
     {
       "id": "zhio-technology",
