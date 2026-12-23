@@ -1,10 +1,11 @@
 (() => {
  'use strict';
- const C=globalThis.OttoAnalysisCore,defaults=Object.freeze({acos:40,minCost:20,coverageDays:7,stockHours:24});
+ const C=globalThis.OttoAnalysisCore,defaults=Object.freeze({acos:40,minCost:20,coverageDays:7,stockHours:24,stockLow:10,stockMid:50});
  const finite=v=>typeof v==='number'&&Number.isFinite(v),n=v=>finite(v)?new Intl.NumberFormat('zh-CN',{maximumFractionDigits:2}).format(v):'—',pct=v=>finite(v)?(v*100).toFixed(1)+'%':'—';
  const labels={campaign:'广告活动日报',orders:'订单商品明细',inventory:'可售库存'};
  const cancelled=r=>['CANCELLED_BY_PARTNER','CANCELLED_BY_MARKETPLACE'].includes(r.status);
- function settings(value={}){value=value||{};return Object.fromEntries(Object.entries(defaults).map(([key,fallback])=>[key,finite(value[key])&&value[key]>0&&value[key]<=({acos:1000,minCost:1000000,coverageDays:365,stockHours:720}[key])?value[key]:fallback]));}
+ const RANGE={acos:1000,minCost:1000000,coverageDays:365,stockHours:720,stockLow:100000,stockMid:100000};
+ function settings(value={}){value=value||{};return Object.fromEntries(Object.entries(defaults).map(([key,fallback])=>[key,finite(value[key])&&value[key]>0&&value[key]<=(RANGE[key]||1000000)?value[key]:fallback]));}
  function analyze(sources,range,options={},now=new Date()){
   const config=settings(options),items=[],meta=[],available={},add=(id,level,title,evidence,action,target)=>items.push({id,level,title,evidence,action,target});
   const numberDate=d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')&&Number.isFinite(Date.parse(d))&&new Date(d).toISOString().slice(0,10)===d;

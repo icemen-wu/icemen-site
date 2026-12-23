@@ -90,9 +90,10 @@
    const product=info.get(r.sku)||{},campaign=campaigns.get(r.campaignId)||{};
    let out={...r,title:r.title||product.title||'',brand:product.brand||r.brand||'',category:product.category||r.category||'',campaignName:campaign.name||r.campaignId||'',campaignType:r.campaignType||campaign.campaignType||'',campaignStatus:campaign.status||'',budgetType:campaign.budgetType||''};
    if(t==='inventory'){
-    out.stockBand=r.quantity===null?'数量缺失':r.quantity===0?'零库存':r.quantity<=10?'低库存 1–10':r.quantity<=50?'11–50':'50 以上';
+    const sl=overviewSettings.stockLow,sm=overviewSettings.stockMid;
+    out.stockBand=r.quantity===null?'数量缺失':r.quantity===0?'零库存':r.quantity<=sl?'低库存 1–'+sl:r.quantity<=sm?(sl+1+'–'+sm):(sm+' 以上');
     out.periodDays=periodDays;out.demandQuantity=orders?(demand.get(r.sku)||0):null;
-    const days=C.ratio(r.quantity,C.ratio(out.demandQuantity,periodDays));out.coverageBand=days===null?'无下单 / 数据缺失':days<7?'少于 7 天':days<14?'7–14 天':days<30?'14–30 天':'30 天以上';
+    const days=C.ratio(r.quantity,C.ratio(out.demandQuantity,periodDays));out.coverageBand=days===null?'无下单 / 数据缺失':days<overviewSettings.coverageDays?'少于 '+overviewSettings.coverageDays+' 天':days<14?'7–14 天':days<30?'14–30 天':'30 天以上';
    }
    if(t==='orders'){
     out.processingHours=r.sentDate&&r.processableDate?(Date.parse(r.sentDate)-Date.parse(r.processableDate))/3600000:null;
@@ -167,7 +168,8 @@
     const bounds=detail.getBoundingClientRect();popup.style.left=Math.min(0,window.innerWidth-14-bounds.left-Math.min(300,window.innerWidth-28))+'px';
     let shown=[];
     function options(){const facets=C.filterRows(currentRows,{...cfg.filters,[key]:[]},cfg.q),counts=new Map();for(const r of facets){const v=r[key]===null||r[key]===undefined||r[key]===''?'未提供':String(r[key]);counts.set(v,(counts.get(v)||0)+1);}for(const v of cfg.filters[key]||[])if(!counts.has(v))counts.set(v,0);
-     shown=[...counts.keys()].filter(v=>v.toLocaleLowerCase().includes(search.value.toLocaleLowerCase())).sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));list.replaceChildren();
+     const tokens=search.value.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+     shown=[...counts.keys()].filter(v=>{const lv=v.toLocaleLowerCase();return !tokens.length||tokens.some(t=>lv.includes(t));}).sort((a,b)=>a.localeCompare(b,'zh-CN',{numeric:true}));list.replaceChildren();
      for(const v of shown){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=(cfg.filters[key]||[]).includes(v);input.disabled=!counts.get(v)&&!input.checked;input.onchange=()=>{const set=new Set(cfg.filters[key]||[]);if(input.checked)set.add(v);else set.delete(v);cfg.filters[key]=[...set];changed();};label.append(input,document.createTextNode(v+' ('+counts.get(v)+')'));list.append(label);}
      if(!shown.length)list.textContent='当前条件下无可选值';
     }
@@ -198,7 +200,7 @@
    cards+=kpi('采购收据金额',currencies.size>1?null:receiptTotals.PURCHASE,'amount')+kpi('退款收据金额',currencies.size>1?null:receiptTotals.REFUND,'amount')+kpi('部分退款收据金额',currencies.size>1?null:receiptTotals.PARTIAL_REFUND,'amount');
    const vals=Object.values(receiptTotals);cards+=kpi('收据净额（非结算 / 利润）',currencies.size>1||vals.some(v=>v===null)?null:receiptTotals.PURCHASE-receiptTotals.REFUND-receiptTotals.PARTIAL_REFUND,'amount');
   }else for(const key of metrics)cards+=kpi(LABELS[key],currencies.size>1?null:totals[key],key);
-  if(t==='inventory')cards+=kpi('零库存 SKU 数',filtered.filter(r=>r.quantity===0).length,'records')+kpi('低库存 SKU 数（1–10）',filtered.filter(r=>r.quantity>0&&r.quantity<=10).length,'records')+kpi('预估可售不足 7 天 SKU',filtered.filter(r=>r.coverageDays!==null&&r.coverageDays<7).length,'records');
+  if(t==='inventory')cards+=kpi('零库存 SKU 数',filtered.filter(r=>r.quantity===0).length,'records')+kpi('低库存 SKU 数（1–'+overviewSettings.stockLow+'）',filtered.filter(r=>r.quantity>0&&r.quantity<=overviewSettings.stockLow).length,'records')+kpi('预估可售不足 '+overviewSettings.coverageDays+' 天 SKU',filtered.filter(r=>r.coverageDays!==null&&r.coverageDays<overviewSettings.coverageDays).length,'records');
   if(t==='catalog')cards+=kpi('品牌数',new Set(filtered.map(r=>r.brand).filter(Boolean)).size,'records')+kpi('品类数',new Set(filtered.map(r=>r.category).filter(Boolean)).size,'records')+kpi('有促销价格 SKU',filtered.filter(r=>r.salePrice!==null).length,'records')+kpi('缺少 EAN 的 SKU',filtered.filter(r=>!r.ean).length,'records');
   if(t==='marketplace')cards+=kpi('有上架错误 SKU',filtered.filter(r=>r.errorCount>0).length,'records')+kpi('缺少 MOIN 的 SKU',filtered.filter(r=>!r.moin).length,'records');
   if(t==='returns')cards+=kpi('涉及订单数',totals.orderCount,'orderCount')+kpi('已匹配 SKU 数',totals.skuCount,'skuCount')+kpi('未关联 SKU 的记录',filtered.filter(r=>!r.sku).length,'records');
@@ -228,7 +230,7 @@
   $('analysis-table').querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{cfg.sort={key:b.dataset.sort,direction:cfg.sort.key===b.dataset.sort&&cfg.sort.direction==='desc'?'asc':'desc'};pageIndex=1;renderAnalysis();});
   $('table-count').textContent=`第 ${pageIndex} / ${max} 页 · 共 ${total.toLocaleString()} 行`;$('prev-page').disabled=pageIndex<=1;$('next-page').disabled=pageIndex>=max;
  }
- function sortHead(key,label,sort,attr){const active=sort.key===key;return `<th aria-sort="${active?(sort.direction==='asc'?'ascending':'descending'):'none'}"><button type="button" ${attr}="${esc(key)}" aria-label="${esc(label)}，点击${active&&sort.direction==='desc'?'升序':'降序'}排列">${esc(label)} <span class="sort-arrows" aria-hidden="true"><i class="${active&&sort.direction==='asc'?'active':''}">▲</i><i class="${active&&sort.direction==='desc'?'active':''}">▼</i></span></button></th>`;}
+ function sortHead(key,label,sort,attr){const active=sort.key===key;const arrow=active?(sort.direction==='asc'?'↑':'↓'):'↕';return `<th aria-sort="${active?(sort.direction==='asc'?'ascending':'descending'):'none'}"><button type="button" ${attr}="${esc(key)}" aria-label="${esc(label)}，点击${active&&sort.direction==='desc'?'升序':'降序'}排列">${esc(label)} <span class="sort-arrow${active?' active':''}" aria-hidden="true">${arrow}</span></button></th>`;}
  function bars(target,rows,key,onSelect){
   const box=typeof target==='string'?$(target):target,valid=rows.filter(r=>typeof r[key]==='number'&&Number.isFinite(r[key])),max=valid.reduce((n,r)=>Math.max(n,Math.abs(r[key])),1);
   box.replaceChildren();box.dataset.total=String(rows.length);box.dataset.valid=String(valid.length);
@@ -237,7 +239,10 @@
   const note=document.createElement('p');note.className='help';note.textContent=`共 ${rows.length.toLocaleString()} 项 · 有效指标 ${valid.length.toLocaleString()} 项 · 滚动查看全部${onSelect?' · 点击条目联动筛选':''}`;box.append(note);
   const viewport=document.createElement('div');viewport.className='bar-viewport';viewport.tabIndex=0;viewport.setAttribute('aria-label','完整排行，滚动查看所有条目');viewport.style.height=Math.min(340,valid.length*40)+'px';
   const track=document.createElement('div');track.className='bar-track';track.style.height=valid.length*40+'px';viewport.append(track);box.append(viewport);
+  const tip=document.createElement('div');tip.className='bar-tip';tip.hidden=true;viewport.append(tip);
   function paint(){const first=Math.max(0,Math.floor(viewport.scrollTop/40)-3),last=Math.min(valid.length,first+Math.ceil((viewport.clientHeight||340)/40)+7);track.innerHTML=valid.slice(first,last).map((r,i)=>`<${onSelect?'button type="button"':'div'} class="bar-row${onSelect?' actionable':''}" data-bar="${first+i}" style="top:${(first+i)*40}px" title="${esc((r.name||r.sku||r.id||'明细 '+(first+i+1))+' · '+format(r[key],key))}"><span>${esc(r.name||r.sku||r.id||'明细 '+(first+i+1))}</span><div><i style="width:${Math.abs(r[key])/max*100}%;${r[key]<0?'background:#cc8998':''}"></i></div><b>${esc(format(r[key],key))}</b></${onSelect?'button':'div'}>`).join('');if(onSelect)track.querySelectorAll('[data-bar]').forEach(b=>b.onclick=()=>onSelect(valid[+b.dataset.bar]));}
+  function showTip(e){const rowEl=e.target.closest('[data-bar]');const r=rowEl?valid[+rowEl.dataset.bar]:null;if(!r){tip.hidden=true;return;}tip.textContent=(r.name||r.sku||r.id||'明细')+' · '+format(r[key],key);tip.hidden=false;const b=viewport.getBoundingClientRect();tip.style.left=Math.min(b.width-tip.offsetWidth-8,e.clientX-b.left+12)+'px';tip.style.top=Math.max(4,e.clientY-b.top+10)+'px';}
+  viewport.onmousemove=showTip;viewport.onmouseleave=()=>tip.hidden=true;
   viewport.onscroll=paint;paint();
  }
  function chartGroups(rows,dims,metric){
@@ -284,19 +289,25 @@
  }
  const OVERVIEW_STORE='icemen.otto.overview.settings.v1';
  let overviewSettings;try{overviewSettings=globalThis.OttoOverview.settings(JSON.parse(localStorage.getItem(OVERVIEW_STORE)||'{}'));}catch{overviewSettings=globalThis.OttoOverview.settings();}
+ const THRESHOLD_FIELDS=[['acos','ACOS 参考线（%）',1000],['minCost','零归因销售花费线（EUR）',1000000],['coverageDays','可售天数警戒线（天）',365],['stockLow','低库存上限（件）',100000],['stockMid','中库存上限（件）',100000],['stockHours','库存快照时效（小时）',720]];
+ function persistThresholds(next){overviewSettings=globalThis.OttoOverview.settings(next);try{localStorage.setItem(OVERVIEW_STORE,JSON.stringify(overviewSettings));}catch{};}
+ function renderThresholdFields(){if(!$('threshold-fields'))return;$('threshold-fields').innerHTML=THRESHOLD_FIELDS.map(([key,label,max])=>'<label>'+label+'<input name="'+key+'" type="number" min="0.01" max="'+max+'" step="any" required value="'+overviewSettings[key]+'"></label>').join('');}
+ function currentThresholdValues(){return Object.fromEntries([...$('threshold-fields').querySelectorAll('input')].map(i=>[i.name,Number(i.value)]));}
+ function refreshAfterThreshold(){if(current==='overview'||current==='sync')renderOverview();else buildAnalysis();}
+ function initThresholdDialog(){$('open-threshold').onclick=()=>{renderThresholdFields();$('threshold-dialog').showModal();};$('threshold-close').onclick=()=>$('threshold-dialog').close();$('threshold-reset').onclick=()=>{renderThresholdFields();[...$('threshold-fields').querySelectorAll('input')].forEach((i,idx)=>{i.value=globalThis.OttoOverview.defaults[THRESHOLD_FIELDS[idx][0]];});};$('threshold-save').onclick=()=>{persistThresholds(currentThresholdValues());$('threshold-dialog').close();toast('判断标准已保存，分析已按新标准更新。');refreshAfterThreshold();};}
  function renderOverview(){
   const sources=Object.fromEntries(['campaign','orders','inventory'].map(t=>{const data=jobs.get(cacheKey(t));return [t,data?.snapshot?{...data,snapshot:{...data.snapshot,rows:joined(t)}}:data];}));
   const insights=globalThis.OttoOverview.analyze(sources,range(),overviewSettings),valid=t=>insights.meta.find(m=>m.type===t)?.available;
   const a=valid('campaign')?C.aggregate(sources.campaign.snapshot.rows,[],AD)[0]:null,o=insights.orderSummary,i=valid('inventory')?sources.inventory.snapshot.rows:null;
   const itemHTML=item=>`<article class="overview-insight overview-insight-${item.level}" data-insight="${esc(item.id)}"><div class="overview-insight-title"><span class="overview-dot" aria-hidden="true"></span><strong>${esc(item.title)}</strong><span class="overview-level">${({high:'优先处理',warn:'需要复核',neutral:'数据待补齐',info:'数据观察'})[item.level]}</span></div><p>${esc(item.evidence)}</p><small>运营动作：${esc(item.action)}</small><button type="button" data-go="${esc(item.target)}">查看相关数据 →</button></article>`;
-  const references=[['acos','ACOS 参考线（%）',1000],['minCost','无归因销售花费参考线（EUR）',1000000],['coverageDays','可售天数参考线（天）',365],['stockHours','库存时效参考线（小时）',720]];
+  const references=THRESHOLD_FIELDS;
   $('overview-content').innerHTML=`<article class="overview-insights"><div class="overview-insight-heading"><div><span class="card-kicker">运营判断 · ${esc(range().from)} 至 ${esc(range().to)}</span><h3>运营数据分析</h3></div><span class="overview-insight-count">优先处理 ${insights.priority} · 需要复核 ${insights.warnings} · 数据待补齐 ${insights.missing}</span></div><p class="overview-lead">${esc(insights.lead)}</p><div class="overview-insight-list">${insights.items.slice(0,4).map(itemHTML).join('')}</div>${insights.items.length>4?'<details class="overview-more"><summary>查看其余 '+(insights.items.length-4)+' 项分析</summary><div class="overview-insight-list">'+insights.items.slice(4).map(itemHTML).join('')+'</div></details>':''}<div class="overview-source-times">${insights.meta.map(m=>{const date=new Date(m.updatedAt),time=Number.isFinite(+date)?date.toLocaleString('zh-CN'):'时间未知';return '<span>'+esc(m.label)+'：'+(m.available?esc(time):'待同步')+(m.failed?' · 同步异常':m.refreshing?' · 更新中':'')+'</span>';}).join('')}</div><details class="overview-references"><summary>判断参考线 · 可按店铺目标调整</summary><form id="overview-settings"><p class="help">以下为当前浏览器的运营参考值，可结合商品毛利和补货交期调整；不代表平台标准或盈亏平衡点。</p><div class="overview-reference-fields">${references.map(([key,label,max])=>'<label>'+label+'<input name="'+key+'" type="number" min="0.01" max="'+max+'" step="any" required value="'+overviewSettings[key]+'"></label>').join('')}</div><button type="submit">保存参考线并重新分析</button></form></details><p class="overview-disclaimer">基于已完成快照自动分析；广告按归因口径、订单按下单商品口径、库存按当前可售量分别判断。</p></article><div class="overview-grid">`+[
    ['广告概况','campaign',a?[kpi('曝光',a.views,'views'),kpi('点击',a.clicks,'clicks'),kpi('花费（EUR）',a.cost,'cost'),kpi('归因销售额（EUR）',a.sales,'sales'),kpi('ROAS',a.roas,'roas'),kpi('ACOS',a.acos,'acos')].join(''):''],
    ['订单概况','orders',o?[kpi('去重订单',o.orderCount,'orderCount'),kpi('商品件数（含全部状态）',o.quantity,'quantity'),kpi('订单商品金额（'+(o.currency||'按币种查看')+'）',o.sales,'sales')].join(''):''],
    ['当前可售库存','inventory',i?[kpi('SKU 数',i.length,'records'),kpi('可售件数',C.sum(i,'quantity'),'quantity'),kpi('零库存 SKU',i.filter(r=>r.quantity===0).length,'records')].join(''):''],
   ].map(([title,t,content])=>`<article class="analysis-card"><h3>${title}</h3><p class="help">${esc(statusText(jobs.get(cacheKey(t))))}</p><div class="analysis-kpis">${content}</div><button type="button" data-go="${t==='campaign'?'ads':t==='orders'?'orders':'inventory'}">进入详细分析 →</button></article>`).join('')+'</div><article class="analysis-card"><h3>各业务数据独立分析</h3><p class="help">广告归因销售额与订单商品金额不可相加。订单概况包含取消与退货等状态；净销售与退款请按对应单据口径核对。</p></article>';
   $('overview-content').querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>setTab(b.dataset.go));
-  $('overview-settings').onsubmit=e=>{e.preventDefault();overviewSettings=globalThis.OttoOverview.settings(Object.fromEntries([...new FormData(e.currentTarget).entries()].map(([k,v])=>[k,Number(v)])));try{localStorage.setItem(OVERVIEW_STORE,JSON.stringify(overviewSettings));toast('参考线已保存，分析已更新。');}catch{toast('本次分析已更新；浏览器无法保存参考线。');}renderOverview();};
+  $('overview-settings').onsubmit=e=>{e.preventDefault();persistThresholds(Object.fromEntries([...new FormData(e.currentTarget).entries()].map(([k,v])=>[k,Number(v)])));toast('参考线已保存，分析已更新。');renderOverview();};
   globalThis.OttoLayout?.refresh();
  }
  function renderSync(){
@@ -344,5 +355,6 @@
  $('preset-apply').onclick=()=>{const p=storedPresets().find(p=>p.id===$('presets').value&&p.type===sourceType);if(!p)return;if($('preset-dates').checked&&!C.validRange(p.range)){toast('方案日期已超出当前可用区间，请取消“恢复方案日期”后应用。');return;}configs.set(sourceType,structuredClone(p.config));if($('preset-dates').checked){$('date-from').value=p.range.from;$('date-to').value=p.range.to;applyRange();}else buildAnalysis();};
  $('preset-delete').onclick=()=>{try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify(storedPresets().filter(p=>p.id!==$('presets').value)));listPresets();}catch(_){toast('删除方案失败。');}};
  $('otto-test').onclick=async e=>{e.currentTarget.disabled=true;try{await resolveAccess();await request('/api/otto/test');$('otto-connection').textContent='OTTO Live 授权成功';toast('授权成功；各业务权限以数据源取数结果为准。');}catch(error){$('otto-connection').textContent=error.message;}finally{$('otto-test').disabled=false;}};
+ initThresholdDialog();
  init();
 })();
