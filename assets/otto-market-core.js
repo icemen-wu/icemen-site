@@ -127,11 +127,10 @@
   if(!result||typeof result!=='object'||Array.isArray(result))throw Error('报告筛选格式无效。');return result;
  }
  function mergeImages(products,document){
-  if(document?.schema!=='otto-market-image-recovery-v1')return products;
-  const entries=new Map(document.entries.map(e=>[e.key,e]));
-  return products.map(p=>{const entry=entries.get(p.key);return !p.image&&entry&&entry.productId===p.productId&&/^recovered-[\w-]+\.(?:jpg|png|webp)$/.test(entry.image)?{...p,image:entry.image,imageMatch:entry.match,imageEvidence:entry}:p;});
- }
- const api={articleNumber,searchTerms,matchesAny,uniqueProducts,trendOptions,resolveTargets,mergeImages,isReviewTag,tagLabel,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,enrichReviewTags};
+  const schema=document?.schema;if(schema!=='otto-market-image-recovery-v1'&&schema!=='otto-category-images-v1')return products;
+  const entries=new Map((document.entries||[]).map(e=>[e.key,e]));
+  return products.map(p=>{const entry=entries.get(p.key);if(p.image||p.imageUrl||!entry||entry.productId!==p.productId)return p;let image=entry.image;if(!image&&schema==='otto-category-images-v1'&&entry.imageUrl){const match=String(entry.imageUrl).match(/otto\/([0-9a-f-]{36})/i);if(match)image='recovered-boxspring-'+match[1]+'.jpg';}return /^recovered-[\w-]+\.(?:jpg|png|webp)$/.test(image||'')?{...p,image,imageMatch:entry.match,imageEvidence:entry}:p;});
+ } const api={articleNumber,searchTerms,matchesAny,uniqueProducts,trendOptions,resolveTargets,mergeImages,isReviewTag,tagLabel,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,enrichReviewTags};
  root.OttoMarketCore=api;if(typeof module==='object')module.exports=api;
 })(window);
 
