@@ -61,7 +61,13 @@
   const set=new Set();
   for(const doc of docs)for(const line of String(doc.body||'').split('\n')){
    const m=re.exec(line.trim());
-   if(m)set.add(m[1]+' '+m[2].replace(/[.,;]+$/,''));
+   if(!m)continue;
+   const path=m[2].replace(/[.,;]+$/,'');
+   if(path.length<3)continue;
+   const bare=path.replace(/\{[^}]*\}/g,'');
+   if(/[A-Z]/.test(bare))continue;
+   if(bare.split('/').some(seg=>seg&&/^\d+$/.test(seg)))continue;
+   set.add(m[1]+' '+path);
   }
   return set.size;
  }
