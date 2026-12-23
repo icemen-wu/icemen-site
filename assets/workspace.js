@@ -149,7 +149,10 @@
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('模块路径必须为网页地址或文件相对路径。');
       ids.add(item.id); return {id:item.id, name:item.name, path:item.path, view:['otto','knowledge','market'].includes(item.view) ? item.view : undefined, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : [], cardSize:item.cardSize};
     });
-    return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'./data-panel.html',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款']}];
+    // Keep the built-in dashboard card in the same grid slot as the other tools.
+    // Without an explicit size it fell back to the generic 4-column/300px
+    // default, making this one card visibly wider and taller than its peers.
+    return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'./data-panel.html',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款'],cardSize:{width:1,height:240,span:3}}];
   }
   function pageAccess(){return analyticsAccess||read('icemen.analytics.page.access.v1')||'';}
   function ensureAnalyticsAccess(){
