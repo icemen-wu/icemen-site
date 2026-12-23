@@ -3,9 +3,11 @@
   const script=document.currentScript,id=script?.dataset.moduleId;
   if(!id)return;
   const key='icemen.module.access.'+id;
+  let readyResolve;
+  window.__icemenModuleAccessReady=new Promise(resolve=>{readyResolve=resolve;});
   document.documentElement.dataset.moduleGate='pending';
   const style=document.createElement('style');style.textContent='html[data-module-gate="pending"] body>*{visibility:hidden}html[data-module-gate="blocked"] body>*:not(.module-gate-overlay){visibility:hidden}.module-gate-overlay{position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#f5f7fb;color:#243b61;font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}.module-gate-card{width:min(420px,calc(100% - 32px));padding:30px;background:#fff;border:1px solid #dfe7f3;border-radius:16px;box-shadow:0 14px 40px #243b611f}.module-gate-card h1{font-size:21px;margin:0 0 6px}.module-gate-card p{color:#7b8da9;font-size:12px;margin:7px 0 18px}.module-gate-card input{width:100%;height:40px;padding:8px 10px;border:1px solid #dbe4f1;border-radius:8px}.module-gate-card button{margin-top:13px;width:100%;height:38px;border:0;border-radius:8px;background:#5377d9;color:#fff;cursor:pointer}.module-gate-card [role=status]{min-height:20px;color:#b35f62;font-size:11px}.module-gate-card a{display:block;margin-top:13px;text-align:center;color:#6784bc;font-size:11px}';document.head.append(style);
-  const unlock=()=>{document.documentElement.dataset.moduleGate='open';style.remove();document.querySelector('.module-gate-overlay')?.remove();};
+  const unlock=()=>{readyResolve?.({moduleId:id});readyResolve=null;document.documentElement.dataset.moduleGate='open';style.remove();document.querySelector('.module-gate-overlay')?.remove();};
   const clearShare=()=>{if(location.hash.includes('share='))history.replaceState(null,'',location.pathname+location.search);};
   const saveAccess=d=>{if(!d.token)return;try{sessionStorage.setItem(key,d.token);if(Number.isSafeInteger(d.expiresAt))sessionStorage.setItem(key+'.expiresAt',String(d.expiresAt));}catch{}};
   let expiredShare=false;

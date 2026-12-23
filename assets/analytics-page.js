@@ -19,6 +19,7 @@
     try{
       const response=await fetch('./site-config.json');if(!response.ok)throw new Error('无法读取网站配置，请刷新重试。');const config=await response.json(),base=new URL(config.authApi,location.href);
       if(base.protocol!=='https:'&&!(location.hostname==='127.0.0.1'&&base.hostname==='127.0.0.1'&&base.protocol==='http:'))throw new Error('数据服务地址不可用。');apiBase=base.href.replace(/\/$/,'');
+      try{if(globalThis.__icemenModuleAccessReady)await globalThis.__icemenModuleAccessReady;}catch(_){}
       const supplied=new URLSearchParams(location.hash.slice(1)).get('access');token=supplied||read();
       if(!supplied&&!/^analytics_[a-f0-9]{64}$/.test(token)){
         let moduleToken='';try{moduleToken=sessionStorage.getItem('icemen.module.access.builtin-erp-analytics')||'';}catch(_){}
