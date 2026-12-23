@@ -112,6 +112,7 @@
  }
  function setTab(id){
   if(!MODULES.some(m=>m[0]===id))return;current=id;generation++;currentSnapshot=null;pageIndex=1;
+  const dock=$('filter-dock');if(dock)dock.hidden=true;
   const m=MODULES.find(m=>m[0]===id);$('section-title').textContent=m[1];$('section-description').textContent=m[3];
   document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===id;b.setAttribute('aria-pressed',String(on));});
   const operational=globalThis.OttoOperations?.hasTab(id)||false;
@@ -179,6 +180,32 @@
    });box.append(detail);
   }
  }
+ function chipMarkup(cfg){
+  const parts=Object.entries(cfg.filters).filter(([,v])=>v.length).flatMap(([k,v])=>v.map(val=>({kind:'filter',field:k,val,label:(LABELS[k]||k)+'：'+val})));
+  if(cfg.q)parts.push({kind:'q',field:'',val:'',label:'搜索：'+cfg.q});
+  for(const [k,r]of Object.entries(cfg.rules))if(r.min!==''||r.max!=='')parts.push({kind:'rule',field:k,val:'',label:(LABELS[k]||k)+'：'+(r.min===''?'无下限':r.min)+' 至 '+(r.max===''?'无上限':r.max)});
+  return parts.map(p=>`<button type="button" data-kind="${p.kind}" data-field="${esc(p.field)}" data-val="${esc(p.val)}" title="移除该条件，其他筛选保留">${esc(p.label)}<span class="chip-x">×</span></button>`).join('');
+ }
+ function bindChips(container,cfg){
+  container.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+   const kind=b.dataset.kind,f=b.dataset.field;
+   if(kind==='filter'){cfg.filters[f]=(cfg.filters[f]||[]).filter(x=>x!==b.dataset.val);if(!cfg.filters[f].length)delete cfg.filters[f];}
+   else if(kind==='q'){cfg.q='';$('search').value='';}
+   else if(kind==='rule')delete cfg.rules[f];
+   pageIndex=1;buildAnalysis();
+  });
+ }
+ function renderDock(){
+  const dock=$('filter-dock');if(!dock)return;
+  const show=!!sourceType&&!['overview','sync'].includes(current)&&!$('analysis-content').hidden;
+  dock.hidden=!show;if(!show)return;
+  const cfg=stateOf(sourceType),chips=chipMarkup(cfg);
+  dock.innerHTML=`<button type="button" class="dock-range" title="返回修改日期区间">📅 ${esc(range().from)} ~ ${esc(range().to)}</button><div class="dock-chips">${chips||'<span class="dock-empty">未设置筛选条件；点击右侧“筛选设置”添加</span>'}</div><div class="dock-actions"><button type="button" class="dock-filter">筛选设置</button>${chips?'<button type="button" class="dock-clear">清空条件</button>':''}</div>`;
+  dock.querySelector('.dock-range').onclick=()=>$('range-form').scrollIntoView({behavior:'smooth',block:'start'});
+  dock.querySelector('.dock-filter').onclick=()=>$('analysis-filters').scrollIntoView({behavior:'smooth',block:'start'});
+  const clear=dock.querySelector('.dock-clear');if(clear)clear.onclick=()=>$('clear-filters').click();
+  bindChips(dock.querySelector('.dock-chips'),cfg);
+ }
  function format(value,key){if(value===null||value===undefined||value==='')return '—';if(typeof value!=='number')return String(value);if(['ctr','acos','costShare','salesShare','vat'].includes(key))return (value*100).toFixed(2)+'%';return new Intl.NumberFormat('zh-CN',{maximumFractionDigits:['cost','sales','cpc','roas','averageItem','amount','netAmount','taxAmount','salesPrice','salePrice','grossAmount','brandSales','grossSales','discount','dailyDemand','coverageDays','processingHours'].includes(key)?2:0}).format(value);}
  function metricSum(rows,key){return C.sum(rows,key);}
  function kpi(label,value,key){return `<article class="kpi"><span>${esc(label)}</span><strong>${esc(format(value,key))}</strong></article>`;}
@@ -190,8 +217,7 @@
   const rules=Object.fromEntries(Object.entries(cfg.rules).map(([k,v])=>[k,{min:v.min===''?'':Number(v.min)/(['ctr','acos'].includes(k)?100:1),max:v.max===''?'':Number(v.max)/(['ctr','acos'].includes(k)?100:1)}]));
   const analysis=C.analyze(matching,groupDims,metrics,rules);filtered=analysis.rows;grouped=C.sortRows(analysis.groups,cfg.sort.key,cfg.sort.direction);summaryTotals=analysis.totals;
   const totals=summaryTotals,currencies=new Set(filtered.map(r=>r.currency||'未提供'));
-  $('filter-chips').innerHTML=Object.entries(cfg.filters).filter(([,v])=>v.length).flatMap(([k,v])=>v.map(val=>`<button type="button" data-field="${esc(k)}" data-val="${esc(val)}" title="移除该筛选值">${esc(LABELS[k]||k)}：${esc(val)}<span class="chip-x">×</span></button>`)).join('');
-  $('filter-chips').querySelectorAll('button').forEach(b=>b.onclick=()=>{const f=b.dataset.field,val=b.dataset.val;cfg.filters[f]=(cfg.filters[f]||[]).filter(x=>x!==val);if(!cfg.filters[f].length)delete cfg.filters[f];pageIndex=1;buildAnalysis();});
+  $('filter-chips').innerHTML=chipMarkup(cfg);bindChips($('filter-chips'),cfg);renderDock();
   let cards=kpi('筛选明细行数',filtered.length,'records')+kpi('分组结果数',grouped.length,'records');
   if(['campaign','keyword','product'].includes(t))cards+=AD.filter(k=>k!=='orderedSkus').map(k=>kpi(LABELS[k],totals[k],k)).join('')+['ctr','cpc','roas','acos'].map(k=>kpi(LABELS[k],totals[k],k)).join('');
   else if(t==='orders')cards+=kpi('去重订单数',totals.orderCount,'orderCount')+kpi('商品件数',totals.quantity,'quantity')+kpi('所选状态商品金额（EUR）',currencies.size>1?null:totals.sales,'sales');
