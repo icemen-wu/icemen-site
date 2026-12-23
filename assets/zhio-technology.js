@@ -452,25 +452,37 @@
     document.querySelectorAll('.tab').forEach((tab) => tab.addEventListener('click', () => { document.querySelectorAll('.tab').forEach((item) => item.classList.toggle('active', item === tab)); document.querySelectorAll('.tab-panel').forEach((panel) => panel.classList.toggle('active', panel.dataset.panel === tab.dataset.tab)); if (tab.dataset.tab === 'reviews') renderReviews(); renderActiveFilters(); }));
   }
 
+  async function loadReviewParts(manifest) {
+    let loaded = 0;
+    const parts = await Promise.all(manifest.parts.map(async (file) => {
+      const partResponse = await fetch(`./data/zhio-technology/${file}?v=${encodeURIComponent(manifest.updatedAt)}`);
+      if (!partResponse.ok) throw new Error('评论分片读取失败');
+      const part = await partResponse.json();
+      $('loading').textContent = `基础数据已显示，正在后台加载评论 ${++loaded} / ${manifest.parts.length}…`;
+      return part;
+    }));
+    const records = Object.assign({}, ...parts);
+    state.data.rows.forEach((row) => { row.reviewSamples = records[row.id] || []; });
+    setOptions($('reviews-tag'), [...new Set(state.data.rows.flatMap((row) => (row.reviewSamples || []).flatMap(reviewTags)))].sort((a,b) => a.localeCompare(b,'zh')), '全部标签');
+    $('loading').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接，评分/评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条，已加载 ${state.data.reviewMeta?.collection?.uniqueReviews?.toLocaleString() || 0} 条去重评论（${state.data.reviewMeta?.collection?.records?.toLocaleString() || 0} 条商品关联记录），${state.data.reviewMeta?.collection?.coverage?.complete || 0} 个商品已完整采集，${state.data.reviewMeta?.collection?.coverage?.partial || 0} 个待补齐，${state.data.reviewMeta?.collection?.coverage?.unavailable || 0} 个暂未获取，源工作簿日期 ${state.data.sourceDate}。`;
+    render();
+  }
+
   async function init() {
     try {
       const response = await fetch('./data/zhio-technology/catalog.json?v=20261222-fullreviews2', { cache: 'default' }); if (!response.ok) throw new Error('数据文件读取失败'); state.data = await response.json();
+      state.data.rows.forEach((row) => { row.reviewSamples = []; });
+      setOptions($('module'), state.data.modules.map((item) => item.name), '全部大板块'); setOptions($('brand'), state.data.brands, '全部品牌'); updateCategoryOptions();
+      $('reviews-updated').textContent = state.data.reviewMeta?.collection?.updatedAt ? `评论更新 ${new Date(state.data.reviewMeta.collection.updatedAt).toLocaleString('zh-CN', { hour12: false })}` : '';
+      $('source-date').textContent = state.data.sourceDate; $('snapshot-date').textContent = `数据快照 ${state.data.dataSnapshot}`; $('refresh-date').textContent = `分析与首图 ${state.data.revisedAt}`; $('coverage-note').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接 · ${state.data.totals.modules} 个大板块 · ${state.data.totals.categories} 个分析品类 · 评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条 · 评分覆盖 ${state.data.totals.ratingAvailable.toLocaleString()} 条 · 评论正在后台加载`;
+      setOptions($('reviews-tag'), [], '全部标签'); bind(); bindAnalytics(); bindProductExplorer(); render();
+      $('loading').textContent = '基础数据已显示，评论正在后台加载…';
       if (state.data.reviewManifest) {
         const manifestResponse = await fetch(`${state.data.reviewManifest}?v=20261222-fullreviews2`);
         if (!manifestResponse.ok) throw new Error('评论目录读取失败');
-        const manifest = await manifestResponse.json(); let loaded = 0;
-        const parts = await Promise.all(manifest.parts.map(async (file) => {
-          const partResponse = await fetch(`./data/zhio-technology/${file}?v=${encodeURIComponent(manifest.updatedAt)}`);
-          if (!partResponse.ok) throw new Error('评论分片读取失败');
-          const part = await partResponse.json(); $('loading').textContent = `正在加载历史评论 ${++loaded} / ${manifest.parts.length}…`; return part;
-        }));
-        const records = Object.assign({}, ...parts);
-        state.data.rows.forEach((row) => { row.reviewSamples = records[row.id] || []; });
+        const manifest = await manifestResponse.json();
+        loadReviewParts(manifest).catch((error) => { $('loading').classList.add('error'); $('loading').textContent = `基础数据已加载，评论加载失败：${error.message}`; });
       }
-      setOptions($('module'), state.data.modules.map((item) => item.name), '全部大板块'); setOptions($('brand'), state.data.brands, '全部品牌'); updateCategoryOptions();
-      $('reviews-updated').textContent = state.data.reviewMeta?.collection?.updatedAt ? `评论更新 ${new Date(state.data.reviewMeta.collection.updatedAt).toLocaleString('zh-CN', { hour12: false })}` : '';
-      $('source-date').textContent = state.data.sourceDate; $('snapshot-date').textContent = `数据快照 ${state.data.dataSnapshot}`; $('refresh-date').textContent = `分析与首图 ${state.data.revisedAt}`; $('coverage-note').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接 · ${state.data.totals.modules} 个大板块 · ${state.data.totals.categories} 个分析品类 · 评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条 · 评分覆盖 ${state.data.totals.ratingAvailable.toLocaleString()} 条 · 已采集评论覆盖 ${state.data.reviewMeta?.sampleCoverage || 0} 个链接`; $('loading').textContent = `已加载 ${state.data.totals.links.toLocaleString()} 条唯一链接，评分/评论数覆盖 ${state.data.totals.reviewCountAvailable.toLocaleString()} 条，已加载 ${state.data.reviewMeta?.collection?.uniqueReviews?.toLocaleString() || 0} 条去重评论（${state.data.reviewMeta?.collection?.records?.toLocaleString() || 0} 条商品关联记录），${state.data.reviewMeta?.collection?.coverage?.complete || 0} 个商品已完整采集，${state.data.reviewMeta?.collection?.coverage?.partial || 0} 个待补齐，${state.data.reviewMeta?.collection?.coverage?.unavailable || 0} 个暂未获取，源工作簿日期 ${state.data.sourceDate}。`;
-      setOptions($('reviews-tag'), [...new Set(state.data.rows.flatMap((row) => (row.reviewSamples || []).flatMap(reviewTags)))].sort((a,b) => a.localeCompare(b,'zh')), '全部标签'); bind(); bindAnalytics(); bindProductExplorer(); render();
     } catch (error) { $('loading').classList.add('error'); $('loading').textContent = `加载失败：${error.message}`; }
   }
   init();
