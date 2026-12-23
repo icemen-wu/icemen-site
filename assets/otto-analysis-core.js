@@ -28,7 +28,8 @@
   return result.map(g=>({...g,costShare:ratio(g.cost,totalCost),salesShare:ratio(g.sales,totalSales)}));
  }
  function filterRows(rows,filters={},q=''){
-  const needle=q.trim().toLocaleLowerCase();return rows.filter(row=>(!needle||Object.values(row).some(v=>String(v??'').toLocaleLowerCase().includes(needle)))&&Object.entries(filters).every(([key,values])=>!values?.length||values.includes(empty(row[key])?'未提供':String(row[key]))));
+  const needles=q.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter(row=>(!needles.length||Object.values(row).some(v=>{const s=String(v??'').toLocaleLowerCase();return needles.some(n=>s.includes(n));}))&&Object.entries(filters).every(([key,values])=>!values?.length||values.includes(empty(row[key])?'未提供':String(row[key]))));
  }
  function filterMetrics(rows,rules){return rows.filter(r=>Object.entries(rules||{}).every(([key,{min,max}])=>{if(min===''&&max==='')return true;const n=r[key];if(!numeric(n))return false;return (min===''||n>=Number(min))&&(max===''||n<=Number(max));}));}
  function sortRows(rows,key,direction='desc'){
