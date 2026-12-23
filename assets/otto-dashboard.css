@@ -32,3 +32,70 @@
 .dimension-controls{gap:8px}
 .dimension-controls select{padding:6px 8px;font-size:11px}
 @media(max-width:720px){.analysis-controls .filter-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.filter-box>summary{font-size:10px;min-height:29px}.filter-popover .filter-options{max-height:210px}}
+
+/* ===== v2 视觉升级：现代深色顶栏 · 层次卡片 · 强化 KPI ===== */
+:root{--v2-primary:#234a86;--v2-primary-2:#2f6bd0;--v2-accent:#17a997;--v2-warm:#f08c3a;--v2-bg:#eef2f8;--v2-line:#e6edf6;--v2-card:#ffffff;--v2-text:#2f425e;--v2-muted:#7c91ad}
+body{background:linear-gradient(180deg,#e9f0f8 0,#f2f5fa 260px,#eef2f8 100%);}
+/* 顶栏：深色渐变 */
+.otto-topbar{background:linear-gradient(120deg,#1f4e9c 0,#2f6bd0 52%,#3f86e0 100%);border-bottom:0;box-shadow:0 6px 20px #1f4e9c26;}
+.otto-brand{color:#f3f7ff;letter-spacing:1.2px}
+.otto-brand small{color:#b9cbe6}
+.otto-logo{background:linear-gradient(135deg,#2f6bd0,#17a997);box-shadow:0 4px 12px #0e254040}
+.top-actions a{color:#cddcf0}
+.top-actions a:hover{color:#fff}
+.top-actions button{background:#ffffff14;border-color:#ffffff2e;color:#e6eefb}
+.top-actions button:hover{background:#ffffff26}
+/* Hero 层次 */
+.otto-eyebrow{color:var(--v2-primary-2);font-weight:600}
+.otto-hero h1{color:var(--v2-primary);letter-spacing:-.3px}
+.otto-status{background:#ffffffd9;border-color:#dde8f3;box-shadow:0 6px 18px #46638a12}
+/* 卡片：统一圆角与柔和阴影 */
+.analysis-card,.analysis-controls,.otto-method{background:var(--v2-card);border:1px solid var(--v2-line);border-radius:16px;box-shadow:0 8px 24px #33507a10;}
+.analysis-card h3,.analysis-controls h3{color:var(--v2-primary)}
+/* KPI：左侧色条 + 大数字 */
+.analysis-kpis{gap:13px}
+.kpi{position:relative;padding:16px 18px 16px 20px;border:1px solid var(--v2-line);border-radius:14px;background:#fff;box-shadow:0 4px 14px #33507a0a;overflow:hidden}
+.kpi::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:linear-gradient(180deg,var(--v2-primary-2),var(--v2-accent))}
+.kpi>span{font-size:11px;color:var(--v2-muted);letter-spacing:.2px}
+.kpi>strong{margin-top:6px;font-size:25px;font-weight:650;color:var(--v2-primary);letter-spacing:-.2px}
+/* 按钮与标签 */
+.primary{background:linear-gradient(120deg,var(--v2-primary-2),var(--v2-primary));border-color:var(--v2-primary)}
+.primary:hover{background:linear-gradient(120deg,#355a97,#1f385e)}
+button{border-radius:9px}
+.otto-tabs button{border-radius:10px}
+.otto-tabs button[aria-pressed=true]{background:linear-gradient(120deg,#e8f0fc,#eef4fd);color:var(--v2-primary);box-shadow:inset 0 -2px var(--v2-primary-2)}
+/* 表格 */
+th{background:#f2f6fc;color:var(--v2-primary)}
+tbody tr:hover{background:#f2f7fd}
+/* 条形图渐变 */
+.bar-row i{background:linear-gradient(90deg,#9dbbe6,var(--v2-primary-2))}
+/* 总览新增分析板块 */
+.v2-panel{grid-column:1/-1;min-width:0;margin-top:18px;order:110}
+.v2-panel-heading{display:flex;align-items:baseline;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:26px 2px 14px}
+.v2-panel-heading h3{margin:0;font-size:17px;color:var(--v2-primary)}
+.v2-panel-heading span{font-size:11px;color:var(--v2-muted)}
+.v2-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.v2-grid .analysis-card{padding:19px}
+.v2-sub{margin:0 0 12px;font-size:13px;font-weight:600;color:var(--v2-primary)}
+.v2-list{display:flex;flex-direction:column;gap:10px}
+.v2-bar{display:grid;grid-template-columns:minmax(90px,1.4fr) 64px;gap:8px;align-items:center;font-size:11px}
+.v2-bar>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--v2-text)}
+.v2-bar>b{text-align:right;font-weight:600;color:var(--v2-primary);font-variant-numeric:tabular-nums}
+.v2-bar .v2-track{grid-column:1/-1;background:#f0f4fb;height:7px;border-radius:10px;overflow:hidden}
+.v2-bar .v2-track i{display:block;height:7px;border-radius:10px;background:linear-gradient(90deg,#9dbbe6,var(--v2-primary-2))}
+.v2-mini{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.v2-pill{font-size:11px;padding:6px 11px;border-radius:20px;background:#f1f6ff;border:1px solid #dce9f7;color:var(--v2-primary-2)}
+.v2-pill b{margin-left:5px;font-weight:600}
+.v2-note{font-size:11px;color:var(--v2-muted);margin-top:10px;line-height:1.7}
+@media(max-width:1100px){.v2-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:720px){.v2-grid{grid-template-columns:1fr}}
+/* 折线趋势图 */
+.trend-line-svg{width:100%;height:auto;display:block}
+.tl-grid{stroke:#e3ebf4;stroke-width:1}
+.tl-axis{fill:var(--v2-muted);font-size:10px}
+.tl-line{fill:none;stroke:var(--v2-primary-2);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.tl-area{fill:var(--v2-primary-2);opacity:.10}
+.tl-dot{fill:#fff;stroke:var(--v2-primary-2);stroke-width:2.5;cursor:pointer}
+.tl-dot:hover{fill:var(--v2-primary-2)}
+.bar-row i{background:linear-gradient(90deg,#7fb2f0,var(--v2-primary-2))}
+.v2-bar .v2-track i{background:linear-gradient(90deg,#7fb2f0,var(--v2-primary-2))}

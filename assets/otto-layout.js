@@ -5,7 +5,7 @@
  let saved={},scope='',editing=false,enabled=false,scheduled=false,dragging=null;
  try{const value=JSON.parse(localStorage.getItem(STORE)||'{}');if(value&&typeof value==='object'&&!Array.isArray(value))saved=value;}catch{}
  function entries(){
-  const cards=[],add=(el,key,width,order,label)=>{if(el&&!el.closest('[hidden]'))cards.push({el,key,width,order,label:label||el.querySelector('h3,h2,strong,span')?.textContent||key});};
+  const cards=[],add=(el,key,width,order,label)=>{if(!el||el.closest('[hidden]'))return;const titleEl=el.querySelector('h3,h2,strong,.card-kicker,span');cards.push({el,key,width,order,label:label||titleEl?.textContent?.trim()||key,titleEl});};
   add($('range-form'),'range',12,0,'日期与同步');
   if(scope.startsWith('overview:')){
    $('overview-content').querySelectorAll('.overview-grid>.analysis-card').forEach((el,i)=>add(el,'overview:'+i,4,100+i*10));
@@ -31,7 +31,7 @@
  function persist(){try{localStorage.setItem(STORE,JSON.stringify(saved));$('otto-layout-note').textContent='布局已保存。拖动手柄移动、右下角调整大小；隐藏的模块可通过“显示 / 隐藏模块”重新勾选显示。';}catch{$('otto-layout-note').textContent='浏览器未允许保存布局，当前调整仅在本次页面中有效。';}}
  function apply(){for(const card of entries()){
   const cfg=saved[scope]?.[card.key]||{},w=Number.isInteger(cfg.w)&&cfg.w>=2&&cfg.w<=12?cfg.w:card.width,h=Number.isInteger(cfg.h)&&cfg.h>=90&&cfg.h<=2000?cfg.h:null;
-  card.el.style.setProperty('--otto-span',w);card.el.style.order=Number.isInteger(cfg.order)?cfg.order:card.order;card.el.style.height=h?h+'px':'';card.el.classList.toggle('otto-layout-hidden',cfg.hidden===true);card.el.toggleAttribute('data-otto-height',!!h);
+  card.el.style.setProperty('--otto-span',w);card.el.style.order=Number.isInteger(cfg.order)?cfg.order:card.order;card.el.style.height=h?h+'px':'';card.el.classList.toggle('otto-layout-hidden',cfg.hidden===true);card.el.toggleAttribute('data-otto-height',!!h);if(card.titleEl)card.titleEl.textContent=(cfg.title||'').trim()||card.label;
  }}
  function moveCard(from,to){const cards=entries().sort((a,b)=>Number(a.el.style.order)-Number(b.el.style.order)),ids=cards.map(c=>c.key);if(from===to||!ids.includes(from)||!ids.includes(to))return;const target=ids.indexOf(to);ids.splice(ids.indexOf(from),1);ids.splice(target,0,from);ids.forEach((id,i)=>state(id).order=10+i*10);apply();persist();}
  function keyboardMove(e,card){if(!editing||!['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const cards=entries().sort((a,b)=>Number(a.el.style.order)-Number(b.el.style.order)),at=cards.findIndex(c=>c.key===card.dataset.ottoLayout),next=cards[at+(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1)];if(next)moveCard(card.dataset.ottoLayout,next.key);}
@@ -51,7 +51,13 @@
  function visibilityCount(){const cards=entries(),hidden=cards.filter(c=>saved[scope]?.[c.key]?.hidden).length;$('otto-layout-visibility-count').textContent=`共 ${cards.length} 个模块 · 显示 ${cards.length-hidden} 个 · 隐藏 ${hidden} 个`;}
  function visibility(){
   const box=$('otto-layout-module-list');box.replaceChildren();for(const card of entries()){
-   const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.dataset.layoutModule=card.key;input.checked=!saved[scope]?.[card.key]?.hidden;input.onchange=()=>{state(card.key).hidden=!input.checked;apply();visibilityCount();persist();};label.append(input,document.createTextNode(card.label));box.append(label);
+   const cfg=saved[scope]?.[card.key]||{};
+   const label=document.createElement('label');
+   const input=document.createElement('input');input.type='checkbox';input.dataset.layoutModule=card.key;input.checked=!cfg.hidden;
+   input.onchange=()=>{state(card.key).hidden=!input.checked;apply();visibilityCount();persist();};
+   const text=document.createElement('input');text.type='text';text.className='module-rename';text.value=cfg.title||card.label;text.placeholder=card.label;text.title='自定义模块名称，留空恢复默认';
+   text.onchange=()=>{state(card.key).title=text.value.trim();apply();visibilityCount();persist();};
+   label.append(input,text);box.append(label);
   }
   visibilityCount();
  }
