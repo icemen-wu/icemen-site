@@ -6,15 +6,13 @@
  try{const value=JSON.parse(localStorage.getItem(STORE)||'{}');if(value&&typeof value==='object'&&!Array.isArray(value))saved=value;}catch{}
  function entries(){
   const cards=[],add=(el,key,width,order,label)=>{if(!el||el.closest('[hidden]'))return;const titleEl=el.querySelector('h3,h2,strong,.card-kicker,span');cards.push({el,key,width,order,label:label||titleEl?.textContent?.trim()||key,titleEl});};
-  add($('range-form'),'range',12,0,'日期与同步');
   if(scope.startsWith('overview:')){
    $('overview-content').querySelectorAll('.overview-grid>.analysis-card').forEach((el,i)=>add(el,'overview:'+i,4,100+i*10));
    add($('overview-content').querySelector(':scope>.overview-insights'),'overview:insights',12,20,'运营数据分析');
    add($('overview-content').querySelector(':scope>.analysis-card'),'overview:notes',12,200);
   }else if(scope.startsWith('sync:'))add($('sync-content').querySelector('.analysis-card'),'sync',12,100,'同步与权限');
   else{
-   add($('analysis-filters'),'filters',12,20,'多条件筛选');
-   add($('analysis-combination'),'combination',12,25,'自由组合分析');
+   add($('analysis-filters'),'filters',12,20,'筛选与组合分析');
    add($('basic-info'),'basic',12,30,$('basic-title').textContent);
    $('analysis-kpis').querySelectorAll(':scope>.kpi').forEach((el,i)=>add(el,'kpi:'+el.querySelector('span').textContent,2,100+i));
    add($('analysis-content').querySelector(':scope>.chart-toolbar'),'chart-options',12,200,'图表指标与周期');

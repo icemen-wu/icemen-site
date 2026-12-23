@@ -4,7 +4,7 @@
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
  <title>OTTO 智能运营 · ICEMEN</title>
- <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261215-basic1">
+ <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261223-v4">
  <script src="./assets/otto-analysis-core.js?v=20261215-basic1" defer></script>
  <script src="./assets/otto-overview.js?v=20261215-overview2" defer></script>
  <script src="./assets/vendor/xlsx-0.20.3.mini.min.js" defer></script>
@@ -12,7 +12,7 @@
  <link rel="stylesheet" href="./assets/otto-operations.css?v=20261215-ops1">
  <script src="./assets/otto-rules-core.js?v=20261215-ops1" defer></script>
  <script src="./assets/otto-operations.js?v=20261223-share3" defer></script>
- <script src="./assets/otto-dashboard.js?v=20261223-share3" defer></script>
+ <script src="./assets/otto-dashboard.js?v=20261223-v4" defer></script>
  <link rel="stylesheet" href="./assets/otto-overview.css?v=20261215-overview3">
 </head>
 <body class="operations-workspace">
@@ -23,7 +23,6 @@
   <section class="otto-hero"><div><span class="otto-eyebrow">OTTO MARKET · ONE STORE</span><h1>OTTO 智能运营</h1><p>经营、广告与协作集中处理 · 德国自然日 Europe/Berlin</p></div><div class="otto-status" role="status"><strong id="otto-connection">正在检查连接…</strong><small id="otto-source">各业务模块独立同步，保留完整缓存。</small></div></section>
   <div id="access-message" role="status" hidden></div>
   <section class="analysis-intro"><div><h2 id="section-title">运营总览</h2><p id="section-description"></p></div><span class="source-badge" id="section-source">OTTO Market API</span></section>
-  <form id="range-form" class="analysis-controls"><div class="range-controls"><div class="quick-ranges"><button type="button" data-days="7">近 7 天</button><button type="button" data-days="30">近 30 天</button><button type="button" data-days="90">近 90 天</button><button type="button" data-days="month">本月至昨日</button></div><label>开始日期<input id="date-from" type="date" required></label><label>结束日期<input id="date-to" type="date" required></label><button type="submit" class="primary">分析当前区间</button><button id="refresh-data" type="button">重新同步当前数据</button></div><p class="help" id="range-help"></p></form>
   <p id="data-message" class="data-message" role="status" aria-live="polite"></p>
   <section id="operations-content" hidden aria-label="运营协作内容"></section>
   <section id="sync-content" hidden></section>
@@ -31,12 +30,10 @@
   <section id="analysis-content" hidden>
    <div class="source-picker"><label>分析数据<select id="data-source"></select></label><p id="source-method"></p></div>
    <section id="analysis-filters" class="analysis-controls">
-    <div class="control-heading"><h3>多条件筛选</h3><span>同项多选为“或”，不同条件为“且”；搜索、汇总、图表和导出联动。</span></div>
+    <div class="control-heading"><h3>筛选与组合分析</h3><span>日期区间、条件组合与搜索；同项多选为“或”，不同条件为“且”，汇总、图表和导出联动。</span></div>
+    <form id="range-form" class="range-row"><div class="range-controls"><div class="quick-ranges"><button type="button" data-days="7">近 7 天</button><button type="button" data-days="30">近 30 天</button><button type="button" data-days="90">近 90 天</button><button type="button" data-days="month">本月至昨日</button></div><label>开始日期<input id="date-from" type="date" required></label><label>结束日期<input id="date-to" type="date" required></label><button type="submit" class="primary">分析当前区间</button><button type="button" id="refresh-data">重新同步当前数据</button></div><p class="help" id="range-help"></p></form>
     <div class="filter-toolbar"><label class="search-label">搜索当前数据<input id="search" type="search" placeholder="活动、SKU、搜索词、单据编号…"></label><button type="button" id="filters-toggle">自定义筛选项</button><button type="button" id="clear-filters">清空条件</button></div>
     <div id="filter-visibility" class="choice-list" hidden></div><div id="filters" class="filter-grid"></div><div id="filter-chips" class="filter-chips"></div>
-   </section>
-   <section id="analysis-combination" class="analysis-controls">
-    <div class="control-heading"><h3>自由组合分析</h3><span>最多五层组合；缺失字段显示“未提供”，缺失指标显示“—”。</span></div>
     <div id="dimension-controls" class="dimension-controls"></div><div class="analysis-shortcuts" id="dimension-shortcuts"></div>
     <details class="numeric-ranges"><summary>分组后的指标范围筛选</summary><div id="metric-ranges" class="metric-ranges"></div><p class="help">先按明细条件筛选并分组，再应用数值范围。CTR、ACOS 使用百分数输入；比率按汇总分子分母重算。</p></details>
     <div class="preset-row"><button type="button" id="preset-save">保存分析方案</button><select id="presets" aria-label="已保存分析方案"></select><button type="button" id="preset-apply">应用方案</button><button type="button" id="preset-delete">删除方案</button><label><input type="checkbox" id="preset-dates">恢复方案日期</label><span id="preset-message" role="status"></span></div>

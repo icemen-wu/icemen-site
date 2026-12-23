@@ -117,8 +117,13 @@
   document.querySelectorAll('[data-tab]').forEach(b=>{const on=b.dataset.tab===id;b.setAttribute('aria-pressed',String(on));});
   const operational=globalThis.OttoOperations?.hasTab(id)||false;
   globalThis.OttoLayout?.setScope(id+':',!operational);
-  if(globalThis.OttoOperations){globalThis.OttoOperations.hide();$('range-form').hidden=operational;}
+  if(globalThis.OttoOperations)globalThis.OttoOperations.hide();
   $('analysis-content').hidden=['overview','sync'].includes(id);$('overview-content').hidden=id!=='overview';$('sync-content').hidden=id!=='sync';
+  const rangeEl=$('range-form'),filtersEl=$('analysis-filters');
+  if(operational)rangeEl.hidden=true;
+  else if(id==='overview'){$('overview-content').before(rangeEl);rangeEl.hidden=false;}
+  else if(id==='sync')rangeEl.hidden=true;
+  else{const heading=filtersEl.querySelector('.control-heading');filtersEl.insertBefore(rangeEl,heading?heading.nextSibling:null);rangeEl.hidden=false;}
   $('data-message').textContent='';$('data-message').classList.remove('error');
   if(operational){sourceType='';$('analysis-content').hidden=true;$('section-source').textContent=id==='help'?'ICEMEN 工作台指南':'公司共享运营数据';globalThis.OttoOperations.show(id);return;}
   if(id==='overview'){sourceType='';renderOverview();for(const type of ['campaign','orders','inventory','catalog','returns','reductions'])ensure(type);return;}
@@ -136,9 +141,9 @@
  function describeFilters(cfg){return [...Object.entries(cfg.filters).filter(([,v])=>v?.length).map(([key,values])=>(LABELS[key]||key)+'：'+values.join('、')),...(cfg.q?['搜索：'+cfg.q]:[]),...Object.entries(cfg.rules).filter(([,r])=>r.min!==''||r.max!=='').map(([key,r])=>(LABELS[key]||key)+'：'+(r.min===''?'无下限':r.min)+' 至 '+(r.max===''?'无上限':r.max)),...(cfg.dims.length?['分析组合：'+cfg.dims.map(k=>LABELS[k]||k).join(' × ')]:[])].join('；');}
  function buildAnalysis(){
   const t=sourceType;if(!t)return;currentRows=joined(t);renderStatus(jobs.get(cacheKey(t)));
-  const cfg=stateOf(t),dims=listDims(t),hasDate=currentRows.some(r=>r.date);
+  const cfg=stateOf(t),dims=listDims(t),hasDate=currentRows.some(r=>r.date);cfg.dims=(cfg.dims||[]).slice(0,3);
   $('search').value=cfg.q;
-  $('dimension-controls').innerHTML=Array.from({length:5},(_,i)=>`<label>第 ${i+1} 维度<select data-dim="${i}"><option value="">${i===0?'明细（不分组）':'不组合'}</option>${dims.map(d=>`<option value="${d}" ${cfg.dims[i]===d?'selected':''}>${esc(LABELS[d]||d)}</option>`).join('')}</select></label>`).join('');
+  $('dimension-controls').innerHTML=Array.from({length:3},(_,i)=>`<label>第 ${i+1} 维度<select data-dim="${i}"><option value="">${i===0?'明细（不分组）':'不组合'}</option>${dims.map(d=>`<option value="${d}" ${cfg.dims[i]===d?'selected':''}>${esc(LABELS[d]||d)}</option>`).join('')}</select></label>`).join('');
   document.querySelectorAll('[data-dim]').forEach(s=>s.addEventListener('change',()=>{const d=[...document.querySelectorAll('[data-dim]')].map(x=>x.value).filter(Boolean);cfg.dims=[...new Set(d)];pageIndex=1;buildAnalysis();}));
   const shortcuts=t==='keyword'?[['searchTerm'],['keyword','matchType'],['campaignName','searchTerm'],['date','searchTerm'],['campaignType','matchType','searchTerm']]:t==='orders'||t==='product'?[['sku'],['brand','category','sku'],['month','sku'],['status','sku'],['date','sku']]:t==='campaign'?[['campaignName'],['date','campaignName'],['campaignType','campaignStatus'],['week','campaignName']]:[['sku'],['status'],['date']];
   $('dimension-shortcuts').innerHTML=shortcuts.filter(ds=>ds.every(d=>dims.includes(d))).map(ds=>`<button type="button" data-dims="${ds.join(',')}">${ds.map(d=>esc(LABELS[d])).join(' × ')}</button>`).join('');
