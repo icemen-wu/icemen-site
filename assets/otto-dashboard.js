@@ -245,6 +245,33 @@
   viewport.onmousemove=showTip;viewport.onmouseleave=()=>tip.hidden=true;
   viewport.onscroll=paint;paint();
  }
+ function lineChart(target,rows,key){
+  const box=typeof target==='string'?$(target):target;
+  const valid=rows.filter(r=>typeof r[key]==='number'&&Number.isFinite(r[key]));
+  box.replaceChildren();box.dataset.total=String(rows.length);box.dataset.valid=String(valid.length);
+  if(!hasSnapshot){box.innerHTML='<p class="empty-note">尚无完整数据，暂不生成分析。</p>';return;}
+  if(!valid.length){box.innerHTML='<p class="empty-note">没有符合条件的记录，或该指标未提供；缺失值不按零统计。</p>';return;}
+  const W=box.clientWidth||600,H=280,ml=54,mr=14,mt=16,mb=30,iw=W-ml-mr,ih=H-mt-mb;
+  const vals=valid.map(r=>r[key]);let max=Math.max(...vals),min=Math.min(...vals);
+  if(min>0)min=0;if(max===min)max=min+1;
+  const x=i=>ml+(valid.length===1?iw/2:i*(iw/(valid.length-1)));
+  const y=v=>mt+ih*(1-(v-min)/(max-min));
+  const note=document.createElement('p');note.className='help';note.textContent=`共 ${rows.length.toLocaleString()} 项 · 有效指标 ${valid.length.toLocaleString()} 项`;box.append(note);
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('class','trend-line-svg');
+  const ticks=4;let grid='';
+  for(let i=0;i<=ticks;i++){const v=min+(max-min)*i/ticks,yy=y(v);grid+=`<line x1="${ml}" y1="${yy}" x2="${W-mr}" y2="${yy}" class="tl-grid"/><text x="${ml-8}" y="${yy+4}" class="tl-axis" text-anchor="end">${esc(format(v,key))}</text>`;}
+  const pts=valid.map((r,i)=>`${x(i)},${y(r[key])}`).join(' ');
+  const area=`M${ml},${mt+ih} ${valid.map((r,i)=>`L${x(i)},${y(r[key])}`).join(' ')} L${x(valid.length-1)},${mt+ih} Z`;
+  const step=Math.max(1,Math.ceil(valid.length/10));
+  const labels=valid.map((r,i)=>i%step===0?`<text x="${x(i)}" y="${H-8}" class="tl-axis tl-x" text-anchor="middle">${esc(String(r.name||'').slice(5,10))}</text>`:'').join('');
+  const dots=valid.map((r,i)=>`<circle cx="${x(i)}" cy="${y(r[key])}" r="4" class="tl-dot" data-i="${i}"></circle>`).join('');
+  svg.innerHTML=grid+`<path d="${area}" class="tl-area"/><polyline points="${pts}" class="tl-line"/>${labels}${dots}`;
+  box.append(svg);
+  const tip=document.createElement('div');tip.className='bar-tip';tip.hidden=true;box.append(tip);
+  svg.onmousemove=e=>{const dot=e.target.closest('.tl-dot');if(!dot){tip.hidden=true;return;}const r=valid[+dot.dataset.i];tip.textContent=(r.name||'明细')+' · '+format(r[key],key);tip.hidden=false;const b=box.getBoundingClientRect();tip.style.left=Math.min(b.width-tip.offsetWidth-8,e.clientX-b.left+12)+'px';tip.style.top=Math.max(4,e.clientY-b.top+10)+'px';};
+  svg.onmouseleave=()=>tip.hidden=true;
+ }
  function chartGroups(rows,dims,metric){
   const money=['sales','amount','netAmount','grossAmount','taxAmount','discount','grossSales','averageItem'];
   if(money.includes(metric)&&new Set(rows.map(r=>r.currency||'未提供')).size>1&&rows.some(r=>r.currency)&&!dims.includes('currency'))dims=[...dims,'currency'];
@@ -255,7 +282,7 @@
   bars('ranking-chart',C.sortRows(grouped,metric),metric);
   $('ranking-title').textContent='当前组合完整排行 · '+(LABELS[metric]||metric);
   const hasDate=currentRows.some(r=>r.date);$('trend-card').hidden=!hasDate;$('trend-period').hidden=!hasDate;
-  const rows=filtered.filter(r=>r[period]);bars('trend-chart',chartGroups(rows,[period],metric).sort((a,b)=>a.name.localeCompare(b.name)),metric);
+  const rows=filtered.filter(r=>r[period]);lineChart('trend-chart',chartGroups(rows,[period],metric).sort((a,b)=>a.name.localeCompare(b.name)),metric);
   const specs={
    campaign:[['花费分布与无归因销售诊断','performanceBand','cost'],['活动类型的归因销售','campaignType','sales'],['活动状态与预算使用','campaignStatus','cost']],
    keyword:[['搜索词投放表现诊断','performanceBand','cost'],['匹配方式花费分布','matchType','cost'],['自动 / 手动活动归因销售','campaignType','sales']],
