@@ -110,3 +110,17 @@ Workers AI 绑定 `AI`，模型 `@cf/qwen/qwen3.8-27b`。每次请求翻译标�
 ### 维护须知
 
 新增或更新 API 文档只需重跑脚本，检查 `data/otto-api-kb.json` 后提交该文件（连同 `data/otto-api-assets/` 新增图片）。API 库不经过 Worker，`auth-service` 与 `knowledge-service` 无需改动；页面本身仍受模块口令门控制。规则库的分类、搜索、翻译、DOCX 下载逻辑未改动。
+
+### 中文译文与中英即时切换
+
+API 库阅读器右上角有「翻译成中文」按钮（`#api-translate`）。点击后立即切换为中文全文，按钮位置换成「中文 / 原文」双态切换（`#api-lang`，`data-lang=zh|en`），零等待、不刷新、不跳滚动位置；语言选择记在 `sessionStorage` 的 `icemen.knowledge.apilang`，复制与下载都按当前语言走，中文下载文件名带 `-zh` 后缀。
+
+译文不是请求时现场机翻，而是构建期预翻译成静态文件：`tools/translate-otto-api-docs.py` 读 `data/otto-api-kb.json`，输出 `data/otto-api-kb-zh.json`（`schema=otto-api-kb-zh-v1`，`documents[]` 含 `id`/`title`/`body`）。前端首屏渲染完后用 `requestIdleCallback` 闲时预取（回退 `setTimeout` 1800ms），所以第一次点按钮就已经在本地，切换只是换一份 DOM。
+
+翻译范围：标题、小标题、段落、列表项、表格单元格；不翻代码块、行内代码、链接地址、图片占位与全大写枚举值（`ANNOUNCED`、`ORDER_LIFECYCLE_DATE` 这类保留原文），链接文字单独翻译、`href` 原样保留。已是中文的段落不再送翻（`already_chinese()`，CJK 占比 ≥ 50%），避免把我方导语翻坏。分块策略：多段用 `@@@@@` 连接成 ≤1100 字符一次请求（Google gtx 会把 `\nZXQSPLITQXZ\n` 这类伪分隔符翻成中文导致 split 失配，`@@@@@`、`§§§§`、`#####` 实测原样保留）；结果按「原文哈希」缓存在 `data/otto-api-zh-cache.json`，重跑命中缓存 0 次请求，约 2800 条分块。`GLOSSARY` 修正固定误译（行项目、履约、拉取请求、Bearer 令牌、速查表等），`space_cjk()` 在中英混排处补空格。
+
+机器翻译仅供阅读，接口路径、字段名、状态枚举一律以英文原文为准，页面脚注已注明。需要人工级译文时，改 `data/otto-api-kb-zh.json` 对应条目即可，重跑脚本加 `--force` 会覆盖，注意先用 `--only <id>` 只重生成单篇。
+
+### 反引号残留清理
+
+源页表格里的行内代码在 HTML 转 Markdown 时曾漏出 4~36 个连续反引号独占一行，导致代码围栏不配对、把后面的表格与段落吞进 `<pre>`（影响 `sp-integration`、`api-guides`、`cpc-recommendations`、`sponsored-product-ads`、`sponsored-product-ads-reporting`）。`clean_body()` 现已用正则清理 `^`{4,}$` 与单反引号行，重抓或重译都会自动修正。

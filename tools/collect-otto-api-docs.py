@@ -394,6 +394,10 @@ def clean_body(text):
         lines.append(line)
     text = "\n".join(lines)
     text = re.sub(r"^\s*Copy\s*$", "", text, flags=re.M)
+    # 表格里的行内代码在转换时会漏出一串反引号（`````` 之类），它不是代码围栏，
+    # 留在正文里会把后面的表格和段落一起吞进代码块。
+    text = re.sub(r"(?m)^\s*`{4,}\s*$", "", text)
+    text = re.sub(r"(?m)^\s*`\s*$", "", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 

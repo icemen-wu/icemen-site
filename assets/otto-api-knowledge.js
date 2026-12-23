@@ -1,9 +1,12 @@
 (() => {
  'use strict';
  const $=id=>document.getElementById(id);
- const DATA_URL='./data/otto-api-kb.json?v=20261223-1';
+ const DATA_URL='./data/otto-api-kb.json?v=20261223-2';
+ const ZH_URL='./data/otto-api-kb-zh.json?v=20261223-2';
  const PAGE_SIZE=20;
  let docs=[],byId=new Map(),byUrl=new Map(),categories=[],query='',category='',offset=0,total=0,results=[],current=null,loaded=false,loading=null,seq=0,generatedAt='';
+ let zhById=new Map(),zhLoading=null,zhLoaded=false;
+ let lang=(()=>{try{return sessionStorage.getItem('icemen.knowledge.apilang')==='zh'?'zh':'en';}catch{return 'en';}})();
  const make=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node;};
  const normalize=value=>String(value||'').normalize('NFKC').toLowerCase().replace(/\s+/g,' ').trim();
  const trimSlash=value=>String(value||'').replace(/\/+$/,'');
@@ -277,19 +280,53 @@
   return {nodes:host,anchors};
  }
 
+ /* ---------- 中文译文 ---------- */
+ function loadZh(){
+  if(zhLoaded)return Promise.resolve();
+  if(zhLoading)return zhLoading;
+  zhLoading=fetch(ZH_URL,{cache:'no-store'}).then(response=>{
+   if(!response.ok)throw new Error('中文译文读取失败。');
+   return response.json();
+  }).then(data=>{
+   if(!Array.isArray(data.documents))throw new Error('中文译文格式不正确。');
+   zhById=new Map(data.documents.map(doc=>[doc.id,doc]));
+   zhLoaded=true;
+  }).catch(error=>{zhLoading=null;throw error;});
+  return zhLoading;
+ }
+ function viewOf(doc){
+  const zh=lang==='zh'?zhById.get(doc.id):null;
+  if(zh)return{title:zh.title||doc.titleZh||doc.title,subtitle:doc.title,body:zh.body||doc.body,translated:true};
+  return{title:doc.titleZh||doc.title,subtitle:doc.titleZh?doc.title:'',body:doc.body,translated:false};
+ }
+ function syncLang(){
+  const zh=current?zhById.get(current.id):null;
+  const switchNode=$('api-lang');
+  switchNode.hidden=!zh;
+  if(zh)switchNode.querySelectorAll('button').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.lang===lang)));
+  const translate=$('api-translate');
+  translate.hidden=Boolean(zh);
+ }
+ function setLang(next){
+  lang=next==='zh'?'zh':'en';
+  try{sessionStorage.setItem('icemen.knowledge.apilang',lang);}catch{/* 隐私模式下忽略 */}
+  if(current)drawDoc();
+ }
+
  /* ---------- 阅读 ---------- */
  function drawDoc(){
   if(!current)return;
   const doc=current;
+  const view=viewOf(doc);
   $('api-reader-empty').hidden=true;
   $('api-reader-content').hidden=false;
   $('api-reader-category').textContent=doc.categoryLabel||doc.category;
-  $('api-reader-title').textContent=doc.titleZh||doc.title;
-  $('api-reader-subtitle').hidden=!doc.titleZh;
-  $('api-reader-subtitle').textContent=doc.titleZh?doc.title:'';
+  $('api-reader-title').textContent=view.title;
+  $('api-reader-subtitle').hidden=!view.subtitle;
+  $('api-reader-subtitle').textContent=view.subtitle;
   $('api-reader-date').textContent='归档于 '+(generatedAt?formatDate(generatedAt):formatDate(new Date()));
   $('api-source-link').href=doc.url;
-  const rendered=renderBody(doc);
+  const rendered=renderBody({id:doc.id,body:view.body,images:doc.images||[]});
   $('api-article-body').replaceChildren(rendered.nodes);
   const toc=$('api-toc');
   toc.hidden=rendered.anchors.length<3;
@@ -302,9 +339,12 @@
     return button;
    }));
   }
-  $('api-reader-footer-note').textContent='正文来自 api.otto.market/docs 官方文档归档，业务规则以官方英文原文为准。';
+  $('api-reader-footer-note').textContent=view.translated
+   ?'中文译文由机器翻译生成，接口路径、状态枚举与示例保留官方原文；语义以英文原文为准。'
+   :'正文来自 api.otto.market/docs 官方文档归档，业务规则以官方英文原文为准。';
   $('api-reader-content').scrollTop=0;
-  document.title=(doc.titleZh||doc.title)+' · OTTO API 知识库';
+  document.title=view.title+' · OTTO API 知识库';
+  syncLang();
   drawResults();
  }
  function openDoc(id,push=false){
@@ -374,15 +414,34 @@
  $('api-back').onclick=closeDoc;
  $('api-copy').onclick=async()=>{
   if(!current)return;
-  try{await navigator.clipboard.writeText(plainText(current));toast('正文已复制到剪贴板。');}
+  const view=viewOf(current);
+  try{await navigator.clipboard.writeText(plainText({body:view.body,images:current.images||[]}));toast(view.translated?'中文正文已复制到剪贴板。':'正文已复制到剪贴板。');}
   catch{toast('复制失败，请手动选择正文复制。');}
  };
  $('api-download').onclick=()=>{
   if(!current)return;
-  const doc=current;
-  const text=`# ${doc.titleZh?doc.titleZh+' · ':''}${doc.title}\n\n来源：${doc.url}\n分类：${doc.categoryLabel||doc.category}\n\n${doc.body}`;
-  download(text,(doc.titleZh||doc.title||'otto-api').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,80)+'.md','text/markdown;charset=utf-8');
-  toast('已下载 Markdown 文件。');
+  const doc=current,view=viewOf(doc);
+  const text=`# ${view.title}${view.subtitle?'\n'+view.subtitle:''}\n\n来源：${doc.url}\n分类：${doc.categoryLabel||doc.category}\n\n${view.body}`;
+  download(text,(view.title||'otto-api').replace(/[<>:"/\\|?*\x00-\x1f]/g,'_').slice(0,80)+(view.translated?'-zh':'')+'.md','text/markdown;charset=utf-8');
+  toast(view.translated?'已下载中文 Markdown 文件。':'已下载 Markdown 文件。');
+ };
+ $('api-lang').querySelectorAll('button').forEach(button=>{
+  button.onclick=()=>{setLang(button.dataset.lang);};
+ });
+ $('api-translate').onclick=async()=>{
+  if(!current)return;
+  const button=$('api-translate');
+  if(zhById.has(current.id)){setLang('zh');toast('已切换为中文译文，可用「原文 / 中文」随时切换。');return;}
+  button.disabled=true;button.setAttribute('aria-busy','true');button.textContent='翻译中…';
+  try{
+   await loadZh();
+   setLang('zh');
+   toast('已切换为中文译文，可用「原文 / 中文」随时切换。');
+  }catch{
+   toast('中文译文读取失败，请稍后重试。');
+  }finally{
+   button.disabled=false;button.removeAttribute('aria-busy');button.textContent='翻译成中文';syncLang();
+  }
  };
  $('api-refresh').onclick=()=>{loaded=false;loading=null;load();};
 
@@ -399,6 +458,11 @@
  });
  if(document.documentElement.dataset.knowledgeLibrary==='api'){
   $('api-app').hidden=false;
-  load();
+  load().then(()=>{
+   // 首屏先渲染，空闲时预取中文译文，点「翻译成中文」就不用等
+   const prefetch=()=>loadZh().then(()=>{if(lang==='zh'&&current)drawDoc();}).catch(()=>{});
+   if('requestIdleCallback' in window)requestIdleCallback(prefetch,{timeout:4000});
+   else setTimeout(prefetch,1800);
+  });
  }
 })();

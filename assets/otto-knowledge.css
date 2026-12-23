@@ -50,3 +50,11 @@ html[data-knowledge-library=api] #app,html[data-knowledge-library=api] #login{di
 @media(max-width:780px){.lib-tabs{padding:0 19px}.lib-tabs button{padding:11px 9px;font-size:10px;gap:6px}.lib-tab-icon{font-size:11px}.article-body pre{font-size:10.5px;padding:10px}}
 
 .private-label{white-space:nowrap}
+.api-lang{display:flex;gap:3px;padding:3px;border-radius:7px;background:#f2f5fa}
+.api-lang button{border:0;background:none;font-size:10px;padding:5px 12px;color:#8391a7;border-radius:5px}
+.api-lang button[aria-pressed=true]{background:#fff;color:#3768d4;box-shadow:0 1px 3px #20304910}
+.api-tools #api-translate{color:#3163d6;border-color:#c9d8f6;background:#f7faff}
+.api-tools #api-translate:hover{background:#eef4ff}
+.api-tools #api-translate[aria-busy=true]{opacity:.7;cursor:progress}
+.api-tools{display:flex;align-items:center;gap:6px}
+@media(max-width:780px){.reader-toolbar{gap:8px;flex-wrap:wrap}.api-tools{flex-wrap:wrap}.api-lang button{padding:4px 9px;font-size:9px}}
