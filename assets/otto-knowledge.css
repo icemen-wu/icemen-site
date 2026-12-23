@@ -11,3 +11,42 @@
 
 .article-body .inline-image{margin:22px 0;content-visibility:auto;contain-intrinsic-size:auto 160px}.inline-image img{display:block;max-width:100%;height:auto;max-height:1600px;object-fit:contain;border:1px solid #e8ecf2;border-radius:6px}.inline-image figcaption{font-size:10px;color:#8996a8;margin-top:7px}
 .source-file-dialog{width:min(1100px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 32px);padding:24px}.source-file-dialog .dialog-heading{gap:16px}.source-file-dialog h2{overflow-wrap:anywhere;font-size:18px}.source-file-dialog>p{color:#64748b;font-size:13px}.source-file-dialog>iframe{display:block;width:100%;height:min(70dvh,800px);margin-top:16px;border:1px solid #e3e8ef;border-radius:8px}.source-file-dialog>button{margin:0 0 2px}
+
+/* ===== 知识库切换（规则 / API） ===== */
+.lib-tabs{display:flex;gap:2px;padding:0 38px;border-bottom:1px solid var(--line);background:#fff;overflow-x:auto;scrollbar-width:none}
+.lib-tabs::-webkit-scrollbar{display:none}
+.lib-tabs button{display:flex;align-items:center;gap:8px;border:0;border-bottom:2px solid transparent;border-radius:0;background:none;padding:13px 16px;color:#7c8ba0;font-size:12px;font-weight:500;white-space:nowrap}
+.lib-tabs button:hover{background:#f7faff}
+.lib-tabs button[aria-pressed=true]{color:#2f5fd0;border-bottom-color:#3468e8;background:#f5f9ff}
+.lib-tab-icon{color:#9aabc2;font-size:13px}
+.lib-tabs button[aria-pressed=true] .lib-tab-icon{color:#5b83e6}
+.lib-tabs small{font-size:9px;color:#a7b3c4;font-weight:400;padding-left:8px;margin-left:2px;border-left:1px solid #e6ecf5}
+html[data-knowledge-library=api] #app,html[data-knowledge-library=api] #login{display:none!important}
+#api-reader-subtitle{font-size:11px;color:#9ba8ba;line-height:1.8;margin:-4px 0 14px}
+.api-tools{display:flex;gap:8px;flex-wrap:wrap}
+.api-tools button{font-size:9px;padding:6px 10px;border:1px solid #e4e9f1;border-radius:5px;background:#fff;color:#7b8ba3}
+.api-toc{background:#f8faff;border:1px solid #eaf0fa;border-radius:8px;padding:10px 14px;margin:0 0 18px;font-size:11px;color:#7b8da9}
+.api-toc summary{cursor:pointer;font-weight:500;color:#6b80a2}
+.api-toc>div{display:grid;gap:2px;margin-top:10px;max-height:240px;overflow:auto}
+.api-toc button{border:0;background:none;text-align:left;padding:3px 0;font-size:11px;color:#5b7ab5;border-radius:0;line-height:1.7}
+.api-toc button:hover{text-decoration:underline;background:none}
+.article-body pre{background:#f6f8fc;border:1px solid #e8edf6;border-radius:8px;padding:12px 14px;overflow:auto;font:11.5px/1.75 "Cascadia Code",Consolas,"Courier New",monospace;color:#3c4f6b;margin:14px 0;white-space:pre}
+.article-body code{font:11.5px/1.6 "Cascadia Code",Consolas,"Courier New",monospace;background:#f1f5fa;border-radius:4px;padding:1px 5px;color:#3d5675;overflow-wrap:anywhere}
+.article-body pre code{background:none;padding:0;font-size:inherit;color:inherit}
+.article-body h4{color:#425676;font-size:13px;margin:20px 0 8px}
+.article-body h5{color:#4a5d7c;font-size:12px;margin:16px 0 6px}
+.article-body ul{margin:0 0 14px;padding-left:20px}
+.article-body li{margin:4px 0}
+.article-body hr{border:0;border-top:1px solid var(--line);margin:22px 0}
+.article-body strong{color:#41536f;font-weight:600}
+.article-body figure.inline-image img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:7px;background:#fff}
+.table-wrap{overflow:auto;margin:14px 0;border:1px solid #e8edf6;border-radius:8px}
+.article-body table{border-collapse:collapse;width:100%;font-size:11px;background:#fff}
+.article-body th,.article-body td{border-bottom:1px solid #eef2f8;border-right:1px solid #f2f5fa;padding:7px 9px;text-align:left;vertical-align:top;line-height:1.7}
+.article-body th{background:#f6f8fd;font-weight:600;color:#4a5f7e;white-space:nowrap}
+.article-body tr:last-child td{border-bottom:0}
+@media(min-width:1650px){.lib-tabs{padding-inline:55px}}
+@media(max-width:950px){.lib-tabs{padding-inline:25px}.lib-tabs small{display:none}.lib-tabs button{padding:12px 12px;font-size:11px}}
+@media(max-width:780px){.lib-tabs{padding:0 19px}.lib-tabs button{padding:11px 9px;font-size:10px;gap:6px}.lib-tab-icon{font-size:11px}.article-body pre{font-size:10.5px;padding:10px}}
+
+.private-label{white-space:nowrap}

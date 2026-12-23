@@ -85,3 +85,28 @@ Workers AI 绑定 `AI`，模型 `@cf/qwen/qwen3.8-27b`。每次请求翻译标�
 翻译完成条件还包括已归档图片的中文段落位置。正文生成后，将原图前后文与已有中文对齐，只接受正文中的唯一短语，并拒绝倒序位置和过期来源；图片字节及正文均保持不变。翻译响应只返回图片元数据，页面合并已下载的图片字节及新位置。下载可用 `includeLinks`、`includeImages` 分别排除不需要的处理；只下载已有中文正文时无需等待可选内容的翻译。
 
 24 项内容、导出与鉴权测试全部通过；本地页面夹具验证原文与中文原位链接、别名文章跳转、链接直达、手机布局、中文合并 Word 下载以及翻译后的图片原位插入，无页面脚本错误。中文链接范围必须互不重叠；重复标签不能共用同一处文字。
+
+## OTTO API 知识库（2026-12-23 新增）
+
+`otto-knowledge.html` 现在是一个页面两个库，顶部分类条切换，互不干扰：
+
+| 板块 | 数据来源 | 鉴权 | 前端 |
+| --- | --- | --- | --- |
+| OTTO 规则知识库（原“OTTO 文档与问题库”） | Cloudflare Worker `icemen-otto-knowledge`，`GET /api/knowledge` | 工作台会话 / 模块口令 | `assets/otto-knowledge.js`、`otto-knowledge-core.js`、`otto-knowledge-docx.js` |
+| OTTO API 知识库（新增） | 静态归档 `data/otto-api-kb.json`，正文抓取自 `https://api.otto.market/docs/` | 无（纯静态，靠模块口令门保护页面本身） | `assets/otto-api-knowledge.js`（懒加载）、`assets/knowledge-library-switch.js`（切换） |
+
+切换控制器在 `head` 里同步把 `html[data-knowledge-library]` 落到根元素，CSS 用 `html[data-knowledge-library=api] #app,#login{display:none!important}` 隐藏规则库外壳，避免与规则库异步登录初始化抢渲染。选择记忆在 `sessionStorage` 的 `icemen.knowledge.library`；支持深链 `#lib=api` 与 `#api=<documentId>`，规则库原有 `#doc=` 深链不受影响。
+
+### 数据与抓取
+
+`tools/collect-otto-api-docs.py`（`python tools/collect-otto-api-docs.py [--force]`）从 `https://api.otto.market/docs/sitemap.xml` 取全部页面，正文容器为 `<div class="theme-doc-markdown markdown">`（Docusaurus 3.10.2 预渲染 HTML）。根路径 `/sitemap.xml`、`/llms.txt`、`/llms-full.txt` 均返回 401，只有带 `/docs` 前缀可匿名读取；`/docs/examples/create-order` 是 404 页，列在脚本 `SKIP` 中。站内链接改写为 `#api=<id>`，图片下载到 `data/otto-api-assets/` 并在正文中以 `[[image:n]]` 占位。
+
+`data/otto-api-kb.json` 结构：`schema=otto-api-kb-v1`，`documents[]` 每篇含 `id`（`apidoc-<key>`）、`title`、`titleZh`、`summaryZh`、`keywordsZh`、`category`、`categoryLabel`、`order`、`url`、`headings`、`images`、`body`（轻量 Markdown）、`excerpt`。分类顺序按 `order`：入门与总览 10、服务商接入 20、卖家接入 30、规范与最佳实践 40、功能接口 50、API 索引 60、调用示例 70（该分类文档为 404，暂无条目）、更新日志 80。
+
+`apidoc-api-docs` 正文由前端渲染、抓不到内容，脚本自动生成“端点速查表”补齐：读取全站正文里的 REST 路径，剔除 `{param}` 后仍含大写字母或含纯数字段的示例路径，当前汇总 57 个端点。
+
+当前归档 22 篇、5 张原文插图（状态流转图、收货/退货状态图、响应类图、安装流程图）。中文摘要与中文检索词为人工整理，用于让中文查询命中英文原文；搜索打分：标题 ×8、分类与中文关键词 ×5、摘要 ×3、正文 ×1，CJK 自动切 bigram，每页 20 条。
+
+### 维护须知
+
+新增或更新 API 文档只需重跑脚本，检查 `data/otto-api-kb.json` 后提交该文件（连同 `data/otto-api-assets/` 新增图片）。API 库不经过 Worker，`auth-service` 与 `knowledge-service` 无需改动；页面本身仍受模块口令门控制。规则库的分类、搜索、翻译、DOCX 下载逻辑未改动。

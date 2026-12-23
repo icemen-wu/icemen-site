@@ -40,15 +40,17 @@
     },
     {
       "id": "otto-knowledge",
-      "name": "OTTO 文档与问题库",
+      "name": "OTTO 规则与 API 知识库",
       "path": "./otto-knowledge.html",
       "view": "knowledge",
-      "description": "站内阅读 OTTO FAQ 与帮助中心资料，中文搜索问题、查看译文并下载中文或原文。",
+      "description": "两个知识库合一：OTTO 规则知识库（FAQ 与帮助中心）与 OTTO API 知识库（api.otto.market 全站文档），顶部一键切换，中文搜索、原文阅读与下载。",
       "category": "工具与资料",
       "tags": [
         "OTTO",
         "帮助中心",
         "FAQ",
+        "API 文档",
+        "接口规范",
         "中文搜索",
         "文档下载"
       ],
