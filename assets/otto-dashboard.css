@@ -143,3 +143,7 @@ body{background:linear-gradient(180deg,#eef3fb 0,#f0f2fa 240px,#eef1f8 100%);}
 .filter-chips button{background:#edf4ff;border-color:#cfe0f7;color:#3f6fe0;font-size:11px;padding:5px 10px;border-radius:20px}
 .filter-chips button:hover{background:#dbe9ff}
 .filter-chips .chip-x{display:inline-block;margin-left:6px;font-weight:700;color:#e05a7a}
+
+.cpc-actions{display:flex;gap:10px;align-items:center;margin:8px 0 12px;flex-wrap:wrap}
+.deal-compare-card td:first-child{white-space:nowrap;font-weight:600}
+.cpc-card table strong{color:#0b6bcb}

@@ -303,7 +303,58 @@
   }[t]||[];
   $('business-cards').innerHTML=specs.map(([title,,key],i)=>`<article class="analysis-card"><h3>${esc(title)}</h3><p class="help">${esc(LABELS[key]||key)} · 当前筛选结果</p><div id="business-chart-${i}"></div></article>`).join('');
   specs.forEach(([,dim,key],i)=>bars('business-chart-'+i,C.sortRows(chartGroups(filtered,[dim],key),key),key,r=>{stateOf(t).filters[dim]=[r[dim]];if(r.currency&&dim!=='currency')stateOf(t).filters.currency=[r.currency];pageIndex=1;matrixPage=1;buildAnalysis();}));
+  if(t==='orders')renderDealCompare();
+  if(current==='sku')renderCpcCard();
   globalThis.OttoLayout?.refresh();
+ }
+ function renderDealCompare(){
+  const box=$('business-cards');if(!box)return;
+  const card=document.createElement('article');card.className='analysis-card deal-compare-card';
+  const groups=[['促销订单（有 Deal）',filtered.filter(r=>r.dealId||r.dealName)],['非促销订单',filtered.filter(r=>!r.dealId&&!r.dealName)]];
+  const mixed=new Set(filtered.map(r=>r.currency||'未提供')).size>1;
+  const totalQty=C.sum(filtered,'quantity'),totalSales=mixed?null:C.sum(filtered,'sales');
+  const stat=list=>{const qty=C.sum(list,'quantity'),returned=list.filter(r=>r.returnedAt).length,cancelled=list.filter(r=>r.cancelledAt||['CANCELLED_BY_PARTNER','CANCELLED_BY_MARKETPLACE'].includes(r.status)).length,sales=mixed?null:C.sum(list,'sales');return {qty,orders:new Set(list.map(r=>r.orderId).filter(Boolean)).size,sales,returned,cancelled,accepted:list.filter(r=>r.returnAcceptedByMarketplace===true).length,returnRate:C.ratio(returned,qty),cancelRate:C.ratio(cancelled,qty),qtyShare:C.ratio(qty,totalQty),salesShare:mixed?null:C.ratio(sales,totalSales)};};
+  let body;
+  if(!hasSnapshot)body='<p class="empty-note">尚无完整数据，暂不生成分析。</p>';
+  else if(!filtered.length)body='<p class="empty-note">当前筛选没有订单商品行；可清空条件或调整日期。</p>';
+  else body='<div class="table-scroll"><table><thead><tr>'+['分组','商品件数','件数占比','去重订单数','商品金额（EUR）','金额占比','退货件数','退货率','取消率','平台接受退货'].map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
+   groups.map(([name,list])=>{const s=stat(list);return '<tr><td>'+name+'</td><td>'+esc(format(s.qty,'quantity'))+'</td><td>'+esc(format(s.qtyShare,'costShare'))+'</td><td>'+s.orders+'</td><td>'+esc(mixed?'多币种不混加':format(s.sales,'sales'))+'</td><td>'+esc(mixed?'—':format(s.salesShare,'costShare'))+'</td><td>'+s.returned+'</td><td>'+esc(format(s.returnRate,'costShare'))+'</td><td>'+esc(format(s.cancelRate,'costShare'))+'</td><td>'+s.accepted+'</td></tr>';}).join('')+'</tbody></table></div>';
+  card.innerHTML='<h3>促销 vs 非促销 · 销量与退货对比</h3><p class="help">按订单商品行是否带 Deal（促销活动）分组，随当前筛选与日期区间变化。退货以商品行 returnedAt、取消以 cancelledAt / 取消状态为准，属于订单当前状态的快照口径，与退货页按事件日期统计不同；比率为本组重算，金额不跨币种相加。</p>'+body;
+  box.prepend(card);
+ }
+ const cpcState={key:'',rows:[],message:'',partial:false,updatedAt:'',loading:false,error:''};
+ function cpcCandidates(){
+  const metric=sourceType==='product'?'cost':'sales';
+  const groups=C.aggregate(filtered.filter(r=>r.sku),['sku'],sourceType==='product'?['cost','clicks']:['sales']);
+  return C.sortRows(groups,metric,'desc').filter(g=>Number.isFinite(g[metric])&&g[metric]>0).slice(0,20);
+ }
+ function renderCpcCard(){
+  const box=$('business-cards');if(!box)return;
+  const card=document.createElement('article');card.className='analysis-card cpc-card';
+  const candidates=cpcCandidates(),key=candidates.map(c=>c.sku).join(','),isProduct=sourceType==='product';
+  let body;
+  if(!hasSnapshot)body='<p class="empty-note">尚无完整数据；完成同步后可查询出价建议。</p>';
+  else if(!candidates.length)body='<p class="empty-note">当前筛选没有带'+(isProduct?'广告花费':'订单销售')+'的 SKU，无法生成候选。</p>';
+  else if(cpcState.loading&&cpcState.key===key)body='<p class="empty-note">正在逐个查询 OTTO 出价建议，请稍候…</p>';
+  else if(cpcState.key===key&&cpcState.error)body='<p class="empty-note">'+esc(cpcState.error)+'</p>';
+  else if(cpcState.key===key&&cpcState.rows.length){
+   const info=new Map(candidates.map(c=>[c.sku,c]));
+   body=(cpcState.message?'<p class="help">'+esc(cpcState.message)+'</p>':'')+'<div class="table-scroll"><table><thead><tr>'+['SKU',isProduct?'区间广告花费（EUR）':'区间订单销售（EUR）',...(isProduct?['区间实际 CPC']:[]),'建议下限','推荐出价','建议上限','结果'].map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
+    cpcState.rows.map(r=>{const c=info.get(r.sku)||{};
+     const status=r.status==='ok'?(r.cachedAt?'缓存结果':'实时查询'):r.status==='none'?'OTTO 暂无建议':r.status==='pending'?'限流待重试':esc(r.message||'查询失败');
+     return '<tr><td title="'+esc(r.sku)+'">'+esc(r.sku)+'</td><td>'+esc(isProduct?format(c.cost,'cost'):format(c.sales,'sales'))+'</td>'+(isProduct?'<td>'+esc(format(c.cpc,'cpc'))+'</td>':'')+'<td>'+esc(r.status==='ok'?format(r.lowerBound,'cpc'):'—')+'</td><td><strong>'+esc(r.status==='ok'?format(r.recommendation,'cpc'):'—')+'</strong></td><td>'+esc(r.status==='ok'?format(r.upperBound,'cpc'):'—')+'</td><td>'+status+'</td></tr>';}).join('')+'</tbody></table></div>'+
+    '<p class="help">查询时间：'+esc(cpcState.updatedAt?new Date(cpcState.updatedAt).toLocaleString('zh-CN'):'—')+'；有建议结果缓存 24 小时、无建议缓存 6 小时，重新加载优先读缓存。</p>';
+  }else body='<p class="help">尚未加载。点击上方按钮，按当前筛选的 Top '+candidates.length+' SKU 逐个查询 OTTO 建议。</p>';
+  card.innerHTML='<h3>SKU 出价建议 · CPC Recommendations</h3><p class="help">OTTO 对每个 SKU 的当前竞价建议（EUR，原始整数欧分已 ÷100）。<strong>建议出价 ≠ 实际点击成本</strong>：实际 CPC 为区间花费 ÷ 点击重算，通常低于出价，两者仅供对照，不据此判断出价高低。候选为当前筛选下'+(isProduct?'广告花费':'订单销售额')+' Top SKU，每次最多 20 个。</p><div class="cpc-actions"><button type="button" id="cpc-load" '+(cpcState.loading||!hasSnapshot||!candidates.length?'disabled':'')+'>'+(cpcState.loading?'正在查询…':cpcState.key===key&&cpcState.rows.length?'重新加载出价建议':'加载 Top '+candidates.length+' SKU 出价建议')+'</button></div>'+body;
+  box.append(card);
+  const btn=$('cpc-load');if(btn)btn.onclick=loadCpc;
+ }
+ async function loadCpc(){
+  const candidates=cpcCandidates();if(!candidates.length||cpcState.loading)return;
+  cpcState.key=candidates.map(c=>c.sku).join(',');cpcState.loading=true;cpcState.error='';cpcState.rows=[];renderCharts();
+  try{const result=await request('/api/otto/analysis',{type:'cpc',skus:candidates.map(c=>c.sku)});cpcState.rows=result.rows||[];cpcState.message=result.message||'';cpcState.partial=!!result.partial;cpcState.updatedAt=result.updatedAt||'';}
+  catch(e){cpcState.error=e.message||'查询失败。';}
+  cpcState.loading=false;if(current==='sku')renderCharts();
  }
  function renderMatrix(){
   const dims=stateOf(sourceType).dims.filter(k=>!TIME.includes(k)),metric=$('matrix-metric').value,period=$('matrix-period').value,rows=filtered.filter(r=>r[period]);
