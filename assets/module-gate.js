@@ -3,6 +3,7 @@
   const script=document.currentScript,id=script?.dataset.moduleId;
   if(!id)return;
   const key='icemen.module.access.'+id;
+  const optimisticPublic=script?.dataset.publicModule==='true';
   let readyResolve;
   window.__icemenModuleAccessReady=new Promise(resolve=>{readyResolve=resolve;});
   document.documentElement.dataset.moduleGate='pending';
@@ -20,5 +21,6 @@
     }}
     let token='';try{token=sessionStorage.getItem(key)||'';}catch{}saveAccess(await access(config,{moduleId:id,token}));unlock();
   }catch(error){show(error.message);}}
+  if(optimisticPublic)unlock();
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',check,{once:true});else check();
 })();
