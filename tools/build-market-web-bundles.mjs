@@ -17,7 +17,10 @@ for(const category of ['bikes','scooter','boxspring']){
  const snapshot=data.snapshots.at(-1),sourceProducts=snapshot.products;
  const displayProducts=C.uniqueProducts(sourceProducts);
  let images={entries:[]};
- if(category==='boxspring')images=JSON.parse(await fs.readFile(`${root}/boxspring-image-recovery.json`,'utf8'));
+ if(category==='boxspring'){
+  images=JSON.parse(await fs.readFile(`${root}/boxspring-image-recovery.json`,'utf8'));
+  try{const cardImages=JSON.parse(await fs.readFile(`${root}/boxspring-card-image-recovery.json`,'utf8'));const seen=new Set(images.entries.map(e=>e.key));images.entries=[...images.entries,...(cardImages.entries||[]).filter(e=>!seen.has(e.key))];}catch{}
+ }
  const byKey=new Map(images.entries.map(e=>[e.key,e]));
  let translations={entries:{}};try{translations=JSON.parse(await fs.readFile(`${root}/products-zh.json`,'utf8'));}catch{}
  let reviewTranslations={entries:{}};try{reviewTranslations=JSON.parse(await fs.readFile(`${root}/${category==='bikes'?'reviews-zh':category+'-reviews-zh'}.json`,'utf8'));}catch{}
@@ -31,7 +34,7 @@ for(const category of ['bikes','scooter','boxspring']){
   x.tags=(p.baseTags||p.tags||[]).filter(t=>!t.reviewDerived&&!C.isReviewTag(t.label)&&!['页面标题可见卖点','标准箱床基础款'].includes(t.label));
   const key=crypto.createHash('sha256').update(p.title).digest('hex'),tr=translations.entries[key];
   if(tr?.source===p.title&&tr.text)x.titleZh=tr.text;
-  if(byKey.has(p.key)){const e=byKey.get(p.key);x.imageUrl=e.imageUrl;x.imageMatch=e.match==='exact_variant'?'exact':'product_default';if(imageCache.entries[e.imageUrl])x.image=imageCache.entries[e.imageUrl].image;}
+  if(byKey.has(p.key)){const e=byKey.get(p.key);x.imageUrl=e.imageUrl;x.imageMatch=e.match==='exact_variant'?'exact':e.match==='card_exact'?'card_exact':'product_default';if(imageCache.entries[e.imageUrl])x.image=imageCache.entries[e.imageUrl].image;}
   if(/^(BOXBETT|BOXSPRINGBETT|E-SCOOTER|BOXSPRING|POLSTERBETT)$/i.test(x.brandNorm)){x.brandNorm='品牌未取得';x.brandKnown=false;}
   const detailKey=p.id+'|'+p.key;
   detail[detailKey]=pick(p,['cardText','occurrences','sellingPointEvidence']);

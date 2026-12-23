@@ -64,19 +64,20 @@ for(const p of sourceProducts){
   const local=await getLocal(card);if(!local)continue;
   const evidence={source:'OTTO类目列表卡片',sourceUrl:card.sourceUrl,cardHref:card.href,cardPage:card.page,imageUrl:card.imageUrl,uuid:card.uuid,match:'exact_href',observedAt:source.snapshots.at(-1).capturedAt};
   Object.assign(p,{image:local.filename,imageUrl:card.imageUrl,imageMatch:'card_exact',imageEvidence:evidence});filled++;
-  recovered.push({key:p.key,productId:p.productId,image:local.filename,imageUrl:card.imageUrl,uuid:card.uuid,sourceUrl:card.sourceUrl,cardPage:card.page,observedAt:evidence.observedAt,sha256:local.sha256});
+  recovered.push({key:p.key,productId:p.productId,image:local.filename,imageUrl:card.imageUrl,uuid:card.uuid,match:'card_exact',sourceUrl:card.sourceUrl,cardPage:card.page,observedAt:evidence.observedAt,sha256:local.sha256});
 }
 const sourceByKey=new Map(sourceProducts.map(p=>[p.key,p]));
 for(const p of webProducts){
   const s=sourceByKey.get(p.key);if(!s)continue;
-  if(!p.image&&!p.imageUrl&&s.image){p.image=s.image;p.imageUrl=s.imageUrl;p.imageMatch=s.imageMatch;p.imageEvidence=s.imageEvidence;}
+  if(s.imageMatch==='card_exact'&&s.image){p.image=s.image;p.imageUrl=s.imageUrl;p.imageMatch=s.imageMatch;p.imageEvidence=s.imageEvidence;}
+  else if(!p.image&&!p.imageUrl&&s.image){p.image=s.image;p.imageUrl=s.imageUrl;p.imageMatch=s.imageMatch;p.imageEvidence=s.imageEvidence;}
 }
 for(const [key,e] of Object.entries((await fs.readFile(detailFile,'utf8').then(JSON.parse)).entries||{})){
   const s=sourceByKey.get(key.split('|').slice(1).join('|'));
   if(s?.imageEvidence)e.imageEvidence=s.imageEvidence;
 }
 for(const p of sourceProducts){
-  if(p.imageEvidence?.source==='OTTO类目列表卡片'&&!recovered.some(x=>x.key===p.key))recovered.push({key:p.key,productId:p.productId,image:p.image,imageUrl:p.imageUrl,uuid:p.imageEvidence.uuid,sourceUrl:p.imageEvidence.sourceUrl,cardPage:p.imageEvidence.cardPage,observedAt:p.imageEvidence.observedAt});
+  if(p.imageEvidence?.source==='OTTO类目列表卡片'&&!recovered.some(x=>x.key===p.key))recovered.push({key:p.key,productId:p.productId,image:p.image,imageUrl:p.imageUrl,uuid:p.imageEvidence.uuid,match:'card_exact',sourceUrl:p.imageEvidence.sourceUrl,cardPage:p.imageEvidence.cardPage,observedAt:p.imageEvidence.observedAt});
 }
 source.meta.imageEnrichment={version:'20261223-v2',method:'严格按OTTO类目卡片href对应的主图UUID补充；不使用推荐/导航图',candidates,filled,downloaded,failed,skippedExisting};
 web.meta.imageEnrichment=source.meta.imageEnrichment;
