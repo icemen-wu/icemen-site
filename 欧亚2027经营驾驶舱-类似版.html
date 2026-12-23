@@ -113,6 +113,51 @@
     .af-clear{border:0;background:transparent;color:#315efb;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
     @media(max-width:620px){.af-bar{top:2px;padding:7px 9px}.af-chip{max-width:220px}}
   </style>
+  <style id="moduleLayoutStyles">
+    .module-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;align-items:start}
+    .module-grid>.mod{margin:0;min-width:0;position:relative;box-sizing:border-box}
+    .module-grid>.mod.mod-kpis{background:transparent;border:0;box-shadow:none;padding:0}
+    .mod-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 8px}
+    .mod-title{margin:0}
+    body.layout-editing .module-grid>.mod{outline:1px dashed #9fb4d8;outline-offset:3px;border-radius:14px}
+    body.layout-editing .mod-title{background:#f4f7ff;border:1px dashed #b9c9e8;border-radius:6px;padding:1px 6px;min-width:60px;outline:0}
+    body.layout-editing .mod-title:focus{background:#fff;border-color:#315efb}
+    .mod.mod-hidden{display:none}
+    .mod-edit{position:absolute;top:-12px;right:8px;z-index:25;display:none;align-items:center;gap:4px;padding:3px 6px;border-radius:999px;background:rgba(23,32,51,.92);box-shadow:0 6px 16px rgba(23,32,51,.28)}
+    .me-btn{border:0;background:rgba(255,255,255,.14);color:#fff;font-size:11px;line-height:1;padding:4px 6px;border-radius:6px;cursor:pointer}
+    .me-btn:hover{background:#315efb}
+    .me-drag{cursor:grab;letter-spacing:1px}
+    .me-sel{border:0;background:rgba(255,255,255,.14);color:#fff;font-size:11px;padding:3px 2px;border-radius:6px;cursor:pointer}
+    .me-sel option{color:#172033}
+    .me-hide{background:rgba(255,120,120,.25)}
+    .mod.dragging{opacity:.55;outline:2px solid #315efb}
+    .layout-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;padding:9px 12px;border-radius:10px;background:#eef3ff;border:1px solid #cddcff;color:#2a3f66;font-size:12px}
+    .layout-banner b{color:#172033}
+    .layout-banner button{border:0;background:#315efb;color:#fff;font-size:11px;padding:4px 10px;border-radius:999px;cursor:pointer}
+    #hiddenTray{display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:8px 12px;border-radius:10px;background:#fff8e8;border:1px dashed #e6c98a;font-size:12px;color:#6b5626}
+    body.layout-editing #hiddenTray.has-items{display:flex}
+    .ht-chip{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #e6d3a8;border-radius:999px;padding:2px 4px 2px 9px;font-size:11px}
+    .ht-chip button{border:0;background:#315efb;color:#fff;font-size:10px;padding:2px 7px;border-radius:999px;cursor:pointer}
+    .new-mod-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin:0 0 10px}
+    .new-mod-note{font-size:11px;color:#8b98ad}
+    .new-mod-body{font-size:12px;color:#25324a}
+    .mini-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-bottom:10px}
+    .mini-stat{border:1px solid #e8edf5;border-radius:10px;padding:7px 10px;background:#fbfcff}
+    .mini-stat span{display:block;font-size:10px;color:#7c8aa3;margin-bottom:2px}
+    .mini-stat b{font-size:14px;color:#172033;font-variant-numeric:tabular-nums}
+    .mini-stat b.negative{color:#d84c59}
+    .mini-table{width:100%;border-collapse:collapse;font-size:11px}
+    .mini-table th{position:static;text-align:left;padding:5px 6px;background:#f4f7fc;color:#6e7b8f;font-weight:600;white-space:nowrap}
+    .mini-table td{padding:5px 6px;border-top:1px solid #eef2f8;white-space:nowrap;font-variant-numeric:tabular-nums}
+    .mini-table td.negative{color:#d84c59}
+    .mini-scroll{max-height:260px;overflow:auto;border:1px solid #eef2f8;border-radius:8px}
+    .bar-line{position:relative;height:6px;border-radius:999px;background:#eef3fb;overflow:hidden;min-width:52px}
+    .bar-fill{position:absolute;left:0;top:0;bottom:0;background:#5b8def;border-radius:999px}
+    .bar-fill.negative{background:#e2838d}
+    .empty-hint{border:1px dashed #d9e2f0;border-radius:10px;padding:14px 16px;color:#6e7b8f;line-height:1.8;background:#fbfcff;font-size:12px}
+    .empty-hint b{color:#2a3f66}
+    @media(max-width:980px){.module-grid{grid-template-columns:repeat(6,minmax(0,1fr))}.module-grid>.mod{grid-column:span 6!important}}
+  </style>
 </head>
 <body>
   <header><div class="header-inner"><div><h1>欧亚 2027 · 经营驾驶舱</h1><div class="subtitle">部门、平台、人员、品类与型号的预算经营分析</div><div class="source-note">页面来源：数据中台 · 经营预算数据由当前工作台同步的中台数据提供</div></div><div class="actions"><div class="status" id="dataStatus">当前载入：内置预算数据</div><input id="fileInput" type="file" accept=".xlsx,.xls,.xlsm" hidden><button class="btn btn-primary" id="dashboardSaveBtn" type="button">保存并发布</button><button class="btn btn-download" id="downloadHtmlBtn" type="button">下载 HTML</button><button class="btn btn-light" id="uploadBtn" type="button">导入更新 Excel</button><button class="btn" id="resetDataBtn" type="button">恢复内置数据</button><button class="btn btn-primary" id="exportBtn" type="button">导出 Excel</button></div></div><div class="local-notice" id="localNotice" role="status">Excel 导入导出 · 下载 HTML 可保留完整数据与当前筛选 · 支持云端同步</div></header>
@@ -258,7 +303,7 @@
         destroy("margin");charts.margin=new Chart($("marginChart"),{type:"line",data:{labels:months.map(m=>m+"月"),datasets:[{label:"利润率",data:monthly.map(x=>x.margin*100),borderColor:"#159a72",backgroundColor:"#159a7220",fill:true,tension:.3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{ticks:{callback:v=>v+"%"}}}}});
         destroy("rank");charts.rank=new Chart($("rankChart"),{type:"bar",data:{labels:rank.map(x=>x.name),datasets:[{label:"销售额（万元）",data:rank.map(x=>x.sales/10000),backgroundColor:"#5477f5",borderRadius:4}]},options:{indexAxis:"y",responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>{let item=rank[ctx.dataIndex],ratio=rankTotal?item.sales/rankTotal:0;return `销售额：${money(item.sales)}（占比 ${pct(ratio)}）`}}}},scales:{x:{beginAtZero:true}}},plugins:[{id:"rankContributionLabels",afterDatasetsDraw(chart){let ctx=chart.ctx,meta=chart.getDatasetMeta(0),right=chart.chartArea.right;ctx.save();ctx.font="600 11px Inter, Microsoft YaHei, Arial, sans-serif";ctx.fillStyle="#172033";ctx.textBaseline="middle";meta.data.forEach((bar,i)=>{let item=rank[i],ratio=rankTotal?item.sales/rankTotal:0,label=`${money(item.sales)} · ${pct(ratio)}`,x=bar.x+7,align="left";if(x+ctx.measureText(label).width>right){x=right-3;align="right"}ctx.textAlign=align;ctx.fillText(label,x,bar.y)});ctx.restore()}}]});
       }else if(!chartPending){chartPending=true;void ensureChart();}
-      renderProfitRanking();renderProductStatus();renderTables();renderMatrix();updateSortIndicators();renderActiveFilters();
+      renderProfitRanking();renderProductStatus();renderTables();renderMatrix();updateSortIndicators();renderActiveFilters();renderNewModules();
     }
     function renderProductStatus(){
       let data=aggregateStatus(filteredRows),total=sum(filteredRows,"月销售额(CNY)"),colors=["#315efb","#159a72","#d99122","#d84c59","#7b61c9","#4f86a6","#8a97aa"];
@@ -318,12 +363,13 @@
       $("profitRankNote").textContent=!groups.length?"调整筛选条件后查看利润贡献。":(total>0?"贡献占比 = 该维度净利润 ÷ 当前筛选净利润；亏损项为负值，盈利项占比可能超过 100%。":"当前筛选净利润≤0，贡献占比显示为“—”；红色为亏损。")+" 利润率 = 该维度利润合计 ÷ 销售额合计；销售额为 0 时显示“—”，按利润率排序时置于末尾。";
     }
     function captureView() {
-      return {filters:{...Object.fromEntries([...document.querySelectorAll(".filters select")].map(el=>[el.id,filterValues(el.id)])),search:$("search").value},rankDim:$("rankDim").value,profitRankDim:$("profitRankDim").value,profitRankOrder:$("profitRankOrder").value,tableDim:$("tableDim").value,matrixDim:$("matrixDim").value,matrixMetric:$("matrixMetric").value,matrixTop:$("matrixTop").value,matrixSort:$("matrixSort")?$("matrixSort").value:"desc",sortState:structuredClone(sortState)};
+      return {filters:{...Object.fromEntries([...document.querySelectorAll(".filters select")].map(el=>[el.id,filterValues(el.id)])),search:$("search").value},rankDim:$("rankDim").value,profitRankDim:$("profitRankDim").value,profitRankOrder:$("profitRankOrder").value,tableDim:$("tableDim").value,matrixDim:$("matrixDim").value,matrixMetric:$("matrixMetric").value,matrixTop:$("matrixTop").value,matrixSort:$("matrixSort")?$("matrixSort").value:"desc",sortState:structuredClone(sortState),layout:serializeLayout()};
     }
     function restoreView(view={}) {
       for(const [id,value] of Object.entries(view.filters||{})){const el=$(id);if(el?.matches('.filters select'))setFilterValues(id,value);else if(id==='search')$(id).value=String(value||'');}
       for(const id of ["rankDim","profitRankDim","profitRankOrder","tableDim","matrixDim","matrixMetric","matrixTop","matrixSort"]){if(view[id]&&$(id)&&[...$(id).options].some(o=>o.value===view[id]))$(id).value=view[id];}
       if(view.sortState)for(const key of Object.keys(sortState))if(view.sortState[key])sortState[key]={...view.sortState[key]};
+      if(view.layout)applyLayout(view.layout);
     }
     function serializeDashboard() {
       const root=document.documentElement.cloneNode(true);
@@ -331,7 +377,10 @@
       root.querySelector("#dashboardData").textContent=JSON.stringify(snapshot).replace(/</g,"\\u003c").replace(/>/g,"\\u003e").replace(/&/g,"\\u0026");
       root.querySelectorAll("canvas").forEach(el=>{el.removeAttribute("style");el.removeAttribute("width");el.removeAttribute("height");});
       root.querySelectorAll('input[type="file"]').forEach(el=>el.removeAttribute("value"));
-      root.querySelectorAll('.multi-select,#activeFilterBar,#dashboard-cloud-sync,.dashboard-cloud-dialog,#dashboardCloudStyles').forEach(el=>el.remove());
+      root.querySelectorAll('.multi-select,#activeFilterBar,.mod-edit,#hiddenTray,#layoutBanner,#dashboard-cloud-sync,.dashboard-cloud-dialog,#dashboardCloudStyles').forEach(el=>el.remove());
+      root.querySelectorAll('.mod-title').forEach(el=>{el.removeAttribute("contenteditable");el.classList.remove("mod-title-editing")});
+      root.querySelectorAll("[contenteditable]").forEach(el=>el.removeAttribute("contenteditable"));
+      root.querySelector("body").classList.remove("layout-editing");
       root.querySelectorAll('.filters select').forEach(el=>{const label=root.querySelector(`label[for="${el.id}_toggle"]`);if(label)label.htmlFor=el.id;});
       root.querySelector('#excelExportDialog').removeAttribute('open');root.querySelector('#excelExportConfirm').disabled=false;root.querySelector('#excelExportConfirm').textContent='下载 Excel';root.querySelector('#dashboardSaveBtn').disabled=false;
       root.querySelector('#dashboardSaveBtn').textContent='保存并发布';
@@ -850,7 +899,292 @@
       });
       const exportBtn=$("matrixExportBtn");if(exportBtn)exportBtn.addEventListener("click",mxExport);
     }
-    function init(){try{let saved=localStorage.getItem(STORAGE_KEY);if(saved){let parsed=JSON.parse(saved);if(Array.isArray(parsed)&&parsed.length&&parsed.every(row=>row&&typeof row==="object"&&!Array.isArray(row))){rows=parsed;dashboardHadLocalData=true;dashboardSourceName=localStorage.getItem(STORAGE_NAME_KEY)||"本地更新数据";showDashboardSource()}}}catch{}populateFilters();{const initialView=EMBEDDED.view||{};restoreView(initialView);if(initialView.keepFilters!==true)clearFilters();}showDashboardSource();document.querySelectorAll(".filters select,#search,#rankDim").forEach(el=>el.addEventListener("input",render));$("tableDim").addEventListener("input",renderTables);initExcelExport();initMultiFilterEvents();initActiveFiltersBar();initSortHeaders();initMatrix();$("profitRankDim").addEventListener("input",renderProfitRanking);$("profitRankOrder").addEventListener("input",renderProfitRanking);$("downloadHtmlBtn").addEventListener("click",downloadHTML);$("uploadBtn").addEventListener("click",()=>$("fileInput").click());$("fileInput").addEventListener("change",e=>{let f=e.target.files?.[0];if(f)upload(f);e.target.value=""});$("resetDataBtn").addEventListener("click",resetData);$("exportBtn").addEventListener("click",()=>openExcelExport("all"));$("tableExportBtn").addEventListener("click",()=>openExcelExport("filtered"));render();void ensureChart()}init();
+    const MODULE_DEFS=[
+      {key:"kpis",span:12,title:"核心指标"},
+      {key:"trend",span:7,title:"月度经营趋势"},
+      {key:"margin",span:5,title:"月度利润率趋势"},
+      {key:"rank",span:6,title:"销售额维度贡献排名"},
+      {key:"profitRank",span:6,title:"利润维度贡献排名"},
+      {key:"detail",span:12,title:"经营明细（全部型号）"},
+      {key:"statusChart",span:5,title:"产品状态销售额贡献"},
+      {key:"status",span:7,title:"产品状态经营表现"},
+      {key:"summary",span:12,title:"综合汇总"},
+      {key:"refund",span:6,title:"退款与售后"},
+      {key:"cost",span:6,title:"成本结构"},
+      {key:"ads",span:6,title:"广告费用"},
+      {key:"matrix",span:12,title:"维度 × 月份 统计矩阵"}
+    ];
+    const LAYOUT_KEY="icemen.dashboard.layout.v1";
+    let moduleMap={},layoutEditing=false,draggingModule=null;
+    function moduleDef(key){return MODULE_DEFS.find(d=>d.key===key)||{key,span:12,title:key}}
+    function readLayout(){try{const raw=localStorage.getItem(LAYOUT_KEY);return raw?JSON.parse(raw):null}catch(e){return null}}
+    function serializeLayout(){
+      const grid=$("moduleGrid");if(!grid)return {order:[],items:{}};
+      const order=[...grid.querySelectorAll(":scope > .mod")].map(el=>el.dataset.modKey);
+      const items={};
+      order.forEach(key=>{
+        const el=moduleMap[key];if(!el)return;
+        const titleEl=el.querySelector(".mod-title")||el.querySelector("h2");
+        items[key]={span:Number(el.dataset.span||moduleDef(key).span||12),height:el.dataset.height||"",hidden:el.classList.contains("mod-hidden"),title:(titleEl&&titleEl.textContent.trim())||moduleDef(key).title};
+      });
+      return {order,items};
+    }
+    function saveLayout(){
+      try{localStorage.setItem(LAYOUT_KEY,JSON.stringify(serializeLayout()))}catch(e){}
+      renderHiddenTray();
+    }
+    function applyLayout(layout){
+      const grid=$("moduleGrid");if(!grid)return;
+      const items={};
+      MODULE_DEFS.forEach(d=>{items[d.key]={key:d.key,span:d.span,title:d.title,height:"",hidden:false}});
+      const state=layout||{};
+      if(state.items)Object.keys(state.items).forEach(k=>{if(items[k])Object.assign(items[k],state.items[k])});
+      let list=MODULE_DEFS.map(d=>items[d.key]);
+      if(Array.isArray(state.order)&&state.order.length){
+        const pos=new Map(state.order.map((k,i)=>[k,i]));
+        list=list.slice().sort((a,b)=>(pos.has(a.key)?pos.get(a.key):999)-(pos.has(b.key)?pos.get(b.key):999));
+      }
+      list.forEach(item=>{
+        const el=moduleMap[item.key];if(!el)return;
+        const span=Number(item.span)||moduleDef(item.key).span;
+        el.dataset.span=String(span);
+        el.style.gridColumn="span "+span;
+        el.dataset.height=item.height||"";
+        el.style.minHeight=item.height?item.height+"px":"";
+        el.classList.toggle("mod-hidden",!!item.hidden);
+        const titleEl=el.querySelector(".mod-title")||el.querySelector("h2");
+        if(titleEl)titleEl.textContent=item.title||moduleDef(item.key).title;
+        grid.appendChild(el);
+      });
+      renderHiddenTray();
+    }
+    function renderHiddenTray(){
+      const tray=$("hiddenTray");if(!tray)return;
+      const hidden=[...document.querySelectorAll("#moduleGrid > .mod.mod-hidden")].map(el=>el.dataset.modKey);
+      tray.classList.toggle("has-items",hidden.length>0);
+      tray.innerHTML=hidden.length?('<span>已隐藏 '+hidden.length+' 个板块：</span>'+hidden.map(key=>{const el=moduleMap[key];const titleEl=el&&(el.querySelector(".mod-title")||el.querySelector("h2"));const name=(titleEl&&titleEl.textContent.trim())||moduleDef(key).title;return '<span class="ht-chip">'+esc(name)+'<button type="button" data-show="'+key+'">显示</button></span>'}).join("")):'';
+      tray.querySelectorAll("[data-show]").forEach(btn=>btn.addEventListener("click",()=>{const el=moduleMap[btn.dataset.show];if(el){el.classList.remove("mod-hidden");saveLayout()}}));
+    }
+    function moveModule(el,dir){
+      const sib=dir<0?el.previousElementSibling:el.nextElementSibling;
+      if(!sib)return;
+      if(dir<0)el.parentElement.insertBefore(el,sib);else el.parentElement.insertBefore(sib,el);
+      saveLayout();
+    }
+    function mountModuleToolbar(el){
+      el.querySelectorAll(":scope > .mod-edit").forEach(n=>n.remove());
+      const tb=document.createElement("div");
+      tb.className="mod-edit";
+      tb.innerHTML='<button type="button" class="me-btn me-drag" title="按住拖动排序">⠿</button><button type="button" class="me-btn" data-move="-1" title="前移">◀</button><button type="button" class="me-btn" data-move="1" title="后移">▶</button><select class="me-sel me-span" title="板块宽度"><option value="3">¼ 宽</option><option value="4">⅓ 宽</option><option value="6">½ 宽</option><option value="8">⅔ 宽</option><option value="12">整行</option></select><select class="me-sel me-h" title="板块高度"><option value="">自适应</option><option value="430">中高</option><option value="620">加高</option></select><button type="button" class="me-btn me-hide" title="隐藏板块">隐藏</button>';
+      el.appendChild(tb);
+      const spanSel=tb.querySelector(".me-span"),hSel=tb.querySelector(".me-h");
+      spanSel.value=String(el.dataset.span||moduleDef(el.dataset.modKey).span||12);
+      hSel.value=el.dataset.height||"";
+      spanSel.addEventListener("change",()=>{el.dataset.span=spanSel.value;el.style.gridColumn="span "+spanSel.value;saveLayout()});
+      hSel.addEventListener("change",()=>{el.dataset.height=hSel.value;el.style.minHeight=hSel.value?hSel.value+"px":"";saveLayout()});
+      tb.querySelectorAll("[data-move]").forEach(btn=>btn.addEventListener("click",()=>moveModule(el,Number(btn.dataset.move))));
+      tb.querySelector(".me-hide").addEventListener("click",()=>{el.classList.add("mod-hidden");saveLayout()});
+      tb.querySelector(".me-drag").addEventListener("mousedown",()=>{el.draggable=true});
+      el.addEventListener("dragstart",event=>{if(!layoutEditing){event.preventDefault();return}draggingModule=el;el.classList.add("dragging");try{event.dataTransfer.effectAllowed="move";event.dataTransfer.setData("text/plain",el.dataset.modKey)}catch(e){}});
+      el.addEventListener("dragend",()=>{el.draggable=false;el.classList.remove("dragging");draggingModule=null;saveLayout()});
+      const titleEl=el.querySelector(".mod-title")||el.querySelector("h2");
+      if(titleEl){
+        titleEl.classList.add("mod-title");
+        titleEl.addEventListener("blur",()=>{const text=titleEl.textContent.trim();titleEl.textContent=text||moduleDef(el.dataset.modKey).title;saveLayout()});
+        titleEl.addEventListener("keydown",event=>{if(event.key==="Enter"){event.preventDefault();titleEl.blur()}});
+      }
+    }
+    function setLayoutEditing(on){
+      layoutEditing=on;
+      document.body.classList.toggle("layout-editing",on);
+      const btn=$("editLayoutBtn");if(btn)btn.textContent=on?"完成编辑":"布局编辑";
+      const banner=$("layoutBanner");if(banner)banner.hidden=!on;
+      document.querySelectorAll(".mod-edit").forEach(tb=>{tb.style.display=on?"flex":"none"});
+      document.querySelectorAll(".mod-title").forEach(h=>{h.contentEditable=on?"true":"false"});
+      if(!on)saveLayout();else renderHiddenTray();
+    }
+    function buildNewModule(key){
+      const def=moduleDef(key);
+      const sec=document.createElement("section");
+      sec.className="card mod mod-new";
+      sec.dataset.modKey=key;
+      sec.innerHTML='<div class="new-mod-head"><h2 class="mod-title">'+def.title+'</h2><span class="new-mod-note" id="'+key+'Note"></span></div><div class="new-mod-body" id="'+key+'Body"></div>';
+      return sec;
+    }
+    function initModules(){
+      const main=document.querySelector("main");
+      if(!main)return;
+      let grid=$("moduleGrid");
+      const blocks=[];
+      if(grid){
+        [...grid.children].forEach(el=>{if(el.id==="hiddenTray"||el.id==="layoutBanner")el.remove();else blocks.push(el)});
+      }else{
+        const keep=[main.querySelector(".filter-card"),$("activeFilterBar")];
+        [...main.children].forEach(el=>{
+          if(!el||keep.indexOf(el)>=0||el.id==="moduleGrid")return;
+          if(el.classList.contains("charts")||el.classList.contains("rank-section")||el.classList.contains("status-grid")){[...el.children].forEach(child=>blocks.push(child));el.remove()}
+          else blocks.push(el);
+        });
+        grid=document.createElement("div");
+        grid.id="moduleGrid";grid.className="module-grid";
+        main.appendChild(grid);
+      }
+      const keyOf=el=>{
+        if(el.dataset.modKey)return el.dataset.modKey;
+        if(el.classList.contains("kpis"))return "kpis";
+        if(el.querySelector("#trendChart"))return "trend";
+        if(el.querySelector("#marginChart"))return "margin";
+        if(el.querySelector("#rankChart"))return "rank";
+        if(el.querySelector("#profitRankBody"))return "profitRank";
+        if(el.querySelector("#detailBody"))return "detail";
+        if(el.querySelector("#statusChart"))return "statusChart";
+        if(el.querySelector("#statusBody"))return "status";
+        if(el.querySelector("#summaryBody"))return "summary";
+        if(el.querySelector("#matrixTable"))return "matrix";
+        return null;
+      };
+      moduleMap={};
+      blocks.forEach(el=>{const key=keyOf(el);if(!key)return;el.dataset.modKey=key;el.classList.add("mod");moduleMap[key]=el});
+      if(moduleMap.kpis&&!moduleMap.kpis.classList.contains("mod-kpis")){
+        const inner=moduleMap.kpis,wrap=document.createElement("div");
+        wrap.className="mod mod-kpis";wrap.dataset.modKey="kpis";
+        wrap.innerHTML='<div class="mod-head"><h2 class="mod-title">核心指标</h2><div></div></div>';
+        inner.replaceWith(wrap);wrap.appendChild(inner);inner.removeAttribute("data-mod-key");inner.classList.remove("mod");moduleMap.kpis=wrap;
+      }
+      ["refund","cost","ads"].forEach(key=>{if(!moduleMap[key])moduleMap[key]=buildNewModule(key)});
+      MODULE_DEFS.forEach(def=>{const el=moduleMap[def.key];if(el&&el.parentElement!==grid)grid.appendChild(el)});
+      if(!$("layoutBanner")){
+        const banner=document.createElement("div");
+        banner.id="layoutBanner";banner.className="layout-banner";banner.hidden=true;
+        banner.innerHTML='<b>布局编辑</b> 按住 ⠿ 拖动排序 · 点标题改名字 · 选宽/高 · 隐藏板块 <button type="button" id="layoutResetBtn">重置布局</button>';
+        main.insertBefore(banner,grid);
+        banner.querySelector("#layoutResetBtn").addEventListener("click",()=>{try{localStorage.removeItem(LAYOUT_KEY)}catch(e){}applyLayout(null);saveLayout()});
+      }
+      if(!$("hiddenTray")){
+        const tray=document.createElement("div");tray.id="hiddenTray";
+        main.insertBefore(tray,grid);
+      }
+      Object.keys(moduleMap).forEach(key=>mountModuleToolbar(moduleMap[key]));
+      grid.addEventListener("dragover",event=>{
+        if(!draggingModule)return;
+        event.preventDefault();
+        const target=event.target.closest("#moduleGrid > .mod");
+        if(!target||target===draggingModule)return;
+        const rect=target.getBoundingClientRect();
+        const after=(event.clientX-rect.left)>rect.width/2;
+        grid.insertBefore(draggingModule,after?target.nextSibling:target);
+      });
+      applyLayout(readLayout());
+      const actions=document.querySelector(".actions");
+      if(!$("editLayoutBtn")){
+        const saveBtn=$("dashboardSaveBtn"),host=(saveBtn&&saveBtn.parentElement)||actions;
+        if(host){
+          const btn=document.createElement("button");
+          btn.id="editLayoutBtn";btn.type="button";btn.className="btn";btn.textContent="布局编辑";
+          host.insertBefore(btn,saveBtn||host.firstChild);
+          btn.addEventListener("click",()=>setLayoutEditing(!layoutEditing));
+        }
+      }
+    }
+    function groupTotals(data,key,fields){
+      const map=new Map();
+      data.forEach(row=>{
+        const name=String(row[key]==null?"未填写":row[key]);
+        if(!map.has(name)){const item={name};fields.forEach(f=>item[f]=0);map.set(name,item)}
+        const item=map.get(name);
+        fields.forEach(f=>item[f]+=num(row[f]));
+      });
+      return [...map.values()];
+    }
+    function renderRefund(){
+      const body=$("refundBody");if(!body)return;
+      const sales=sum(filteredRows,"月销售额(CNY)"),refund=sum(filteredRows,"月退款"),profit=sum(filteredRows,"赛盒利润");
+      const rate=sales?refund/sales:0;
+      const months=groupTotals(filteredRows,"月份",["月销售额(CNY)","月退款"]).sort((a,b)=>a.name.localeCompare(b.name));
+      const maxRate=Math.max.apply(null,months.map(m=>m["月销售额(CNY)"]?m["月退款"]/m["月销售额(CNY)"]:0).concat([0.0001]));
+      const models=groupTotals(filteredRows,"型号",["月销售额(CNY)","月退款"]).map(m=>({name:m.name,sales:m["月销售额(CNY)"],refund:m["月退款"],rate:m["月销售额(CNY)"]?m["月退款"]/m["月销售额(CNY)"]:0})).sort((a,b)=>b.refund-a.refund).slice(0,8);
+      const note=$("refundNote");if(note)note.textContent="口径：月退款 ÷ 月销售额";
+      body.innerHTML=
+        '<div class="mini-stats">'+
+          '<div class="mini-stat"><span>退款金额</span><b class="'+(refund>0?"negative":"")+'">'+money(refund)+'</b></div>'+
+          '<div class="mini-stat"><span>退款率</span><b>'+pct(rate)+'</b></div>'+
+          '<div class="mini-stat"><span>销售额</span><b>'+compact(sales)+'</b></div>'+
+          '<div class="mini-stat"><span>退款最多月份</span><b>'+(months.slice().sort((a,b)=>b["月退款"]-a["月退款"])[0]?String(months.slice().sort((a,b)=>b["月退款"]-a["月退款"])[0].name).slice(4)+"月":"—")+'</b></div>'+
+        '</div>'+
+        '<div class="mini-scroll" style="margin-bottom:8px"><table class="mini-table"><thead><tr><th>月份</th><th>销售额</th><th>退款</th><th>退款率</th><th style="width:40%">走势</th></tr></thead><tbody>'+
+        (months.length?months.map(m=>{const t=m["月销售额(CNY)"]?m["月退款"]/m["月销售额(CNY)"]:0;return '<tr><td>'+esc(String(m.name).slice(4))+'月</td><td>'+money(m["月销售额(CNY)"])+'</td><td>'+money(m["月退款"])+'</td><td>'+pct(t)+'</td><td><div class="bar-line"><i class="bar-fill'+(t>0.05?" negative":"")+'" style="width:'+Math.max(2,t/maxRate*100)+'%"></i></div></td></tr>'}).join(""):'<tr><td colspan="5" class="empty">当前筛选无数据</td></tr>')+
+        '</tbody></table></div>'+
+        '<div class="mini-scroll"><table class="mini-table"><thead><tr><th>型号（退款最高 8 个）</th><th>销售额</th><th>退款</th><th>退款率</th></tr></thead><tbody>'+
+        (models.length?models.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+money(m.sales)+'</td><td>'+money(m.refund)+'</td><td>'+pct(m.rate)+'</td></tr>').join(""):'<tr><td colspan="4" class="empty">当前筛选无数据</td></tr>')+
+        '</tbody></table></div>';
+    }
+    function hasField(key){return rows.some(row=>row[key]!==undefined&&row[key]!==null&&row[key]!=="")}
+    function renderCost(){
+      const body=$("costBody");if(!body)return;
+      const sales=sum(filteredRows,"月销售额(CNY)"),profit=sum(filteredRows,"赛盒利润");
+      const cost=sales-profit;
+      const detailFields=["采购成本","头程运费","海外仓派送运费","本地仓运费","平台运费","存货损失","交易佣金","平台其他支出","仓储费","研发费用","汇率折损","广告费用","市场推广费"].filter(hasField);
+      const note=$("costNote");
+      if(detailFields.length>=2){
+        if(note)note.textContent="成本明细口径（导入数据含成本列）";
+        const parts=detailFields.map(name=>({name,value:sum(filteredRows,name)})).sort((a,b)=>b.value-a.value).filter(item=>item.value!==0);
+        const total=parts.reduce((s,item)=>s+item.value,0)||1;
+        body.innerHTML='<div class="mini-stats">'+
+          '<div class="mini-stat"><span>销售额</span><b>'+compact(sales)+'</b></div>'+
+          '<div class="mini-stat"><span>成本费用合计</span><b>'+compact(total)+'</b></div>'+
+          '<div class="mini-stat"><span>成本率</span><b>'+pct(sales?total/sales:0)+'</b></div>'+
+          '<div class="mini-stat"><span>利润率</span><b>'+pct(sales?profit/sales:0)+'</b></div>'+
+        '</div><div class="mini-scroll"><table class="mini-table"><thead><tr><th>成本项</th><th>金额</th><th>占销售额</th><th style="width:40%">占比</th></tr></thead><tbody>'+
+        parts.map(item=>'<tr><td>'+esc(item.name)+'</td><td>'+money(item.value)+'</td><td>'+pct(sales?item.value/sales:0)+'</td><td><div class="bar-line"><i class="bar-fill" style="width:'+Math.max(2,item.value/total*100)+'%"></i></div></td></tr>').join("")+
+        '</tbody></table></div>';
+        return;
+      }
+      if(note)note.textContent="倒算口径：成本 = 销售额 − 赛盒利润";
+      const months=groupTotals(filteredRows,"月份",["月销售额(CNY)","赛盒利润"]).sort((a,b)=>a.name.localeCompare(b.name));
+      const models=groupTotals(filteredRows,"型号",["月销售额(CNY)","赛盒利润"]).map(m=>({name:m.name,sales:m["月销售额(CNY)"],profit:m["赛盒利润"],cost:m["月销售额(CNY)"]-m["赛盒利润"]})).sort((a,b)=>b.cost-a.cost).slice(0,8);
+      const maxCost=Math.max.apply(null,months.map(m=>m["月销售额(CNY)"]-m["赛盒利润"]).concat([1]));
+      body.innerHTML='<div class="mini-stats">'+
+        '<div class="mini-stat"><span>销售额</span><b>'+compact(sales)+'</b></div>'+
+        '<div class="mini-stat"><span>倒算成本</span><b>'+compact(cost)+'</b></div>'+
+        '<div class="mini-stat"><span>成本率</span><b>'+pct(sales?cost/sales:0)+'</b></div>'+
+        '<div class="mini-stat"><span>利润率</span><b>'+pct(sales?profit/sales:0)+'</b></div>'+
+      '</div><div class="mini-scroll" style="margin-bottom:8px"><table class="mini-table"><thead><tr><th>月份</th><th>销售额</th><th>利润</th><th>倒算成本</th><th>成本率</th><th style="width:32%">成本走势</th></tr></thead><tbody>'+
+      (months.length?months.map(m=>{const s=m["月销售额(CNY)"],p=m["赛盒利润"],c=s-p;return '<tr><td>'+esc(String(m.name).slice(4))+'月</td><td>'+money(s)+'</td><td class="'+(p<0?"negative":"")+'">'+money(p)+'</td><td>'+money(c)+'</td><td>'+pct(s?c/s:0)+'</td><td><div class="bar-line"><i class="bar-fill'+(c<0?"":"")+'" style="width:'+Math.max(2,Math.max(0,c)/maxCost*100)+'%"></i></div></td></tr>'}).join(""):'<tr><td colspan="6" class="empty">当前筛选无数据</td></tr>')+
+      '</tbody></table></div>'+
+      '<div class="mini-scroll"><table class="mini-table"><thead><tr><th>成本最高型号（8 个）</th><th>销售额</th><th>利润</th><th>倒算成本</th></tr></thead><tbody>'+
+      (models.length?models.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+money(m.sales)+'</td><td class="'+(m.profit<0?"negative":"")+'">'+money(m.profit)+'</td><td>'+money(m.cost)+'</td></tr>').join(""):'<tr><td colspan="4" class="empty">当前筛选无数据</td></tr>')+
+      '</tbody></table></div>';
+    }
+    function renderAds(){
+      const body=$("adsBody");if(!body)return;
+      const note=$("adsNote");
+      const fields=["广告费用","市场推广费"].filter(hasField);
+      const sales=sum(filteredRows,"月销售额(CNY)");
+      if(!fields.length){
+        if(note)note.textContent="等待数据列";
+        body.innerHTML='<div class="empty-hint">当前导入数据里没有 <b>广告费用</b> / <b>市场推广费</b> 列，导入包含这些列的 Excel 后本板块会自动出数。<br>需要的列：<b>广告费用</b>、<b>市场推广费</b>（可选再加 ACOS、CPC、曝光、点击，用于广告效率分析）。<br>导入方式：右上角「导入更新 Excel」，表头按模板命名即可。</div>';
+        return;
+      }
+      if(note)note.textContent="广告费用 ÷ 销售额 = 广告费率";
+      const adTotal=sum(filteredRows,"广告费用"),promoTotal=sum(filteredRows,"市场推广费");
+      const spend=adTotal+promoTotal;
+      const months=groupTotals(filteredRows,"月份",["月销售额(CNY)","广告费用","市场推广费"]).sort((a,b)=>a.name.localeCompare(b.name));
+      const models=groupTotals(filteredRows,"型号",["月销售额(CNY)","广告费用","市场推广费"]).map(m=>({name:m.name,sales:m["月销售额(CNY)"],ad:m["广告费用"],promo:m["市场推广费"],total:m["广告费用"]+m["市场推广费"]})).sort((a,b)=>b.total-a.total).slice(0,8);
+      const maxSpend=Math.max.apply(null,months.map(m=>m["广告费用"]+m["市场推广费"]).concat([1]));
+      body.innerHTML='<div class="mini-stats">'+
+        '<div class="mini-stat"><span>广告费用</span><b>'+money(adTotal)+'</b></div>'+
+        '<div class="mini-stat"><span>市场推广费</span><b>'+money(promoTotal)+'</b></div>'+
+        '<div class="mini-stat"><span>广告费率</span><b>'+pct(sales?spend/sales:0)+'</b></div>'+
+        '<div class="mini-stat"><span>销售额</span><b>'+compact(sales)+'</b></div>'+
+      '</div><div class="mini-scroll" style="margin-bottom:8px"><table class="mini-table"><thead><tr><th>月份</th><th>销售额</th><th>广告费用</th><th>推广费</th><th>费用率</th><th style="width:30%">费用走势</th></tr></thead><tbody>'+
+      (months.length?months.map(m=>{const s=m["月销售额(CNY)"],sp=m["广告费用"]+m["市场推广费"];return '<tr><td>'+esc(String(m.name).slice(4))+'月</td><td>'+money(s)+'</td><td>'+money(m["广告费用"])+'</td><td>'+money(m["市场推广费"])+'</td><td>'+pct(s?sp/s:0)+'</td><td><div class="bar-line"><i class="bar-fill" style="width:'+Math.max(2,sp/maxSpend*100)+'%"></i></div></td></tr>'}).join(""):'<tr><td colspan="6" class="empty">当前筛选无数据</td></tr>')+
+      '</tbody></table></div>'+
+      '<div class="mini-scroll"><table class="mini-table"><thead><tr><th>费用最高型号（8 个）</th><th>广告费用</th><th>推广费</th><th>广告费率</th></tr></thead><tbody>'+
+      (models.length?models.map(m=>'<tr><td>'+esc(m.name)+'</td><td>'+money(m.ad)+'</td><td>'+money(m.promo)+'</td><td>'+pct(m.sales?m.total/m.sales:0)+'</td></tr>').join(""):'<tr><td colspan="4" class="empty">当前筛选无数据</td></tr>')+
+      '</tbody></table></div>';
+    }
+    function renderNewModules(){renderRefund();renderCost();renderAds()}
+    function init(){try{let saved=localStorage.getItem(STORAGE_KEY);if(saved){let parsed=JSON.parse(saved);if(Array.isArray(parsed)&&parsed.length&&parsed.every(row=>row&&typeof row==="object"&&!Array.isArray(row))){rows=parsed;dashboardHadLocalData=true;dashboardSourceName=localStorage.getItem(STORAGE_NAME_KEY)||"本地更新数据";showDashboardSource()}}}catch{}populateFilters();initModules();{const initialView=EMBEDDED.view||{};restoreView(initialView);if(initialView.keepFilters!==true)clearFilters();}showDashboardSource();document.querySelectorAll(".filters select,#search,#rankDim").forEach(el=>el.addEventListener("input",render));$("tableDim").addEventListener("input",renderTables);initExcelExport();initMultiFilterEvents();initActiveFiltersBar();initSortHeaders();initMatrix();$("profitRankDim").addEventListener("input",renderProfitRanking);$("profitRankOrder").addEventListener("input",renderProfitRanking);$("downloadHtmlBtn").addEventListener("click",downloadHTML);$("uploadBtn").addEventListener("click",()=>$("fileInput").click());$("fileInput").addEventListener("change",e=>{let f=e.target.files?.[0];if(f)upload(f);e.target.value=""});$("resetDataBtn").addEventListener("click",resetData);$("exportBtn").addEventListener("click",()=>openExcelExport("all"));$("tableExportBtn").addEventListener("click",()=>openExcelExport("filtered"));render();void ensureChart()}init();
     function prepareDashboardRows(source){let numeric=["月销量","月销售额(CNY)","赛盒利润"];return source.map(row=>{let out={...(row||{})};if(!Object.hasOwn(out,"月份")||out["月份"]===undefined)out["月份"]=null;else if(out["月份"]!==null)out["月份"]=String(out["月份"]).replace(/\.0$/,"").trim();numeric.forEach(k=>{let v=out[k];if(v===undefined||v===""||!(v===null||(typeof v==="number"&&Number.isFinite(v))||(typeof v==="string"&&Number.isFinite(Number(v)))))out[k]=null});Object.keys(out).forEach(k=>{let v=out[k];if(v===undefined||(v!==null&&!['string','boolean'].includes(typeof v)&&!(typeof v==='number'&&Number.isFinite(v))))out[k]=null});return out})}
     window.IcemenOperatingDashboard={capture:()=>({schemaVersion:1,sourceName:dashboardSourceName,rows:prepareDashboardRows(structuredClone(rows))}),hasStoredData:()=>dashboardHadLocalData,isImporting:()=>dashboardImportsPending>0,subscribe:listener=>{dashboardChangeListeners.add(listener);return()=>dashboardChangeListeners.delete(listener)},apply:document=>{rows=structuredClone(document.rows);dashboardSourceName=document.sourceName;const persisted=persistDashboard();populateFilters();render();showDashboardSource();dashboardChanged();return persisted}};
   </script>
