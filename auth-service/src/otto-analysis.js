@@ -1,4 +1,5 @@
 import {ottoFetch,checkOttoScope} from './otto-data.js';
+import {handleCpcRecommendations} from './cpc-recommendations.js';
 
 const PREFIX='otto-analysis:v1:', CHUNK=55000;
 // SPA Reporting specifies EUR cents for all monetary columns, including seller sales.
@@ -129,7 +130,9 @@ function shape(value,depth=0){if(depth>4||value===null)return typeof value;if(Ar
 function publicJob(job){return job?{status:job.status,stage:job.stage,message:job.message||'',pages:job.pages||0,rowCount:job.rowCount||0,startedAt:job.startedAt,updatedAt:job.updatedAt,code:job.code||null,fieldSchema:job.fieldSchema,nextPollMs:Math.max(200,Math.min(60000,(job.retryAt||0)-Date.now())),...(!job.retryAt&&job.stage!=='pages'?{nextPollMs:2800}:{})}:null;}
 
 export async function handleOttoAnalysis(request,ctx,{readJson,json,env}){
- const storage=ctx.storage,url=new URL(request.url),input=request.method==='POST'?await readJson(request):Object.fromEntries(url.searchParams),type=input.type,def=SOURCES[type];
+ const storage=ctx.storage,url=new URL(request.url),input=request.method==='POST'?await readJson(request):Object.fromEntries(url.searchParams);
+ if(input.type==='cpc')return handleCpcRecommendations(input,ctx,{json,env});
+ const type=input.type,def=SOURCES[type];
  if(!def)fail('invalid_source','请选择有效 OTTO 数据来源。');
  const schemaVersion=type==='orders'||def.report?3:2,range=rangeOf(input),key=type+':'+(def.snapshot?'current':range.from+'_'+range.to),cacheKey=PREFIX+'cache:'+key,jobKey=PREFIX+'job:'+key;
  let cache=await storage.get(cacheKey),job=await storage.get(jobKey);
