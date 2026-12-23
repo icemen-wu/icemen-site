@@ -147,12 +147,13 @@
       if (typeof item.name !== 'string' || !item.name.trim() || typeof item.path !== 'string' || !item.path.trim()) throw new Error('模块需要填写 name 和 path。');
       const url = new URL(item.path, location.href);
       if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password) throw new Error('模块路径必须为网页地址或文件相对路径。');
-      ids.add(item.id); return {id:item.id, name:item.name, path:item.path, view:['otto','knowledge','market'].includes(item.view) ? item.view : undefined, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : [], cardSize:item.cardSize};
+      ids.add(item.id); return {id:item.id, name:item.name, path:item.path, view:['otto','knowledge','market','analytics'].includes(item.view) ? item.view : undefined, description:String(item.description || ''), category:String(item.category || '工具与资料'), tags:Array.isArray(item.tags) ? item.tags.filter(x => typeof x === 'string') : [], cardSize:item.cardSize};
     });
-    // Keep the built-in dashboard card in the same grid slot as the other tools.
-    // Without an explicit size it fell back to the generic 4-column/300px
-    // default, making this one card visibly wider and taller than its peers.
-    return [...files,{id:'builtin-erp-analytics',name:'数据面板',path:'./data-panel.html',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款'],cardSize:{width:1,height:240,span:3}}];
+    // Keep backward compatibility with older navigation files while making the
+    // dashboard a normal module when it is present in navigation.json. That
+    // lets the same move/resize persistence used by other cards apply to it.
+    const builtin={id:'builtin-erp-analytics',name:'数据面板',path:'./data-panel.html',view:'analytics',description:'查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。',category:'经营工具',tags:['ERP','运营分析','销售与退款'],cardSize:{width:1,height:240,span:3}};
+    return files.some(item=>item.id===builtin.id)?files:[...files,builtin];
   }
   function pageAccess(){return analyticsAccess||read('icemen.analytics.page.access.v1')||'';}
   function ensureAnalyticsAccess(){
@@ -212,7 +213,7 @@
     row.setPointerCapture(event.pointerId);
     const update=()=>{frame=0;if(!started)return;grid.querySelectorAll('.is-drop-before,.is-drop-after').forEach(card=>card.classList.remove('is-drop-before','is-drop-after'));
       const bounds=grid.getBoundingClientRect(),own=row.getBoundingClientRect();target=null;if(lastX<bounds.left-25||lastX>bounds.right+25||lastY<bounds.top-30||lastY>bounds.bottom+30||lastX>=own.left&&lastX<=own.right&&lastY>=own.top&&lastY<=own.bottom)return;
-      const choices=[...grid.querySelectorAll('.file-row')].filter(card=>card!==row&&!card.dataset.fileId.startsWith('builtin-')).map(card=>{const rect=card.getBoundingClientRect(),dx=Math.max(rect.left-lastX,0,lastX-rect.right),dy=Math.max(rect.top-lastY,0,lastY-rect.bottom);return {card,rect,distance:dx*dx+dy*dy};}).sort((a,b)=>a.distance-b.distance);
+      const choices=[...grid.querySelectorAll('.file-row')].filter(card=>card!==row).map(card=>{const rect=card.getBoundingClientRect(),dx=Math.max(rect.left-lastX,0,lastX-rect.right),dy=Math.max(rect.top-lastY,0,lastY-rect.bottom);return {card,rect,distance:dx*dx+dy*dy};}).sort((a,b)=>a.distance-b.distance);
       const choice=choices[0];if(!choice)return;target=choice.card;const sameRow=Math.abs(own.top-choice.rect.top)<30;
       after=sameRow?lastX>choice.rect.left+choice.rect.width/2:lastY>choice.rect.top+choice.rect.height/2;target.classList.add(after?'is-drop-after':'is-drop-before');};
     const move=e=>{if(e.pointerId!==event.pointerId)return;lastX=e.clientX;lastY=e.clientY;if(!started&&Math.hypot(lastX-startX,lastY-startY)<6)return;
@@ -250,7 +251,7 @@
     update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); actions.append(rename);if(!item.view)actions.append(update, remove);actions.append(star);
     row.append(nameBox, make('span', 'file-type', fileType(item.path)), make('span', 'file-location', item.category), actions); row.addEventListener('click', event => { if (!event.target.closest('a,button')) {if(item.view){$('details-panel').classList.remove('is-open');openTool(item);}else selectFile(item.id);} });
     row.addEventListener('click',event=>{if(performance.now()<suppressToolClickUntil){event.preventDefault();event.stopImmediatePropagation();}},true);
-    if(fileEditing&&layout==='grid'&&!item.id.startsWith('builtin-')){
+    if(fileEditing&&layout==='grid'){
       const resize=make('button','tool-resize-handle','↘');resize.type='button';resize.setAttribute('aria-label','拖动调整'+item.name+'的大小');resize.title='拖动调整卡片宽度与高度';
       resize.addEventListener('pointerdown',event=>startToolResize(event,row,item));resize.addEventListener('click',event=>event.stopPropagation());row.append(resize);
       row.addEventListener('pointerdown',event=>{if(!event.target.closest('button,a,input,select,textarea'))startToolMove(event,row,item);});row.ondragstart=event=>event.preventDefault();

@@ -125,6 +125,24 @@
         "height": 240,
         "span": 3
       }
+    },
+    {
+      "id": "builtin-erp-analytics",
+      "name": "数据面板",
+      "path": "./data-panel.html",
+      "view": "analytics",
+      "description": "查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。",
+      "category": "经营工具",
+      "tags": [
+        "ERP",
+        "运营分析",
+        "销售与退款"
+      ],
+      "cardSize": {
+        "width": 1,
+        "height": 240,
+        "span": 3
+      }
     }
   ]
 }

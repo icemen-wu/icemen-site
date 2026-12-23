@@ -551,12 +551,12 @@ export class AuthState {
     }
     if (pathname === '/api/module-session') {
       const moduleId = new URL(request.url).searchParams.get('moduleId');
-      if (!['otto-knowledge', 'builtin-erp-analytics'].includes(moduleId)) throw new ApiError(403, 'invalid_module', '模块标识无效。');
+      if (!['otto-knowledge', 'builtin-erp-analytics', 'otto-market-analytics', 'otto-operations', 'otto-category-monitor'].includes(moduleId)) throw new ApiError(403, 'invalid_module', '模块标识无效。');
       const saved = await this.ctx.storage.get('workspace-module-passwords');
       const authorization = request.headers.get('Authorization') || '';
       const match = /^Bearer ([A-Za-z0-9_.-]+)$/.exec(authorization);
       if (!match || !await this.verifyModuleToken(moduleId, match[1], saved?.revision || 0)) throw invalidSession();
-      if (moduleId === 'builtin-erp-analytics') {
+      if (moduleId === 'builtin-erp-analytics' || moduleId === 'otto-market-analytics') {
         const storageKey = 'erp-analytics:page-access-v1';
         let analyticsToken = await this.ctx.storage.get(storageKey);
         if (!analyticsToken) {
@@ -565,6 +565,21 @@ export class AuthState {
         }
         return jsonResponse(request, { ok: true, moduleId, analyticsToken });
       }
+      if (moduleId === 'otto-operations') {
+        let value = await this.ctx.storage.get('otto:operations:access');
+        if (!value || value.version !== this.auth.passwordVersion || value.expiresAt < Date.now() + 60000) {
+          value = { token: 'operations_' + randomHex(32), expiresAt: Date.now() + SESSION_MS, version: this.auth.passwordVersion };
+          await this.ctx.storage.put('otto:operations:access', value);
+        }
+        const analyticsKey = 'erp-analytics:page-access-v1';
+        let analyticsToken = await this.ctx.storage.get(analyticsKey);
+        if (!analyticsToken) {
+          analyticsToken = 'analytics_' + randomHex(32);
+          await this.ctx.storage.put(analyticsKey, analyticsToken);
+        }
+        return jsonResponse(request, { ok: true, moduleId, operationsToken: value.token, analyticsToken, expiresAt: value.expiresAt });
+      }
+      if (moduleId === 'otto-category-monitor') return jsonResponse(request, { ok: true, moduleId, moduleToken: match[1] });
       return jsonResponse(request, { ok: true, moduleId });
     }
     if (pathname === '/api/login') {

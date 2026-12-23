@@ -41,6 +41,8 @@
  function toast(msg){$('toast').textContent=msg;$('toast').hidden=false;setTimeout(()=>$('toast').hidden=true,3500);}
  async function resolveAccess(){
   if(/^analytics_[a-f0-9]{64}$/.test(access))return;
+  try{if(globalThis.__icemenModuleAccessReady)await globalThis.__icemenModuleAccessReady;}catch(_){}
+  try{const moduleId=location.pathname.toLowerCase().endsWith('otto-operations.html')?'otto-operations':'otto-market-analytics';const moduleToken=sessionStorage.getItem('icemen.module.access.'+moduleId)||'';if(moduleToken){const r=await fetch(API+'/api/module-session?moduleId='+moduleId,{headers:{Authorization:'Bearer '+moduleToken},credentials:'omit',cache:'no-store'});if(r.ok){const result=await r.json();if(/^analytics_[a-f0-9]{64}$/.test(result.analyticsToken||'')){access=result.analyticsToken;try{localStorage.setItem('icemen.analytics.page.access.v1',access);}catch(_){}}return;}}}catch(_){}
   try{const saved=localStorage.getItem('icemen.analytics.page.access.v1');if(/^analytics_[a-f0-9]{64}$/.test(saved||'')){access=saved;return;}}catch(_){}
   try{const s=JSON.parse(sessionStorage.getItem('icemen.navigation.access')||'null');if(s?.token&&s.until>Date.now()){const r=await fetch(API+'/api/analytics/access',{method:'POST',headers:{Authorization:'Bearer '+s.token,'Content-Type':'application/json'},body:'{}',credentials:'omit'});if(r.ok)access=(await r.json()).token;}}catch(_){}
  }

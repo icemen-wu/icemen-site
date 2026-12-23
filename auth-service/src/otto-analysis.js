@@ -141,9 +141,12 @@ export async function handleOttoAnalysis(request,ctx,{readJson,json,env}){
  }
  // Pending reports are still raw upstream CSV, so they can finish using the new normalizer.
  if(def.report&&job?.status==='running'&&(job.version||1)<3){job.version=3;await storage.put(jobKey,job);}
- // A fresh complete order interval can answer any contained date interval without refetching OTTO.
- if(type==='orders'&&!cache&&input.force!==true){
-  const candidates=[...(await storage.list({prefix:PREFIX+'cache:orders:'})).values()].filter(c=>c.complete&&c.schemaVersion===schemaVersion&&c.range?.from<=range.from&&c.range?.to>=range.to&&Date.now()-Date.parse(c.updatedAt)<30*60000).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+ // A fresh complete superset interval can answer any contained interval without
+ // refetching OTTO. This applies to orders and SPA reports. Report generation is
+ // the slowest part of the dashboard, so switching between 7/30/90 day views
+ // should reuse an already completed report whenever possible.
+ if((type==='orders'||def.report)&&!cache&&input.force!==true){
+  const candidates=[...(await storage.list({prefix:PREFIX+'cache:'+type+':'})).values()].filter(c=>c.complete&&c.schemaVersion===schemaVersion&&c.range?.from<=range.from&&c.range?.to>=range.to&&Date.now()-Date.parse(c.updatedAt)<30*60000).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   if(candidates.length){const covering=candidates[0],rows=(await readRows(storage,covering.desc)).filter(r=>r.date>=range.from&&r.date<=range.to);cache={...covering,range,total:rows.length,desc:await writeRows(storage,crypto.randomUUID(),rows)};await storage.put(cacheKey,cache);await pruneCaches(storage,cacheKey);}
  }
  const api=(path,options={},asText=false)=>ottoFetch(env,storage,path,options,def.scope,asText);
