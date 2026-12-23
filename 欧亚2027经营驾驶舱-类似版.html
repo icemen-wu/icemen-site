@@ -94,6 +94,25 @@
     @media(max-width:620px){.matrix-table th.mx-corner,.matrix-table td.mx-dim,.matrix-table tfoot td.mx-dim{position:static;max-width:none}.matrix-table{min-width:680px}.matrix-legend{display:none}}
 
   </style>
+  <style id="sortArrowStyles">
+    .sort-pair{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:0;margin-left:3px;vertical-align:middle}
+    .sort-arrow{display:block;border:0;background:transparent;padding:0;margin:0;height:8px;line-height:8px;font-size:8px;color:#c3cbdb;cursor:pointer;min-width:9px}
+    .sort-arrow:hover{color:#315efb}
+    .sortable[aria-sort="ascending"] .sort-arrow,.sortable[aria-sort="descending"] .sort-arrow{color:#c3cbdb}
+    .sortable[aria-sort="ascending"] .sort-arrow.asc,.sortable[aria-sort="descending"] .sort-arrow.desc{color:#315efb}
+    .af-bar{position:sticky;top:6px;z-index:40;display:none;align-items:center;gap:8px;flex-wrap:wrap;margin:0 0 12px;padding:8px 12px;background:rgba(255,255,255,.97);border:1px solid #dfe6ef;border-radius:10px;box-shadow:0 8px 22px rgba(23,32,51,.12);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+    .af-bar.is-active{display:flex}
+    .af-head{font-size:11px;font-weight:700;color:#6e7b8f;white-space:nowrap}
+    .af-list{display:flex;flex-wrap:wrap;gap:6px;flex:1 1 auto;min-width:0}
+    .af-chip{display:inline-flex;align-items:center;gap:3px;max-width:320px;padding:2px 3px 2px 8px;border-radius:999px;background:#eef3ff;border:1px solid #d7e2fb;font-size:11px;line-height:1.6;color:#2a3f66}
+    .af-chip b{font-weight:700;color:#172033}
+    .af-chip .af-val{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .af-x{border:0;background:transparent;color:#7b89a3;font-size:13px;line-height:1;padding:0 3px;border-radius:50%;cursor:pointer}
+    .af-x:hover{color:#d84c59;background:#fff}
+    .af-more{border:0;background:#f1f4fa;color:#56648a;font-size:11px;padding:3px 9px;border-radius:999px;cursor:pointer}
+    .af-clear{border:0;background:transparent;color:#315efb;font-size:11px;font-weight:600;cursor:pointer;white-space:nowrap}
+    @media(max-width:620px){.af-bar{top:2px;padding:7px 9px}.af-chip{max-width:220px}}
+  </style>
 </head>
 <body>
   <header><div class="header-inner"><div><h1>欧亚 2027 · 经营驾驶舱</h1><div class="subtitle">部门、平台、人员、品类与型号的预算经营分析</div><div class="source-note">页面来源：数据中台 · 经营预算数据由当前工作台同步的中台数据提供</div></div><div class="actions"><div class="status" id="dataStatus">当前载入：内置预算数据</div><input id="fileInput" type="file" accept=".xlsx,.xls,.xlsm" hidden><button class="btn btn-primary" id="dashboardSaveBtn" type="button">保存并发布</button><button class="btn btn-download" id="downloadHtmlBtn" type="button">下载 HTML</button><button class="btn btn-light" id="uploadBtn" type="button">导入更新 Excel</button><button class="btn" id="resetDataBtn" type="button">恢复内置数据</button><button class="btn btn-primary" id="exportBtn" type="button">导出 Excel</button></div></div><div class="local-notice" id="localNotice" role="status">Excel 导入导出 · 下载 HTML 可保留完整数据与当前筛选 · 支持云端同步</div></header>
@@ -131,13 +150,13 @@
       </article>
     </section>
     <section class="detail-section">
-      <article class="card"><div class="section-head"><h2 class="section-title">经营明细（全部型号）</h2><span class="section-note">按销售额排序 · 可滚动查看全部</span></div><div class="tablewrap"><table><thead><tr><th class="sortable" data-table="detail" data-key="name" tabindex="0" aria-sort="none">型号 / SKU<span class="sort-arrow">↕</span></th><th class="sortable" data-table="detail" data-key="category3" tabindex="0" aria-sort="none">三级品类<span class="sort-arrow">↕</span></th><th class="sortable" data-table="detail" data-key="units" tabindex="0" aria-sort="none">销量<span class="sort-arrow">↕</span></th><th class="sortable" data-table="detail" data-key="sales" tabindex="0" aria-sort="none">销售额<span class="sort-arrow">↕</span></th><th class="sortable" data-table="detail" data-key="profit" tabindex="0" aria-sort="none">利润<span class="sort-arrow">↕</span></th><th class="sortable" data-table="detail" data-key="margin" tabindex="0" aria-sort="none">利润率<span class="sort-arrow">↕</span></th></tr></thead><tbody id="detailBody"></tbody></table></div></article>
+      <article class="card"><div class="section-head"><h2 class="section-title">经营明细（全部型号）</h2><span class="section-note">按销售额排序 · 可滚动查看全部</span></div><div class="tablewrap"><table><thead><tr><th class="sortable" data-table="detail" data-key="name" tabindex="0" aria-sort="none">型号 / SKU<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="detail" data-key="category3" tabindex="0" aria-sort="none">三级品类<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="detail" data-key="units" tabindex="0" aria-sort="none">销量<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="detail" data-key="sales" tabindex="0" aria-sort="none">销售额<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="detail" data-key="profit" tabindex="0" aria-sort="none">利润<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="detail" data-key="margin" tabindex="0" aria-sort="none">利润率<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th></tr></thead><tbody id="detailBody"></tbody></table></div></article>
     </section>
     <section class="status-grid">
       <article class="card"><div class="section-head"><h2 class="section-title">产品状态销售额贡献</h2><span class="section-note">随筛选动态更新</span></div><div class="chartbox status-chart"><canvas id="statusChart"></canvas></div></article>
-      <article class="card"><div class="section-head"><h2 class="section-title">产品状态经营表现</h2><span class="section-note">销售、利润与风险</span></div><div class="tablewrap"><table><thead><tr><th class="sortable" data-table="status" data-key="name" tabindex="0" aria-sort="none">产品状态<span class="sort-arrow">↕</span></th><th class="sortable" data-table="status" data-key="records" tabindex="0" aria-sort="none">记录数<span class="sort-arrow">↕</span></th><th class="sortable" data-table="status" data-key="modelCount" tabindex="0" aria-sort="none">型号数<span class="sort-arrow">↕</span></th><th class="sortable" data-table="status" data-key="units" tabindex="0" aria-sort="none">销量<span class="sort-arrow">↕</span></th><th class="sortable" data-table="status" data-key="sales" tabindex="0" aria-sort="none">销售额<span class="sort-arrow">↕</span></th><th class="sortable" data-table="status" data-key="salesShare" tabindex="0" aria-sort="none">销售额占比<span class="sort-arrow">↕</span></th><th class="sortable" data-table="status" data-key="profit" tabindex="0" aria-sort="none">利润<span class="sort-arrow">↕</span></th><th class="sortable" data-table="status" data-key="margin" tabindex="0" aria-sort="none">利润率<span class="sort-arrow">↕</span></th><th class="sortable" data-table="status" data-key="lossRows" tabindex="0" aria-sort="none">负利润记录<span class="sort-arrow">↕</span></th></tr></thead><tbody id="statusBody"></tbody></table></div></article>
+      <article class="card"><div class="section-head"><h2 class="section-title">产品状态经营表现</h2><span class="section-note">销售、利润与风险</span></div><div class="tablewrap"><table><thead><tr><th class="sortable" data-table="status" data-key="name" tabindex="0" aria-sort="none">产品状态<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="status" data-key="records" tabindex="0" aria-sort="none">记录数<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="status" data-key="modelCount" tabindex="0" aria-sort="none">型号数<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="status" data-key="units" tabindex="0" aria-sort="none">销量<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="status" data-key="sales" tabindex="0" aria-sort="none">销售额<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="status" data-key="salesShare" tabindex="0" aria-sort="none">销售额占比<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="status" data-key="profit" tabindex="0" aria-sort="none">利润<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="status" data-key="margin" tabindex="0" aria-sort="none">利润率<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="status" data-key="lossRows" tabindex="0" aria-sort="none">负利润记录<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th></tr></thead><tbody id="statusBody"></tbody></table></div></article>
     </section>
-    <section class="card"><div class="section-head"><h2 class="section-title">综合汇总</h2><div class="table-actions"><select class="inline-select" id="tableDim"><option value="三级部门">三级部门</option><option value="四级部门">小组</option><option value="平台">平台</option><option value="运营人员">运营人员</option><option value="型号">型号</option><option value="一级品类">品类</option><option value="三类品类">三级品类</option><option value="品牌">品牌</option></select><button class="btn" id="tableExportBtn" type="button">导出当前筛选 Excel</button></div></div><div class="tablewrap"><table><thead><tr><th class="sortable" data-table="summary" data-key="name" tabindex="0" aria-sort="none">维度<span class="sort-arrow">↕</span></th><th class="sortable" data-table="summary" data-key="units" tabindex="0" aria-sort="none">销量<span class="sort-arrow">↕</span></th><th class="sortable" data-table="summary" data-key="sales" tabindex="0" aria-sort="none">销售额（CNY）<span class="sort-arrow">↕</span></th><th class="sortable" data-table="summary" data-key="profit" tabindex="0" aria-sort="none">利润（CNY）<span class="sort-arrow">↕</span></th><th class="sortable" data-table="summary" data-key="margin" tabindex="0" aria-sort="none">利润率<span class="sort-arrow">↕</span></th><th class="sortable" data-table="summary" data-key="salesShare" tabindex="0" aria-sort="none">销售额占比<span class="sort-arrow">↕</span></th></tr></thead><tbody id="summaryBody"></tbody></table></div></section>
+    <section class="card"><div class="section-head"><h2 class="section-title">综合汇总</h2><div class="table-actions"><select class="inline-select" id="tableDim"><option value="三级部门">三级部门</option><option value="四级部门">小组</option><option value="平台">平台</option><option value="运营人员">运营人员</option><option value="型号">型号</option><option value="一级品类">品类</option><option value="三类品类">三级品类</option><option value="品牌">品牌</option></select><button class="btn" id="tableExportBtn" type="button">导出当前筛选 Excel</button></div></div><div class="tablewrap"><table><thead><tr><th class="sortable" data-table="summary" data-key="name" tabindex="0" aria-sort="none">维度<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="summary" data-key="units" tabindex="0" aria-sort="none">销量<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="summary" data-key="sales" tabindex="0" aria-sort="none">销售额（CNY）<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="summary" data-key="profit" tabindex="0" aria-sort="none">利润（CNY）<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="summary" data-key="margin" tabindex="0" aria-sort="none">利润率<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th><th class="sortable" data-table="summary" data-key="salesShare" tabindex="0" aria-sort="none">销售额占比<span class="sort-pair"><button type="button" class="sort-arrow asc" data-dir="asc" aria-label="升序" title="升序"><span aria-hidden="true">▲</span></button><button type="button" class="sort-arrow desc" data-dir="desc" aria-label="降序" title="降序"><span aria-hidden="true">▼</span></button></span></th></tr></thead><tbody id="summaryBody"></tbody></table></div></section>
     <section class="card matrix-section" aria-labelledby="matrixTitle">
       <div class="section-head">
         <h2 class="section-title" id="matrixTitle">维度 × 月份 统计矩阵</h2>
@@ -150,6 +169,9 @@
           </select>
           <select class="inline-select" id="matrixTop" aria-label="矩阵显示行数">
             <option value="10">前 10 项</option><option value="20" selected>前 20 项</option><option value="50">前 50 项</option><option value="all">全部</option>
+          </select>
+          <select class="inline-select" id="matrixSort" aria-label="矩阵排序方向">
+            <option value="desc" selected>合计 ↓ 由高到低</option><option value="asc">合计 ↑ 由低到高</option>
           </select>
           <span class="matrix-legend"><i aria-hidden="true"></i>颜色越深数值越高</span>
           <button type="button" class="mx-clearbtn" id="matrixExportBtn">导出矩阵 Excel</button>
@@ -222,9 +244,10 @@
     }
     function aggregateStatus(data){let m=new Map();data.forEach(r=>{let name=String(r["产品状态"]??"未填写");if(!m.has(name))m.set(name,{name,records:0,models:new Set(),units:0,sales:0,profit:0,lossRows:0});let a=m.get(name);a.records+=1;a.models.add(String(r["型号"]??"未填写"));a.units+=num(r["月销量"]);a.sales+=num(r["月销售额(CNY)"]);a.profit+=num(r["赛盒利润"]);if(num(r["赛盒利润"])<0)a.lossRows+=1});return[...m.values()].map(a=>({...a,modelCount:a.models.size,margin:a.sales?a.profit/a.sales:0})).sort((a,b)=>b.sales-a.sales)}
     function sortRows(data,table){let state=sortState[table]||{key:"sales",dir:"desc"},key=state.key,dir=state.dir==="asc"?1:-1;return data.slice().sort((a,b)=>{let av=a[key],bv=b[key],cmp;if(key==="name"||key==="category3"){cmp=String(av??"").localeCompare(String(bv??""),"zh-CN",{numeric:true,sensitivity:"base"})}else{cmp=num(av)-num(bv)}return cmp?cmp*dir:String(a.name??"").localeCompare(String(b.name??""),"zh-CN",{numeric:true})})}
-    function updateSortIndicators(){document.querySelectorAll("th.sortable").forEach(th=>{let state=sortState[th.dataset.table],active=state&&state.key===th.dataset.key;th.setAttribute("aria-sort",active?(state.dir==="asc"?"ascending":"descending"):"none");let arrow=th.querySelector(".sort-arrow");if(arrow)arrow.textContent=active?(state.dir==="asc"?"↑":"↓"):"↕"})}
+    function updateSortIndicators(){document.querySelectorAll("th.sortable").forEach(th=>{let state=sortState[th.dataset.table],active=state&&state.key===th.dataset.key;th.setAttribute("aria-sort",active?(state.dir==="asc"?"ascending":"descending"):"none")})}
+    function setSortDir(table,key,dir){let state=sortState[table];if(!state)return;state.key=key;state.dir=dir==="asc"?"asc":"desc";if(table==="status")renderProductStatus();else renderTables();updateSortIndicators()}
     function sortByHeader(table,key){let state=sortState[table];if(state.key===key)state.dir=state.dir==="asc"?"desc":"asc";else{state.key=key;state.dir="desc"}if(table==="status")renderProductStatus();else renderTables();updateSortIndicators()}
-    function initSortHeaders(){document.querySelectorAll("th.sortable").forEach(th=>{let activate=()=>sortByHeader(th.dataset.table,th.dataset.key);th.addEventListener("click",activate);th.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate()}})});updateSortIndicators()}
+    function initSortHeaders(){document.querySelectorAll("th.sortable").forEach(th=>{let activate=()=>sortByHeader(th.dataset.table,th.dataset.key);th.addEventListener("click",activate);th.querySelectorAll(".sort-arrow").forEach(btn=>btn.addEventListener("click",event=>{event.stopPropagation();setSortDir(th.dataset.table,th.dataset.key,btn.dataset.dir)}));th.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();activate()}})});updateSortIndicators()}
     function destroy(id){if(charts[id])charts[id].destroy()}
     function render(){filteredRows=filtered();let sales=sum(filteredRows,"月销售额(CNY)"),profit=sum(filteredRows,"赛盒利润"),units=sum(filteredRows,"月销量"),margin=sales?profit/sales:0,loss=filteredRows.filter(r=>num(r["赛盒利润"])<0);$("sales").textContent=compact(sales);$("salesSub").textContent=`完整值 ${money(sales)}`;$("units").textContent=units.toLocaleString("zh-CN",{maximumFractionDigits:0});$("profit").textContent=compact(profit);$("margin").textContent=pct(margin);$("records").textContent=filteredRows.length.toLocaleString();$("modelCount").textContent=`${new Set(filteredRows.map(r=>r["型号"])).size} 个型号`;$("lossRows").textContent=loss.length.toLocaleString();$("lossSub").textContent=`合计 ${compact(sum(loss,"赛盒利润"))}`;$("filterCount").textContent=`当前 ${filteredRows.length.toLocaleString()} 条 / 全部 ${rows.length.toLocaleString()} 条`;
       const months=[...new Set(rows.map(r=>String(r["月份"]||"").slice(4,6)))].filter(Boolean).sort(),monthly=months.map(m=>{let d=filteredRows.filter(r=>String(r["月份"]||"").slice(4,6)===m),s=sum(d,"月销售额(CNY)"),p=sum(d,"赛盒利润");return{s,p,u:sum(d,"月销量"),margin:s?p/s:0}});
@@ -235,7 +258,7 @@
         destroy("margin");charts.margin=new Chart($("marginChart"),{type:"line",data:{labels:months.map(m=>m+"月"),datasets:[{label:"利润率",data:monthly.map(x=>x.margin*100),borderColor:"#159a72",backgroundColor:"#159a7220",fill:true,tension:.3}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{ticks:{callback:v=>v+"%"}}}}});
         destroy("rank");charts.rank=new Chart($("rankChart"),{type:"bar",data:{labels:rank.map(x=>x.name),datasets:[{label:"销售额（万元）",data:rank.map(x=>x.sales/10000),backgroundColor:"#5477f5",borderRadius:4}]},options:{indexAxis:"y",responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:ctx=>{let item=rank[ctx.dataIndex],ratio=rankTotal?item.sales/rankTotal:0;return `销售额：${money(item.sales)}（占比 ${pct(ratio)}）`}}}},scales:{x:{beginAtZero:true}}},plugins:[{id:"rankContributionLabels",afterDatasetsDraw(chart){let ctx=chart.ctx,meta=chart.getDatasetMeta(0),right=chart.chartArea.right;ctx.save();ctx.font="600 11px Inter, Microsoft YaHei, Arial, sans-serif";ctx.fillStyle="#172033";ctx.textBaseline="middle";meta.data.forEach((bar,i)=>{let item=rank[i],ratio=rankTotal?item.sales/rankTotal:0,label=`${money(item.sales)} · ${pct(ratio)}`,x=bar.x+7,align="left";if(x+ctx.measureText(label).width>right){x=right-3;align="right"}ctx.textAlign=align;ctx.fillText(label,x,bar.y)});ctx.restore()}}]});
       }else if(!chartPending){chartPending=true;void ensureChart();}
-      renderProfitRanking();renderProductStatus();renderTables();renderMatrix();updateSortIndicators();
+      renderProfitRanking();renderProductStatus();renderTables();renderMatrix();updateSortIndicators();renderActiveFilters();
     }
     function renderProductStatus(){
       let data=aggregateStatus(filteredRows),total=sum(filteredRows,"月销售额(CNY)"),colors=["#315efb","#159a72","#d99122","#d84c59","#7b61c9","#4f86a6","#8a97aa"];
@@ -295,11 +318,11 @@
       $("profitRankNote").textContent=!groups.length?"调整筛选条件后查看利润贡献。":(total>0?"贡献占比 = 该维度净利润 ÷ 当前筛选净利润；亏损项为负值，盈利项占比可能超过 100%。":"当前筛选净利润≤0，贡献占比显示为“—”；红色为亏损。")+" 利润率 = 该维度利润合计 ÷ 销售额合计；销售额为 0 时显示“—”，按利润率排序时置于末尾。";
     }
     function captureView() {
-      return {filters:{...Object.fromEntries([...document.querySelectorAll(".filters select")].map(el=>[el.id,filterValues(el.id)])),search:$("search").value},rankDim:$("rankDim").value,profitRankDim:$("profitRankDim").value,profitRankOrder:$("profitRankOrder").value,tableDim:$("tableDim").value,matrixDim:$("matrixDim").value,matrixMetric:$("matrixMetric").value,matrixTop:$("matrixTop").value,sortState:structuredClone(sortState)};
+      return {filters:{...Object.fromEntries([...document.querySelectorAll(".filters select")].map(el=>[el.id,filterValues(el.id)])),search:$("search").value},rankDim:$("rankDim").value,profitRankDim:$("profitRankDim").value,profitRankOrder:$("profitRankOrder").value,tableDim:$("tableDim").value,matrixDim:$("matrixDim").value,matrixMetric:$("matrixMetric").value,matrixTop:$("matrixTop").value,matrixSort:$("matrixSort")?$("matrixSort").value:"desc",sortState:structuredClone(sortState)};
     }
     function restoreView(view={}) {
       for(const [id,value] of Object.entries(view.filters||{})){const el=$(id);if(el?.matches('.filters select'))setFilterValues(id,value);else if(id==='search')$(id).value=String(value||'');}
-      for(const id of ["rankDim","profitRankDim","profitRankOrder","tableDim","matrixDim","matrixMetric","matrixTop"]){if(view[id]&&[...$(id).options].some(o=>o.value===view[id]))$(id).value=view[id];}
+      for(const id of ["rankDim","profitRankDim","profitRankOrder","tableDim","matrixDim","matrixMetric","matrixTop","matrixSort"]){if(view[id]&&$(id)&&[...$(id).options].some(o=>o.value===view[id]))$(id).value=view[id];}
       if(view.sortState)for(const key of Object.keys(sortState))if(view.sortState[key])sortState[key]={...view.sortState[key]};
     }
     function serializeDashboard() {
@@ -308,7 +331,7 @@
       root.querySelector("#dashboardData").textContent=JSON.stringify(snapshot).replace(/</g,"\\u003c").replace(/>/g,"\\u003e").replace(/&/g,"\\u0026");
       root.querySelectorAll("canvas").forEach(el=>{el.removeAttribute("style");el.removeAttribute("width");el.removeAttribute("height");});
       root.querySelectorAll('input[type="file"]').forEach(el=>el.removeAttribute("value"));
-      root.querySelectorAll('.multi-select,#dashboard-cloud-sync,.dashboard-cloud-dialog,#dashboardCloudStyles').forEach(el=>el.remove());
+      root.querySelectorAll('.multi-select,#activeFilterBar,#dashboard-cloud-sync,.dashboard-cloud-dialog,#dashboardCloudStyles').forEach(el=>el.remove());
       root.querySelectorAll('.filters select').forEach(el=>{const label=root.querySelector(`label[for="${el.id}_toggle"]`);if(label)label.htmlFor=el.id;});
       root.querySelector('#excelExportDialog').removeAttribute('open');root.querySelector('#excelExportConfirm').disabled=false;root.querySelector('#excelExportConfirm').textContent='下载 Excel';root.querySelector('#dashboardSaveBtn').disabled=false;
       root.querySelector('#dashboardSaveBtn').textContent='保存并发布';
@@ -357,6 +380,50 @@
       });
     }
     function clearFilters(){document.querySelectorAll('.filters select').forEach(el=>setFilterValues(el.id,[]));$("search").value="";}
+    let afExpanded=false;
+    function initActiveFiltersBar(){
+      if(document.getElementById('activeFilterBar'))return;
+      const card=document.querySelector('.filter-card');
+      if(!card||!card.parentElement)return;
+      const bar=document.createElement('div');
+      bar.id='activeFilterBar';bar.className='af-bar';bar.setAttribute('role','region');bar.setAttribute('aria-label','已启用筛选条件');
+      bar.innerHTML='<span class="af-head">已启用筛选</span><div class="af-list"></div><button type="button" class="af-clear" id="afClearBtn">清除全部筛选</button>';
+      card.parentElement.insertBefore(bar,card);
+      bar.addEventListener('click',event=>{
+        const chipX=event.target.closest('.af-x');
+        if(chipX){
+          const id=chipX.dataset.id,value=chipX.dataset.value;
+          if(id==='search'){$("search").value=""}
+          else if(id==="year"||id==="month"||id==="profitState"||FIELDS[id]){setFilterValues(id,filterValues(id).filter(v=>v!==value))}
+          closeMultiFilters();render();return;
+        }
+        if(event.target.closest('#afClearBtn')){closeMultiFilters();clearFilters();render();return;}
+        if(event.target.closest('.af-more')){afExpanded=!afExpanded;renderActiveFilters();}
+      });
+    }
+    function activeFilterChips(){
+      const chips=[];
+      document.querySelectorAll('.filters select').forEach(el=>{
+        const values=filterValues(el.id);
+        if(!values.length)return;
+        const wrap=document.getElementById(el.id+'_multi');
+        const label=(wrap&&wrap.dataset.label)||el.id;
+        values.forEach(value=>chips.push({id:el.id,label,value}));
+      });
+      const query=$("search").value.trim();
+      if(query)chips.push({id:'search',label:'搜索',value:query});
+      return chips;
+    }
+    function renderActiveFilters(){
+      const bar=document.getElementById('activeFilterBar');
+      if(!bar)return;
+      const chips=activeFilterChips(),list=bar.querySelector('.af-list'),clear=bar.querySelector('#afClearBtn');
+      bar.classList.toggle('is-active',chips.length>0);
+      const limit=afExpanded?chips.length:14;
+      list.innerHTML=chips.slice(0,limit).map(item=>`<span class="af-chip"><b>${esc(item.label)}</b>${item.id==='search'?'':' = '}<span class="af-val" title="${esc(item.value)}">${esc(item.value)}</span><button type="button" class="af-x" data-id="${esc(item.id)}" data-value="${esc(item.value)}" aria-label="移除筛选 ${esc(item.label)}：${esc(item.value)}">×</button></span>`).join("")
+        +(chips.length>limit?`<button type="button" class="af-more">另 ${chips.length-limit} 项</button>`:(afExpanded&&chips.length>14?`<button type="button" class="af-more">收起</button>`:""));
+      if(clear)clear.hidden=!chips.length;
+    }
     function closeMultiFilters(except){
       document.querySelectorAll('.multi-select').forEach(wrap=>{if(wrap!==except){wrap.querySelector('.multi-panel').hidden=true;wrap.querySelector('.multi-toggle').setAttribute('aria-expanded','false');}});
     }
@@ -625,11 +692,13 @@
         if(!bucket){bucket=mxBucket();group.months.set(period,bucket)}
         bucket.sales+=sales;bucket.profit+=profit;bucket.units+=units;
       }
+      const mxSortDir=($("matrixSort")&&$("matrixSort").value)==="asc"?1:-1;
       let list=[...groups.values()].sort((a,b)=>{
         const av=mxMetric(a.cell,metric),bv=mxMetric(b.cell,metric);
         if(av===null&&bv!==null)return 1;
         if(bv===null&&av!==null)return -1;
-        return (bv??0)-(av??0)||a.name.localeCompare(b.name,"zh-CN");
+        if(av===null&&bv===null)return a.name.localeCompare(b.name,"zh-CN");
+        return ((av-bv)*mxSortDir)||a.name.localeCompare(b.name,"zh-CN");
       });
       let overflow=0;const limit=topN==="all"?Infinity:Number(topN)||20;
       if(list.length>limit){
@@ -768,7 +837,7 @@
       }
     }
     function initMatrix(){
-      for(const id of ["matrixDim","matrixMetric","matrixTop"]){const el=$(id);if(el)el.addEventListener("input",renderMatrix)}
+      for(const id of ["matrixDim","matrixMetric","matrixTop","matrixSort"]){const el=$(id);if(el)el.addEventListener("input",renderMatrix)}
       const table=$("matrixTable");
       if(table){
         table.addEventListener("click",event=>{const hit=mxHit(event.target);if(hit)mxDrill(hit)});
@@ -781,7 +850,7 @@
       });
       const exportBtn=$("matrixExportBtn");if(exportBtn)exportBtn.addEventListener("click",mxExport);
     }
-    function init(){try{let saved=localStorage.getItem(STORAGE_KEY);if(saved){let parsed=JSON.parse(saved);if(Array.isArray(parsed)&&parsed.length&&parsed.every(row=>row&&typeof row==="object"&&!Array.isArray(row))){rows=parsed;dashboardHadLocalData=true;dashboardSourceName=localStorage.getItem(STORAGE_NAME_KEY)||"本地更新数据";showDashboardSource()}}}catch{}populateFilters();{const initialView=EMBEDDED.view||{};restoreView(initialView);if(initialView.keepFilters!==true)clearFilters();}showDashboardSource();document.querySelectorAll(".filters select,#search,#rankDim").forEach(el=>el.addEventListener("input",render));$("tableDim").addEventListener("input",renderTables);initExcelExport();initMultiFilterEvents();initSortHeaders();initMatrix();$("profitRankDim").addEventListener("input",renderProfitRanking);$("profitRankOrder").addEventListener("input",renderProfitRanking);$("downloadHtmlBtn").addEventListener("click",downloadHTML);$("uploadBtn").addEventListener("click",()=>$("fileInput").click());$("fileInput").addEventListener("change",e=>{let f=e.target.files?.[0];if(f)upload(f);e.target.value=""});$("resetDataBtn").addEventListener("click",resetData);$("exportBtn").addEventListener("click",()=>openExcelExport("all"));$("tableExportBtn").addEventListener("click",()=>openExcelExport("filtered"));render();void ensureChart()}init();
+    function init(){try{let saved=localStorage.getItem(STORAGE_KEY);if(saved){let parsed=JSON.parse(saved);if(Array.isArray(parsed)&&parsed.length&&parsed.every(row=>row&&typeof row==="object"&&!Array.isArray(row))){rows=parsed;dashboardHadLocalData=true;dashboardSourceName=localStorage.getItem(STORAGE_NAME_KEY)||"本地更新数据";showDashboardSource()}}}catch{}populateFilters();{const initialView=EMBEDDED.view||{};restoreView(initialView);if(initialView.keepFilters!==true)clearFilters();}showDashboardSource();document.querySelectorAll(".filters select,#search,#rankDim").forEach(el=>el.addEventListener("input",render));$("tableDim").addEventListener("input",renderTables);initExcelExport();initMultiFilterEvents();initActiveFiltersBar();initSortHeaders();initMatrix();$("profitRankDim").addEventListener("input",renderProfitRanking);$("profitRankOrder").addEventListener("input",renderProfitRanking);$("downloadHtmlBtn").addEventListener("click",downloadHTML);$("uploadBtn").addEventListener("click",()=>$("fileInput").click());$("fileInput").addEventListener("change",e=>{let f=e.target.files?.[0];if(f)upload(f);e.target.value=""});$("resetDataBtn").addEventListener("click",resetData);$("exportBtn").addEventListener("click",()=>openExcelExport("all"));$("tableExportBtn").addEventListener("click",()=>openExcelExport("filtered"));render();void ensureChart()}init();
     function prepareDashboardRows(source){let numeric=["月销量","月销售额(CNY)","赛盒利润"];return source.map(row=>{let out={...(row||{})};if(!Object.hasOwn(out,"月份")||out["月份"]===undefined)out["月份"]=null;else if(out["月份"]!==null)out["月份"]=String(out["月份"]).replace(/\.0$/,"").trim();numeric.forEach(k=>{let v=out[k];if(v===undefined||v===""||!(v===null||(typeof v==="number"&&Number.isFinite(v))||(typeof v==="string"&&Number.isFinite(Number(v)))))out[k]=null});Object.keys(out).forEach(k=>{let v=out[k];if(v===undefined||(v!==null&&!['string','boolean'].includes(typeof v)&&!(typeof v==='number'&&Number.isFinite(v))))out[k]=null});return out})}
     window.IcemenOperatingDashboard={capture:()=>({schemaVersion:1,sourceName:dashboardSourceName,rows:prepareDashboardRows(structuredClone(rows))}),hasStoredData:()=>dashboardHadLocalData,isImporting:()=>dashboardImportsPending>0,subscribe:listener=>{dashboardChangeListeners.add(listener);return()=>dashboardChangeListeners.delete(listener)},apply:document=>{rows=structuredClone(document.rows);dashboardSourceName=document.sourceName;const persisted=persistDashboard();populateFilters();render();showDashboardSource();dashboardChanged();return persisted}};
   </script>
