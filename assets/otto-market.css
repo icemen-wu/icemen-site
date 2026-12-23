@@ -52,3 +52,10 @@ header{position:sticky;top:0;z-index:40}
 .product-table .thumb,.product-table .missing-image{width:72px;height:64px}
 .product-table .missing-image{font-size:10px;text-align:center;padding:4px}
 @media(max-width:760px){.category-switcher{margin-left:0;margin-right:0}.review-date-label{padding:0 12px}.product-table{min-width:1060px}}
+
+/* Align review and price coverage into one compact information block. */
+.coverage-panel{max-width:1580px;margin:0 auto 22px;padding:0 0 2px}
+.coverage-panel .review-date-label{max-width:none;margin:0 0 8px;padding:0 20px}
+.coverage-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.coverage-cards .notice{max-width:none;margin:0;min-height:54px;display:flex;align-items:center}
+@media(max-width:760px){.coverage-cards{grid-template-columns:1fr}.coverage-panel .review-date-label{padding:0 12px}}

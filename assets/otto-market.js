@@ -37,8 +37,8 @@
    const body=card.querySelector('.original');body.textContent=(show?tr.body:r.body)||(r.title?'本条未提供正文':'仅星级评价，未说明原因');body.lang=show?'zh-CN':'de';
    card.querySelector('.translation-state').textContent=chinese&&(r.title||r.body)?tr?'已翻译':!liveTranslate?'暂未预译 · 显示原文':translator.failed.has(r.id)?'翻译未成功，保留原文':'原文 · 等待翻译':'';
   }
-  const scope=matchedReviews().filter(r=>(r.title||r.body||'').trim()),done=scope.filter(r=>translator.get(r)).length;
-  $('translation-progress').textContent=(chinese?'中文模式 · ':'原文模式 · ')+num(done)+' / '+num(scope.length)+' 条文字评论已有中文，点击直接切换'+(done<scope.length?'；其余 '+num(scope.length-done)+' 条暂保留原文':'')+(translator.running?' · 正在补充当前评论译文':'')+(translator.failed.size?' · '+num(translator.failed.size)+' 条暂未成功':'')+(translator.paused?' · '+translator.paused:'')+(translator.rateLimitedUntil>Date.now()?' · 翻译服务限流，一分钟后自动重试':'');
+  const scope=matchedReviews().filter(r=>(r.title||r.body||'').trim()),done=scope.filter(r=>translator.get(r)).length,allText=data.reviews.filter(r=>(r.title||r.body||'').trim()),allDone=allText.filter(r=>translator.get(r)).length;
+  $('translation-progress').textContent=(chinese?'中文模式 · ':'原文模式 · ')+num(done)+' / '+num(scope.length)+' 条当前文字评论已有中文；全量预译缓存 '+num(allDone)+' / '+num(allText.length)+(done<scope.length?'；当前其余 '+num(scope.length-done)+' 条暂保留原文':'')+(translator.running?' · 正在补充当前评论译文':'')+(translator.failed.size?' · '+num(translator.failed.size)+' 条暂未成功':'')+(translator.paused?' · '+translator.paused:'')+(translator.rateLimitedUntil>Date.now()?' · 翻译服务限流，一分钟后自动重试':'');
   $('translation-retry').hidden=!chinese||done===scope.length;
   $('translation-retry').disabled=Boolean(translator.paused);
   $('translation-retry').textContent=translator.paused?'当天翻译额度已用尽':'补充当前未缓存译文';
@@ -205,7 +205,7 @@
   if(!data._reviewsLoaded){reviewLoading('商品已显示；正在加载 '+num(data.reviewRecordCount)+' 条评论，日期/城市/评论标签统计尚未就绪…');await new Promise(r=>setTimeout(r,0));try{await loader.reviews(documentData);}catch(e){if(generation===loadGeneration)reviewLoading('评论加载失败：'+e.message+' 请重新选择本类目重试。');return;}}
   if(generation!==loadGeneration)return;
   indexData();const entries=Object.fromEntries(data.reviews.filter(r=>r.translationZh).map(r=>[r.id,r.translationZh]));await translator.preload(data.reviews,{schema:'otto-market-reviews-zh-v1',entries});
-  if(category==='bikes'){try{const tr=await fetch('./data/otto-market/reviews-zh.json?v=20261222');if(tr.ok)await translator.preload(data.reviews,await tr.json());}catch{}}
+  const translationFile=category==='bikes'?'reviews-zh.json':category==='scooter'?'scooter-reviews-zh.json':category==='boxspring'?'boxspring-reviews-zh.json':'';if(translationFile){try{const tr=await fetch('./data/otto-market/'+translationFile+'?v=20261223');if(tr.ok)await translator.preload(data.reviews,await tr.json());}catch{}}
   if(generation!==loadGeneration)return;
   for(const id of ['review-from','review-to','review-stars','review-language','translate-all'])$(id).disabled=false;
   $('review-date-label').textContent=meta.reviews?'评论覆盖（含留存） · 最近补采 '+meta.reviews.date+' · 累计已尝试 '+meta.reviews.attempted+'/'+meta.reviews.targets+' · 完整 '+meta.reviews.complete+' · 部分 '+meta.reviews.partial+' · 失败 '+meta.reviews.failed+(meta.reviews.repairTargets?' · 本次实际补采 '+meta.reviews.repairTargets+' 个家族':'')+(meta.reviews.archiveRevalidated?' · 留存零评价纠错 '+meta.reviews.archiveRevalidated+' 个':'')+(meta.reviews.lastRepairRun&&!meta.reviews.lastRepairRun.archiveRevalidation?' · 最近一轮实际尝试 '+meta.reviews.lastRepairRun.attempted+'/'+meta.reviews.lastRepairRun.targets+' · 未尝试 '+meta.reviews.lastRepairRun.notAttempted+(meta.reviews.lastRepairRun.stoppedForTransportFailure?'（网络失败中断）':''):''):'';
