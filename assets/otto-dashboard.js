@@ -200,7 +200,7 @@
   });
  }
  function dimLabel(cfg){return cfg.dims.length?'分组：'+cfg.dims.map(k=>LABELS[k]||k).join(' × '):'分组：明细（不分组）';}
- function renderDimButtons(cfg){['dim-btn-chart','dim-btn-table'].forEach(id=>{const b=$(id);if(b)b.textContent=dimLabel(cfg);});}
+ function renderDimButtons(cfg){['dim-btn-chart','dim-btn-table','dim-btn-matrix'].forEach(id=>{const b=$(id);if(b)b.textContent=dimLabel(cfg);});}
  function renderDimPopover(cfg,dims){
   const pop=$('dim-popover'),selected=new Set(cfg.dims);
   pop.innerHTML=`<div class="dim-pop-head"><strong>分组维度（最多 3 个）</strong><button type="button" class="dim-clear">明细（不分组）</button></div><div class="dim-pop-list">`+dims.map(d=>`<label><input type="checkbox" data-dim="${esc(d)}" ${selected.has(d)?'checked':''}>${esc(LABELS[d]||d)}</label>`).join('')+`</div>`;
@@ -533,7 +533,7 @@
  $('search').oninput=()=>{if(!sourceType)return;stateOf(sourceType).q=$('search').value;clearTimeout(renderTimer);renderTimer=setTimeout(()=>{pageIndex=1;renderAnalysis();},180);};
  $('filters-toggle').onclick=()=>$('filter-visibility').hidden=!$('filter-visibility').hidden;
  const dimToggle=btn=>{const cfg=stateOf(sourceType),dims=listDims(sourceType),pop=$('dim-popover');if(!pop.hidden&&pop.dataset.for===btn.id){closeDimPopover();return;}openDimPopover(btn,cfg,dims);};
- ['dim-btn-chart','dim-btn-table'].forEach(id=>{const b=$(id);if(b)b.onclick=e=>{e.stopPropagation();dimToggle(b);};});
+ ['dim-btn-chart','dim-btn-table','dim-btn-matrix'].forEach(id=>{const b=$(id);if(b)b.onclick=e=>{e.stopPropagation();dimToggle(b);};});
  $('columns-toggle').onclick=()=>$('columns').hidden=!$('columns').hidden;
  $('clear-filters').onclick=()=>{const cfg=stateOf(sourceType);cfg.filters={};cfg.q='';cfg.rules={};pageIndex=1;buildAnalysis();};
  $('chart-metric').onchange=()=>{stateOf(sourceType).chartMetric=$('chart-metric').value;renderCharts();};$('trend-period').onchange=renderCharts;
