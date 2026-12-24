@@ -56,16 +56,23 @@
  }
  const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
  function acceptData(key,data){const previous=jobs.get(key)?.snapshot;if(data.snapshot?.unchanged){if(!previous||previous.version!==data.snapshot.version||!Array.isArray(previous.rows))throw new Error('本机缓存已变化，请重新同步。');data.snapshot={...previous,...data.snapshot,rows:previous.rows};delete data.snapshot.unchanged;}jobs.set(key,data);checkedAt.set(key,Date.now());notify(data.type||key.split(':')[0]);return data;}
+ function snapshotCovers(t,snap){
+  if(!snap||snap.fallback)return false;
+  if(snapshotTypes.has(t))return true;
+  const r=snap.range;if(!r)return false;
+  return r.from<=range().from&&r.to>=range().to;
+ }
  async function ensure(t,force=false){
   const key=cacheKey(t);if(inflight.has(key))return inflight.get(key);
-  const saved=jobs.get(key);if(!force&&saved?.snapshot&&(saved.snapshot.schemaVersion||1)>=expectedSchema(t)&&saved.job?.status!=='running'&&!saved.clientError&&saved.job?.status!=='error'&&Date.now()-(checkedAt.get(key)||0)<60000)return saved;
+  const saved=jobs.get(key);if(!force&&saved?.snapshot&&snapshotCovers(t,saved.snapshot)&&(saved.snapshot.schemaVersion||1)>=expectedSchema(t)&&saved.job?.status!=='running'&&!saved.clientError&&saved.job?.status!=='error'&&Date.now()-(checkedAt.get(key)||0)<60000)return saved;
   const work=(async()=>{
    let data;try{
     const input={type:t,...range()};
     const get=()=>request('/api/otto/analysis?'+new URLSearchParams({...input,...(jobs.get(key)?.snapshot?.version?{knownSnapshot:jobs.get(key).snapshot.version}:{})}));
     data=acceptData(key,await get());
-    const upgrade=data.snapshot&&(data.snapshot.schemaVersion||1)<expectedSchema(t);
-    if(force||upgrade||(!data.snapshot&&!data.job)||data.job?.status==='error'&&force){data=acceptData(key,await request('/api/otto/analysis',{...input,force,...(data.snapshot?.version?{knownSnapshot:data.snapshot.version}:{})}));}
+    const snap=data.snapshot;
+    const upgrade=!!(snap&&(snap.schemaVersion||1)<expectedSchema(t));
+    if(force||upgrade||!snap||!snapshotCovers(t,snap)||data.job?.status==='error'){data=acceptData(key,await request('/api/otto/analysis',{...input,force,...(snap?.version?{knownSnapshot:snap.version}:{})}));}
     for(let n=0;data.job?.status==='running'&&n<500;n++){
      await pause(Math.max(200,Math.min(60000,data.job.nextPollMs||2800)));data=acceptData(key,await get());
     }
@@ -87,6 +94,8 @@
  function rangeText(lower,upper){if(typeof lower!=='number'||!Number.isFinite(lower)||typeof upper!=='number'||!Number.isFinite(upper))return '';return format(lower,'cpc')+' ~ '+format(upper,'cpc');}
  function joined(t){
   const rows=jobs.get(cacheKey(t))?.snapshot?.rows||[],catalog=jobs.get(cacheKey('catalog'))?.snapshot?.rows||[],info=new Map(catalog.map(r=>[r.sku,r])),orders=jobs.get(cacheKey('orders'))?.snapshot?.rows,itemInfo=new Map((orders||[]).map(r=>[r.itemId,r])),demand=new Map();
+  const deliv=jobs.get(cacheKey('delivery'))?.snapshot?.rows||[],profiles=jobs.get(cacheKey('shippingProfiles'))?.snapshot?.rows||[];
+  const profileBySku=new Map(deliv.map(r=>[r.sku,r.shippingProfileId]));const typeById=new Map(profiles.map(r=>[r.id,r.deliveryType]));
   for(const r of orders||[])if(!['CANCELLED_BY_PARTNER','CANCELLED_BY_MARKETPLACE'].includes(r.status))demand.set(r.sku,(demand.get(r.sku)||0)+1);
   const periodDays=(Date.parse(range().to)-Date.parse(range().from))/86400000+1;
   return rows.filter(r=>!['returns','reductions'].includes(t)||r.date>=range().from&&r.date<=range().to).map(original=>{
@@ -116,6 +125,7 @@
     const days=C.ratio(r.quantity,C.ratio(out.demandQuantity,periodDays));out.coverageBand=days===null?'无下单 / 数据缺失':days<overviewSettings.coverageDays?'少于 '+overviewSettings.coverageDays+' 天':days<14?'7–14 天':days<30?'14–30 天':'30 天以上';
    }
    if(t==='orders'){
+    const pid=profileBySku.get(r.sku);out.deliveryType=r.deliveryType||(pid?typeById.get(pid):'')||'';
     out.processingHours=r.sentDate&&r.processableDate?(Date.parse(r.sentDate)-Date.parse(r.processableDate))/3600000:null;
     if(!Number.isFinite(out.processingHours)||out.processingHours<0)out.processingHours=null;
     out.dispatchBand=out.processingHours===null?'未发货 / 缺少时间':out.processingHours<=24?'24 小时以内':out.processingHours<=48?'24–48 小时':'超过 48 小时';
@@ -152,7 +162,7 @@
   if(id==='logs'){sourceType='';renderLogs();return;}
   $('data-source').replaceChildren(...m[2].map(t=>new Option(SOURCE[t],t)));sourceType=m[2][0];selectSource(sourceType);
  }
- function selectSource(t){sourceType=t;pageIndex=1;globalThis.OttoLayout?.setScope(current+':'+t);currentSnapshot=jobs.get(cacheKey(t))?.snapshot||null;buildAnalysis();ensure(t);if(['orders','product','inventory','delivery','marketplace','returns','reductions'].includes(t))ensure('catalog').then(()=>{if(sourceType===t)buildAnalysis();});if(['inventory','returns','reductions'].includes(t))ensure('orders').then(()=>{if(sourceType===t)buildAnalysis();});}
+ function selectSource(t){sourceType=t;pageIndex=1;globalThis.OttoLayout?.setScope(current+':'+t);currentSnapshot=jobs.get(cacheKey(t))?.snapshot||null;buildAnalysis();ensure(t);if(['orders','product','inventory','delivery','marketplace','returns','reductions'].includes(t))ensure('catalog').then(()=>{if(sourceType===t)buildAnalysis();});if(t==='orders'){ensure('delivery');ensure('shippingProfiles').then(()=>{if(sourceType===t)buildAnalysis();});}if(['inventory','returns','reductions'].includes(t))ensure('orders').then(()=>{if(sourceType===t)buildAnalysis();});}
  function sourceFields(t){const keys=new Set();for(const row of jobs.get(cacheKey(t))?.snapshot?.rows||[])for(const key of Object.keys(row))keys.add(key);return [...keys];}
  function listDims(t){return [...new Set([...(t==='orders'?['orderNumber','orderId']:[]),...(DIMENSIONS[t]||[]),...(['campaign','keyword','product'].includes(t)?['performanceBand']:[]),...sourceFields(t).filter(k=>currentRows.some(r=>typeof r[k]==='string'||typeof r[k]==='boolean')),...(t==='catalog'?['active','promotionBand']:[]),...(t==='shipments'||t==='returnShipments'?['ageBand']:[])])];}
  function basicColumns(t){

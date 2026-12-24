@@ -2,6 +2,8 @@ import {ottoFetch,checkOttoScope} from './otto-data.js';
 import {handleCpcRecommendations} from './cpc-recommendations.js';
 
 const PREFIX='otto-analysis:v1:', CHUNK=55000;
+// 历史日期的广告日报与订单明细在当天内基本不再变动；放宽覆盖复用窗口，避免切换区间时重复向 OTTO 提交报表。
+const REUSE_MS=6*3600*1000, RECENT_MS=30*60000;
 // SPA Reporting specifies EUR cents for all monetary columns, including seller sales.
 const AD_MONEY=['cost','sales','brandSales'];
 function centsToEuros(v){const n=number(v);return n===null?null:n/100;}
@@ -123,8 +125,9 @@ async function readRows(storage,desc){const bytes=new Uint8Array(desc.bytes);for
 async function removeRows(storage,desc){if(desc)for(let i=0;i<desc.count;i++)await storage.delete(PREFIX+'rows:'+desc.id+':'+i);}
 async function pruneCaches(storage,keepKey){
  const caches=[...(await storage.list({prefix:PREFIX+'cache:'})).entries()].sort((a,b)=>a[1].updatedAt.localeCompare(b[1].updatedAt));
+ const isSnap=c=>SOURCES[c.type]?.snapshot;
  let remove=caches.length-45;
- for(const [key,c]of caches)if(remove>0&&key!==keepKey){await removeRows(storage,c.desc);await storage.delete(key);remove--;}
+ for(const [key,c]of caches){if(key===keepKey||isSnap(c))continue;if(remove>0){await removeRows(storage,c.desc);await storage.delete(key);remove--;}}
 }
 function shape(value,depth=0){if(depth>4||value===null)return typeof value;if(Array.isArray(value))return {array:value.length,fields:value.length?shape(value[0],depth+1):null};if(typeof value==='object')return Object.fromEntries(Object.entries(value).slice(0,50).map(([k,v])=>[k,shape(v,depth+1)]));return typeof value;}
 function publicJob(job){return job?{status:job.status,stage:job.stage,message:job.message||'',pages:job.pages||0,rowCount:job.rowCount||0,startedAt:job.startedAt,updatedAt:job.updatedAt,code:job.code||null,fieldSchema:job.fieldSchema,nextPollMs:Math.max(200,Math.min(60000,(job.retryAt||0)-Date.now())),...(!job.retryAt&&job.stage!=='pages'?{nextPollMs:2800}:{})}:null;}
@@ -149,13 +152,14 @@ export async function handleOttoAnalysis(request,ctx,{readJson,json,env}){
  // the slowest part of the dashboard, so switching between 7/30/90 day views
  // should reuse an already completed report whenever possible.
  if((type==='orders'||def.report)&&!cache&&input.force!==true){
-  const candidates=[...(await storage.list({prefix:PREFIX+'cache:'+type+':'})).values()].filter(c=>c.complete&&c.schemaVersion===schemaVersion&&c.range?.from<=range.from&&c.range?.to>=range.to&&Date.now()-Date.parse(c.updatedAt)<30*60000).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
+  const candidates=[...(await storage.list({prefix:PREFIX+'cache:'+type+':'})).values()].filter(c=>c.complete&&c.schemaVersion===schemaVersion&&c.range?.from<=range.from&&c.range?.to>=range.to&&Date.now()-Date.parse(c.updatedAt)<REUSE_MS).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt));
   if(candidates.length){const covering=candidates[0],rows=(await readRows(storage,covering.desc)).filter(r=>r.date>=range.from&&r.date<=range.to);cache={...covering,range,total:rows.length,desc:await writeRows(storage,crypto.randomUUID(),rows)};await storage.put(cacheKey,cache);await pruneCaches(storage,cacheKey);}
  }
  const api=(path,options={},asText=false)=>ottoFetch(env,storage,path,options,def.scope,asText);
  if(request.method==='POST'){
-  const active=job&&job.version===schemaVersion&&job.status==='running'&&Date.now()-Date.parse(job.startedAt)<30*60000;
-  const recent=cache&&cache.schemaVersion===schemaVersion&&Date.now()-Date.parse(cache.updatedAt)<30*60000;
+  const active=job&&job.version===schemaVersion&&job.status==='running'&&Date.now()-Date.parse(job.startedAt)<RECENT_MS;
+  const reusable=type==='orders'||def.report;
+  const recent=cache&&cache.schemaVersion===schemaVersion&&Date.now()-Date.parse(cache.updatedAt)<(reusable?REUSE_MS:RECENT_MS);
   if(!active&&(!recent||input.force===true)){
    const jobs=await storage.list({prefix:PREFIX+'job:'});
    if([...jobs.values()].filter(j=>j.status==='running'&&Date.now()-Date.parse(j.startedAt)<30*60000).length>=16)fail('too_many_jobs','同步任务较多，请稍后更新。',429);
@@ -225,5 +229,12 @@ export async function handleOttoAnalysis(request,ctx,{readJson,json,env}){
   }
   job.updatedAt=new Date().toISOString();await storage.put(jobKey,job);
  }
- return json({type,label:def.label,scope:def.scope,job:publicJob(job),snapshot:cache?{type:cache.type,version:cache.desc.id,schemaVersion:cache.schemaVersion||1,range:cache.range,updatedAt:cache.updatedAt,total:cache.total,complete:cache.complete,source:cache.source,basis:cache.basis,currency:cache.currency,...(def.report?{monetaryUnit:cache.monetaryUnit,rawMonetaryUnit:cache.rawMonetaryUnit}:{}),...(input.knownSnapshot===cache.desc.id?{unchanged:true}:{rows:await readRows(storage,cache.desc)})}:null});
+ // 等待新报表生成期间，先把同类型最近一份完整数据回给前端占位，避免整页空白；
+ // basis 明确标注这不是当前区间，前端据此提示“继续显示上次完整数据”。
+ let fallback=null;
+ if(!cache){
+  const recent=[...(await storage.list({prefix:PREFIX+'cache:'+type+':'})).values()].filter(c=>c.complete).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];
+  if(recent&&recent.desc){const rows=await readRows(storage,recent.desc);fallback={type:recent.type,fallback:true,version:recent.desc.id,schemaVersion:recent.schemaVersion||1,range:recent.range,updatedAt:recent.updatedAt,total:recent.total,complete:recent.complete,source:recent.source,basis:'等待新报表期间显示的上次完整数据（非当前区间）',currency:recent.currency,...(def.report?{monetaryUnit:recent.monetaryUnit,rawMonetaryUnit:recent.rawMonetaryUnit}:{}),rows};}
+ }
+ return json({type,label:def.label,scope:def.scope,job:publicJob(job),snapshot:cache?{type:cache.type,version:cache.desc.id,schemaVersion:cache.schemaVersion||1,range:cache.range,updatedAt:cache.updatedAt,total:cache.total,complete:cache.complete,source:cache.source,basis:cache.basis,currency:cache.currency,...(def.report?{monetaryUnit:cache.monetaryUnit,rawMonetaryUnit:cache.rawMonetaryUnit}:{}),...(input.knownSnapshot===cache.desc.id?{unchanged:true}:{rows:await readRows(storage,cache.desc)})}:fallback});
 }
