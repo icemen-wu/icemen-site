@@ -594,7 +594,11 @@
   return rows.slice(1).map(line=>{const c=split(line);const o={};map.forEach(([k,i])=>{if(i>=0)o[k]=c[i]||'';});o.type=typeMap[o.type]||'other';return o;}).filter(o=>o.sku||o.campaign||o.note);
  }
  function storedPresets(){try{return JSON.parse(localStorage.getItem('icemen.otto.presets.v1')||'[]');}catch(_){return [];}}
- function listPresets(){const sel=$('presets');if(!sel)return;const rows=storedPresets().filter(p=>p.type===sourceType);sel.replaceChildren(...rows.map(p=>new Option(p.name,p.id)));}
+ function listPresets(){const box=$('preset-list');if(!box)return;const rows=storedPresets().filter(p=>p.type===sourceType);box.replaceChildren();if(!rows.length){const n=document.createElement('span');n.className='preset-empty';n.textContent='暂无已保存方案';box.append(n);return;}
+  for(const p of rows){const chip=document.createElement('span');chip.className='preset-chip';const name=document.createElement('button');name.type='button';name.className='preset-chip-name';name.textContent=p.name;name.title='应用方案：'+p.name;name.onclick=()=>applyPreset(p.id);const del=document.createElement('button');del.type='button';del.className='preset-chip-x';del.setAttribute('aria-label','删除方案 '+p.name);del.textContent='×';del.onclick=e=>{e.stopPropagation();deletePreset(p.id);};chip.append(name,del);box.append(chip);}
+ }
+ function applyPreset(id){const p=storedPresets().find(p=>p.id===id&&p.type===sourceType);if(!p)return;configs.set(sourceType,structuredClone(p.config));buildAnalysis();toast('已应用方案：'+p.name);}
+ function deletePreset(id){try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify(storedPresets().filter(p=>p.id!==id)));listPresets();toast('方案已删除。');}catch(_){toast('删除方案失败。');}}
  function download(rows,cols,name){const blob=new Blob([C.csv(rows,cols)],{type:'text/csv;charset=utf-8'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function constrainDates(){const b=C.availableRange();$('date-from').min=b.min;$('date-from').max=$('date-to').value&&$('date-to').value<b.max?$('date-to').value:b.max;$('date-to').max=b.max;$('date-to').min=$('date-from').value&&$('date-from').value>b.min?$('date-from').value:b.min;$('range-help').textContent=`可选区间 ${b.min} 至 ${b.max}（德国自然日，不含今天）。产品、库存、仓库和配送模板为当前快照。`;
   for(const id of ['date-from','date-to'])$(id).setCustomValidity('');
@@ -644,7 +648,7 @@
   const all=storedPresets(),old=all.find(p=>p.name===name&&p.type===sourceType);
   if(!old&&all.length>=50){toast('最多保存 50 个方案。');return;}
   const next={id:old?.id||crypto.randomUUID(),name:name.slice(0,60),type:sourceType,range:range(),config:structuredClone(stateOf(sourceType))};
-  try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify([...all.filter(p=>p.id!==next.id),next]));$('preset-dialog')?.close();toast('方案已保存。');}catch(_){toast('浏览器无法保存方案。');}
+  try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify([...all.filter(p=>p.id!==next.id),next]));listPresets();$('preset-dialog')?.close();toast('方案已保存。');}catch(_){toast('浏览器无法保存方案。');}
  }
  const bindPreset=(id,ev,fn)=>{const e=$(id);if(e)e.addEventListener(ev,fn);};
  const ps=$('preset-save');if(ps)ps.onclick=()=>{const rows=storedPresets().filter(p=>p.type===sourceType);const dlg=$('preset-dialog'),nm=$('preset-name');if(!dlg||!nm)return;nm.value=rows.length?('方案 '+(rows.length+1)):'';dlg.showModal();setTimeout(()=>{nm.focus();nm.select();},30);};
