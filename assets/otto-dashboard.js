@@ -377,7 +377,7 @@
    shipments:[['承运商发货包裹数','carrier','records'],['发货物流状态分布','status','records'],['物流更新时效（非逾期判定）','ageBand','records']],
    returnShipments:[['退件承运商包裹数','carrier','records'],['退件物流状态','status','records'],['退件物流更新时效','ageBand','records']],
    returns:[['退货处理状态','status','records'],['退货原因分析','reason','records'],['退货商品成色','condition','records']],
-   reductions:[['售后减价处理状态 · 金额','status','amount'],['售后减价品类分布','category','amount']],
+   reductions:[['售后减价处理状态 · 金额','status','amount'],['售后减价品类分布','category','amount'],['售后减价品牌分布','brand','amount'],['减价金额 Top SKU','sku','amount']],
    warehouses:[['退货仓库国家覆盖','country','records'],['退货仓库类型','warehouseType','records'],['承运商配置覆盖','carriers','records']],
    warehouseWrite:[['写入能力的授权结果','enabled','records'],['授权范围覆盖','scope','records']],
    shippingProfiles:[['配送方式配置','deliveryType','records'],['模板默认处理时间','processingTime','records'],['工作日配置分布','workingDays','records']],
