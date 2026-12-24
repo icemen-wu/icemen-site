@@ -26,14 +26,15 @@
  ];
  if(globalThis.OttoOperations)MODULES.push(...globalThis.OttoOperations.tabs);
  const LABELS={name:'分析分组',records:'记录数',date:'日期',week:'周起始日',month:'月份',quarter:'季度',year:'年份',weekday:'星期',campaignId:'活动 ID',campaignName:'活动名称',campaignType:'活动类型',campaignStatus:'活动当前状态',budgetType:'预算周期',keyword:'投放关键词',searchTerm:'顾客搜索词',matchType:'匹配方式',sku:'SKU',title:'产品线 / 名称',brand:'品牌',category:'品类',ean:'EAN',productReference:'产品引用',moin:'MOIN',status:'业务状态',condition:'退货成色',reason:'退货原因',carrier:'承运商',country:'国家',city:'城市',warehouseType:'仓库类型',type:'收据类型',paymentMethod:'支付方式',refundType:'退款类型',deliveryType:'配送类型',processingTime:'处理时间',shippingProfileId:'配送模板 ID',currency:'币种',views:'广告曝光',clicks:'广告点击',cost:'广告花费（EUR）',sales:'金额（EUR）',orderedSkus:'归因 SKU 指标',brandSales:'品牌归因金额（EUR）',ctr:'CTR',cpc:'CPC（EUR）',roas:'ROAS',acos:'ACOS',costShare:'花费占比',salesShare:'金额占比',quantity:'件数 / 可售数量',orderCount:'去重订单数',skuCount:'去重 SKU 数',campaignCount:'去重活动数',averageItem:'单件金额（EUR）',grossSales:'商品原始含税金额',discount:'商品折扣金额',amount:'金额（原币）',netAmount:'不含税金额',grossAmount:'含税合计',taxAmount:'税额',salesPrice:'标准价',salePrice:'促销价',saleStart:'促销开始',saleEnd:'促销结束',attributeCount:'属性数量',active:'当前激活',errorCode:'上架错误',errorCount:'上架错误数',id:'记录编号',orderId:'订单 ID',itemId:'商品件 ID',orderedAt:'下单时间',sentDate:'发货时间',processableDate:'可发货时间',expectedDelivery:'预计送达',cancelReason:'取消原因',vat:'税率',itemCount:'商品件数',createdAt:'创建时间',updatedAt:'更新时间',lastStateAt:'物流更新',invoiceAmount:'原发票金额',totalReduction:'该商品件累计减价',receiptNumber:'关联收据',shipmentId:'包裹 ID',linkedReceipt:'原收据',carrierCount:'承运商数量',carriers:'承运商配置',deliveryTime:'运输时长',cutoff:'截单时间',workingDays:'工作日',capability:'能力',scope:'所需权限',enabled:'授权状态',mode:'操作模式',stockBand:'库存分层',performanceBand:'广告表现分层',demandQuantity:'区间非取消下单件数',dailyDemand:'日均下单件数',coverageDays:'预估可售天数',coverageBand:'预估可售天数分层',dispatchBand:'处理时长分层',processingHours:'处理时长（小时）'};
- Object.assign(LABELS,{promotionBand:'促销价格配置',ageDays:'距物流更新天数',ageBand:'物流更新时效',periodDays:'需求区间天数',orderNumber:'订单编号',orderId:'内部订单 ID',customerName:'客户名称',ottoItemNumber:'OTTO 商品号',dimensions:'商品规格',lifecycleChangedAt:'订单生命周期变更时间',cancelledAt:'取消时间',returnedAt:'退货时间',returnAcceptedByMarketplace:'平台已接受退货',dealId:'促销活动 ID',dealName:'促销活动名称'});
+ Object.assign(LABELS,{promotionBand:'促销价格配置',ageDays:'距物流更新天数',ageBand:'物流更新时效',periodDays:'需求区间天数',orderNumber:'订单编号',orderId:'内部订单 ID',customerName:'客户名称',ottoItemNumber:'OTTO 商品号',dimensions:'商品规格',lifecycleChangedAt:'订单生命周期变更时间',cancelledAt:'取消时间',returnedAt:'退货时间',returnAcceptedByMarketplace:'平台已接受退货',dealId:'促销活动 ID',dealName:'促销活动名称',targetBid:'店铺出价（EUR）',keywordBid:'关键词出价（EUR）',cpcLower:'建议下限（EUR）',cpcRec:'推荐出价（EUR）',cpcUpper:'建议上限（EUR）',cpcRange:'建议出价区间'});
  const TIME=['date','week','month','quarter','year','weekday'],AD=['views','clicks','cost','sales','orderedSkus'],RATIOS=['ctr','cpc','roas','acos','costShare','salesShare'];
  const DIMENSIONS={campaign:['campaignName','campaignId','campaignType','campaignStatus','budgetType',...TIME],keyword:['searchTerm','keyword','matchType','campaignName','campaignId','campaignType','campaignStatus',...TIME],product:['sku','title','brand','category','campaignName','campaignId','campaignType','campaignStatus',...TIME],orders:['sku','title','brand','category','status','country','paymentMethod','deliveryType','currency','cancelReason','dispatchBand','dealName','ottoItemNumber','returnAcceptedByMarketplace','orderNumber',...TIME],catalog:['sku','title','brand','category','ean','currency','productReference','moin'],marketplace:['sku','brand','category','status','errorCode'],inventory:['sku','title','brand','category','stockBand','coverageBand'],delivery:['sku','title','brand','category','shippingProfileId','processingTime'],shipments:['carrier','status',...TIME],returns:['sku','brand','category','status','condition','reason',...TIME],returnShipments:['carrier','status',...TIME],receipts:['type','currency','paymentMethod','refundType','orderId',...TIME],reductions:['sku','brand','category','status','currency',...TIME],warehouses:['warehouseType','country','city','carriers','id'],warehouseWrite:['capability','scope','enabled','mode'],shippingProfiles:['deliveryType','name','processingTime','deliveryTime','cutoff']};
  const METRICS={campaign:AD,keyword:AD,product:[...AD,'brandSales'],orders:['quantity','sales','grossSales','discount'],catalog:[],marketplace:['errorCount'],inventory:['quantity','demandQuantity'],delivery:[],shipments:['itemCount'],returns:[],returnShipments:['itemCount'],receipts:['amount','netAmount','taxAmount','grossAmount'],reductions:['amount'],warehouses:['carrierCount'],warehouseWrite:[],shippingProfiles:[]};
- const DETAILS={campaign:['date','campaignName','campaignType','campaignStatus',...AD,...RATIOS],keyword:['date','campaignName','campaignType','keyword','searchTerm','matchType',...AD,...RATIOS],product:['date','sku','title','brand','category','campaignName',...AD,'brandSales',...RATIOS],orders:['date','sku','title','brand','category','status','quantity','sales','grossSales','discount','currency','orderId','orderNumber','itemId','ottoItemNumber','dealName','returnAcceptedByMarketplace','orderedAt','processableDate','sentDate','expectedDelivery','processingHours','dispatchBand'],catalog:['sku','title','brand','category','ean','moin','salesPrice','salePrice','currency','saleStart','saleEnd','attributeCount'],marketplace:['sku','brand','category','status','moin','errorCount','errorCode'],inventory:['sku','title','brand','category','quantity','demandQuantity','dailyDemand','coverageDays','stockBand','coverageBand','updatedAt'],delivery:['sku','title','brand','category','shippingProfileId','processingTime'],shipments:['date','id','carrier','status','createdAt','lastStateAt','itemCount'],returns:['date','sku','title','brand','category','orderId','itemId','status','condition','reason','updatedAt'],returnShipments:['date','id','carrier','status','createdAt','lastStateAt','itemCount'],receipts:['date','id','type','amount','currency','netAmount','taxAmount','grossAmount','orderId','paymentMethod','refundType','linkedReceipt'],reductions:['date','sku','title','brand','category','orderId','itemId','status','amount','currency','invoiceAmount','receiptNumber'],warehouses:['id','name','warehouseType','country','city','carrierCount','carriers'],warehouseWrite:['capability','scope','enabled','mode'],shippingProfiles:['id','name','deliveryType','processingTime','deliveryTime','cutoff','workingDays']};
+ const DETAILS={campaign:['date','campaignName','campaignType','campaignStatus','targetBid','cpcRange',...AD,...RATIOS],keyword:['date','campaignName','campaignType','keyword','searchTerm','matchType','keywordBid',...AD,...RATIOS],product:['date','sku','title','brand','category','campaignName','targetBid','cpcLower','cpcRec','cpcUpper','cpcRange',...AD,'brandSales',...RATIOS],orders:['date','sku','title','brand','category','status','quantity','sales','grossSales','discount','currency','orderId','orderNumber','itemId','ottoItemNumber','dealName','returnAcceptedByMarketplace','orderedAt','processableDate','sentDate','expectedDelivery','processingHours','dispatchBand'],catalog:['sku','title','brand','category','ean','moin','salesPrice','salePrice','currency','saleStart','saleEnd','attributeCount'],marketplace:['sku','brand','category','status','moin','errorCount','errorCode'],inventory:['sku','title','brand','category','quantity','demandQuantity','dailyDemand','coverageDays','stockBand','coverageBand','updatedAt'],delivery:['sku','title','brand','category','shippingProfileId','processingTime'],shipments:['date','id','carrier','status','createdAt','lastStateAt','itemCount'],returns:['date','sku','title','brand','category','orderId','itemId','status','condition','reason','updatedAt'],returnShipments:['date','id','carrier','status','createdAt','lastStateAt','itemCount'],receipts:['date','id','type','amount','currency','netAmount','taxAmount','grossAmount','orderId','paymentMethod','refundType','linkedReceipt'],reductions:['date','sku','title','brand','category','orderId','itemId','status','amount','currency','invoiceAmount','receiptNumber'],warehouses:['id','name','warehouseType','country','city','carrierCount','carriers'],warehouseWrite:['capability','scope','enabled','mode'],shippingProfiles:['id','name','deliveryType','processingTime','deliveryTime','cutoff','workingDays']};
  const defaultDims={campaign:['campaignName'],keyword:['searchTerm'],product:['sku'],orders:['sku'],inventory:['sku'],receipts:['type'],returns:['status'],shipments:['carrier'],returnShipments:['carrier'],reductions:['status'],warehouses:['warehouseType']};
  const jobs=new Map(),inflight=new Map(),configs=new Map(),campaigns=new Map(),checkedAt=new Map();let current='overview',sourceType='',generation=0,pageIndex=1,currentRows=[],filtered=[],grouped=[],allColumns=[],selectedColumns=[],matrixData=null,renderTimer=null,activeGroupDims=[];
- let access=new URLSearchParams(location.hash.slice(1)).get('access')||'',campaignsPromise;
+ let access=new URLSearchParams(location.hash.slice(1)).get('access')||'',campaignsPromise,adsConfigPromise;
+ const adsCfg={targets:new Map(),skuBids:new Map(),targetByCampaign:new Map(),keywords:new Map(),cpc:new Map()};
  let appliedRange=null,summaryTotals={},hasSnapshot=false,matrixPage=1,matrixSort={key:'name',direction:'asc'},syncSort={key:'label',direction:'asc'};
  const range=()=>({...appliedRange});
  const snapshotTypes=new Set(['catalog','marketplace','inventory','delivery','returns','reductions','warehouses','warehouseWrite','shippingProfiles']);
@@ -83,6 +84,7 @@
  let currentSnapshot=null;
  function statusText(d){if(d?.clientError)return d.clientError;if(d?.job?.status==='error')return d.job.message;if(d?.job?.status==='running')return `同步中 · ${d.job.stage==='report'?'OTTO 正在生成报表':d.job.stage==='submit'?'正在提交报表':'已读取 '+d.job.pages+' 页 / '+d.job.rowCount+' 行'}${d.job.message?' · '+d.job.message:''}`;if(d?.snapshot)return `已完成 · ${d.snapshot.total.toLocaleString()} 行 · ${new Date(d.snapshot.updatedAt).toLocaleString('zh-CN')}`;return '尚未同步';}
  function renderStatus(d){$('data-message').textContent=statusText(d)+(d?.snapshot&&d.job?.status!=='complete'?' · 当前继续显示上次完整数据':'');$('data-message').classList.toggle('error',!!(d?.clientError||d?.job?.status==='error'));$('section-source').textContent=d?.snapshot?.source||'OTTO Market API';$('source-method').textContent=d?.snapshot?`${d.snapshot.basis} · 完整数据 ${d.snapshot.total.toLocaleString()} 行`:'等待同步完整数据';}
+ function rangeText(lower,upper){if(typeof lower!=='number'||!Number.isFinite(lower)||typeof upper!=='number'||!Number.isFinite(upper))return '';return format(lower,'cpc')+' ~ '+format(upper,'cpc');}
  function joined(t){
   const rows=jobs.get(cacheKey(t))?.snapshot?.rows||[],catalog=jobs.get(cacheKey('catalog'))?.snapshot?.rows||[],info=new Map(catalog.map(r=>[r.sku,r])),orders=jobs.get(cacheKey('orders'))?.snapshot?.rows,itemInfo=new Map((orders||[]).map(r=>[r.itemId,r])),demand=new Map();
   for(const r of orders||[])if(!['CANCELLED_BY_PARTNER','CANCELLED_BY_MARKETPLACE'].includes(r.status))demand.set(r.sku,(demand.get(r.sku)||0)+1);
@@ -91,6 +93,22 @@
    const r={...original};if(!r.sku&&r.itemId)r.sku=itemInfo.get(r.itemId)?.sku||'';
    const product=info.get(r.sku)||{},campaign=campaigns.get(r.campaignId)||{};
    let out={...r,title:r.title||product.title||'',brand:product.brand||r.brand||'',category:product.category||r.category||'',campaignName:campaign.name||r.campaignId||'',campaignType:r.campaignType||campaign.campaignType||'',campaignStatus:campaign.status||'',budgetType:campaign.budgetType||''};
+   if(t==='product'){
+     const tbid=adsCfg.targets.get(r.campaignId+'|'+r.sku)??adsCfg.skuBids.get(r.sku);
+     const cp=adsCfg.cpc.get(r.sku);
+     out.targetBid=typeof tbid==='number'?tbid:null;
+     out.cpcLower=cp?.lowerBound??null;out.cpcRec=cp?.recommendation??null;out.cpcUpper=cp?.upperBound??null;
+     out.cpcRange=cp?rangeText(cp.lowerBound,cp.upperBound):'';
+   }else if(t==='keyword'){
+     const kb=adsCfg.keywords.get(r.campaignId+'|'+r.keyword)??adsCfg.keywords.get(r.campaignId+'|'+r.searchTerm);
+     out.keywordBid=typeof kb==='number'?kb:null;
+   }else if(t==='campaign'){
+     const ts=adsCfg.targetByCampaign.get(r.campaignId)||[];
+     const bids=ts.map(x=>x.bid).filter(v=>typeof v==='number'&&Number.isFinite(v));
+     const cps=ts.map(x=>adsCfg.cpc.get(x.sku)).filter(Boolean);
+     out.targetBid=bids.length?rangeText(Math.min(...bids),Math.max(...bids)):'';
+     if(cps.length){const lo=Math.min(...cps.map(c=>c.lowerBound).filter(v=>typeof v==='number')),up=Math.max(...cps.map(c=>c.upperBound).filter(v=>typeof v==='number'));out.cpcRange=rangeText(lo,up);}else out.cpcRange='';
+   }
    if(t==='inventory'){
     const sl=overviewSettings.stockLow,sm=overviewSettings.stockMid;
     out.stockBand=r.quantity===null?'数量缺失':r.quantity===0?'零库存':r.quantity<=sl?'低库存 1–'+sl:r.quantity<=sm?(sl+1+'–'+sm):(sm+' 以上');
@@ -238,7 +256,7 @@
   const clear=dock.querySelector('.dock-clear');if(clear)clear.onclick=()=>$('clear-filters').click();
   bindChips(dock.querySelector('.dock-chips'),cfg);
  }
- function format(value,key){if(value===null||value===undefined||value==='')return '—';if(typeof value!=='number')return String(value);if(['ctr','acos','costShare','salesShare','vat'].includes(key))return (value*100).toFixed(2)+'%';return new Intl.NumberFormat('zh-CN',{maximumFractionDigits:['cost','sales','cpc','roas','averageItem','amount','netAmount','taxAmount','salesPrice','salePrice','grossAmount','brandSales','grossSales','discount','dailyDemand','coverageDays','processingHours'].includes(key)?2:0}).format(value);}
+ function format(value,key){if(value===null||value===undefined||value==='')return '—';if(typeof value!=='number')return String(value);if(['ctr','acos','costShare','salesShare','vat'].includes(key))return (value*100).toFixed(2)+'%';return new Intl.NumberFormat('zh-CN',{maximumFractionDigits:['cost','sales','cpc','roas','averageItem','amount','netAmount','taxAmount','salesPrice','salePrice','grossAmount','brandSales','grossSales','discount','dailyDemand','coverageDays','processingHours','targetBid','keywordBid','cpcLower','cpcRec','cpcUpper'].includes(key)?2:0}).format(value);}
  function metricSum(rows,key){return C.sum(rows,key);}
  function kpi(label,value,key){return `<article class="kpi"><span>${esc(label)}</span><strong>${esc(format(value,key))}</strong></article>`;}
  function renderAnalysis(){
@@ -248,6 +266,10 @@
   let groupDims=[...cfg.dims];const currencyGroups=new Set(matching.map(r=>r.currency||'未提供'));if(currencyGroups.size>1&&groupDims.length&&matching.some(r=>r.currency)&&!groupDims.includes('currency'))groupDims.push('currency');activeGroupDims=groupDims;
   const rules=Object.fromEntries(Object.entries(cfg.rules).map(([k,v])=>[k,{min:v.min===''?'':Number(v.min)/(['ctr','acos'].includes(k)?100:1),max:v.max===''?'':Number(v.max)/(['ctr','acos'].includes(k)?100:1)}]));
   const analysis=C.analyze(matching,groupDims,metrics,rules);filtered=analysis.rows;grouped=C.sortRows(analysis.groups,cfg.sort.key,cfg.sort.direction);summaryTotals=analysis.totals;
+  if(groupDims.length&&['campaign','keyword','product'].includes(t)){
+    const d=groupDims[0],firstBy=new Map(currentRows.map(r=>[r[d]==null||r[d]===''?'未提供':String(r[d]),r]));
+    for(const g of grouped){const f=firstBy.get(g[d]);if(f)for(const k of ['targetBid','cpcRange','keywordBid'])if(f[k]!==undefined)g[k]=f[k];}
+  }
   const totals=summaryTotals,currencies=new Set(filtered.map(r=>r.currency||'未提供'));
   $('filter-chips').innerHTML=chipMarkup(cfg);bindChips($('filter-chips'),cfg);renderDock();
   let cards=kpi('筛选明细行数',filtered.length,'records')+kpi('分组结果数',grouped.length,'records');
@@ -269,16 +291,17 @@
   if(t==='shippingProfiles')cards+=kpi('配送类型数',new Set(filtered.map(r=>r.deliveryType).filter(Boolean)).size,'records')+kpi('缺少工作日配置模板',filtered.filter(r=>!r.workingDays).length,'records');
   if(t==='warehouseWrite')cards+=kpi('已授权能力',filtered.filter(r=>String(r.enabled)==='true').length,'records');
   $('analysis-kpis').innerHTML=hasSnapshot?cards:'<p class="empty-note">尚无完整数据，指标暂不计算。请等待同步，或点击“重新同步当前数据”重试。</p>';
-  const extra=['campaign','keyword','product'].includes(t)?[...RATIOS,'skuCount','campaignCount']:t==='orders'?['orderCount','skuCount','averageItem']:t==='inventory'?['dailyDemand','coverageDays']:[];
+  const extra=['campaign','keyword','product'].includes(t)?[...RATIOS,'skuCount','campaignCount','targetBid','cpcRange','keywordBid']:t==='orders'?['orderCount','skuCount','averageItem']:t==='inventory'?['dailyDemand','coverageDays']:[];
   allColumns=[...new Set(groupDims.length?['name',...groupDims,'records',...metrics,...extra]:[...(DETAILS[t]||[]),...sourceFields(t),...(t==='catalog'?['promotionBand']:[]),...(t==='shipments'||t==='returnShipments'?['ageDays','ageBand']:[])])].map(key=>({key,label:LABELS[key]||key}));
   $('columns').innerHTML=allColumns.map(c=>`<label><input type="checkbox" data-column="${c.key}" ${cfg.hidden.includes(c.key)?'':'checked'}>${esc(c.label)}</label>`).join('');
   $('columns').querySelectorAll('input').forEach(i=>i.onchange=()=>{if(!i.checked&&allColumns.filter(c=>!cfg.hidden.includes(c.key)).length<=1){i.checked=true;return;}cfg.hidden=i.checked?cfg.hidden.filter(k=>k!==i.dataset.column):[...cfg.hidden,i.dataset.column];renderTable();});
   $('table-caption').textContent=hasSnapshot?`所有筛选后 ${filtered.length.toLocaleString()} 行明细，${grouped.length.toLocaleString()} 行分析结果。表头下的汇总覆盖全部结果；卡片、图表、交叉表与导出同步联动。CSV 包含全部结果、全部字段。${currencies.size>1?'混合币种按币种拆分，汇总金额不混加。':''}`:'尚无完整数据；不会把未加载状态统计为 0。';
   $('download').disabled=!hasSnapshot;$('download-matrix').disabled=!hasSnapshot;
   renderTable();renderCharts();renderMatrix();
+  if(t==='product')ensureCpc(currentRows.map(r=>r.sku)).then(({added})=>{if(added>0&&sourceType==='product')buildAnalysis();});
   const snapshot=jobs.get(cacheKey(t))?.snapshot;
   globalThis.OttoBasicInfo.render({type:t,label:SOURCE[t],rows:currentRows,filtered,columns:basicColumns(t),range:range(),source:snapshot?.source||'OTTO Market API',basis:snapshot?.basis||'',updatedAt:snapshot?.updatedAt,complete:hasSnapshot,upgrading:t==='orders'&&hasSnapshot&&(snapshot.schemaVersion||1)<3,format:basicFormat,toast,syncError:jobs.get(cacheKey(t))?.clientError||(jobs.get(cacheKey(t))?.job?.status==='error'?jobs.get(cacheKey(t)).job.message:''),filterDescription:describeFilters(cfg)});
-  $('methodology').textContent=`当前来源：${jobs.get(cacheKey(t))?.snapshot?.source||SOURCE[t]}。${jobs.get(cacheKey(t))?.snapshot?.basis||''}。${['campaign','keyword','product'].includes(t)?'广告花费、归因销售额及品牌归因金额已由 API 欧分 ÷ 100 换算为 EUR；CPC 按欧元花费 ÷ 点击重算。':''}当前属性来自产品资料的精确 SKU 关联，未匹配显示未提供。各日/各 SKU 去重订单数不可直接相加。`;
+  $('methodology').textContent=`当前来源：${jobs.get(cacheKey(t))?.snapshot?.source||SOURCE[t]}。${jobs.get(cacheKey(t))?.snapshot?.basis||''}。${['campaign','keyword','product'].includes(t)?'广告花费、归因销售额及品牌归因金额已由 API 欧分 ÷ 100 换算为 EUR；CPC 按欧元花费 ÷ 点击重算。店铺出价、活动预算来自广告配置（target/keyword bid，欧分 ÷100）；建议出价区间仅 OTTO 按 SKU 提供，活动与关键词层级官方不提供建议出价，关键词出价列为店铺自设出价。':''}当前属性来自产品资料的精确 SKU 关联，未匹配显示未提供。各日/各 SKU 去重订单数不可直接相加。`;
   globalThis.OttoLayout?.refresh();
  }
  function renderTable(){
@@ -386,7 +409,6 @@
   specs.forEach(([,dim,key],i)=>bars('business-chart-'+i,C.sortRows(chartGroups(filtered,[dim],key),key),key,r=>{stateOf(t).filters[dim]=[r[dim]];if(r.currency&&dim!=='currency')stateOf(t).filters.currency=[r.currency];pageIndex=1;matrixPage=1;buildAnalysis();}));
   if(t==='orders')renderDealCompare();
   if(current==='coupon')renderCoupon();
-  if(current==='sku')renderCpcCard();
   globalThis.OttoLayout?.refresh();
  }
  function renderDealCompare(){
@@ -431,39 +453,17 @@
   card.innerHTML='<h3>Coupon / 优惠分析（近似口径）</h3><p class="help">基于订单商品原价 grossSales、实付 sales 与折扣 discount 估算券后价和优惠力度；<strong>读不到后台 coupon 面额</strong>，折扣额来自订单商品折扣，不等同于优惠券面值。多币种按币种拆分，金额不混加。</p>'+body;
   box.prepend(card);
  }
- const cpcState={key:'',rows:[],message:'',partial:false,updatedAt:'',loading:false,error:''};
- function cpcCandidates(){
-  const metric=sourceType==='product'?'cost':'sales';
-  const groups=C.aggregate(filtered.filter(r=>r.sku),['sku'],sourceType==='product'?['cost','clicks']:['sales']);
-  return C.sortRows(groups,metric,'desc').filter(g=>Number.isFinite(g[metric])&&g[metric]>0).slice(0,20);
- }
- function renderCpcCard(){
-  const box=$('business-cards');if(!box)return;
-  const card=document.createElement('article');card.className='analysis-card cpc-card';
-  const candidates=cpcCandidates(),key=candidates.map(c=>c.sku).join(','),isProduct=sourceType==='product';
-  let body;
-  if(!hasSnapshot)body='<p class="empty-note">尚无完整数据；完成同步后可查询出价建议。</p>';
-  else if(!candidates.length)body='<p class="empty-note">当前筛选没有带'+(isProduct?'广告花费':'订单销售')+'的 SKU，无法生成候选。</p>';
-  else if(cpcState.loading&&cpcState.key===key)body='<p class="empty-note">正在逐个查询 OTTO 出价建议，请稍候…</p>';
-  else if(cpcState.key===key&&cpcState.error)body='<p class="empty-note">'+esc(cpcState.error)+'</p>';
-  else if(cpcState.key===key&&cpcState.rows.length){
-   const info=new Map(candidates.map(c=>[c.sku,c]));
-   body=(cpcState.message?'<p class="help">'+esc(cpcState.message)+'</p>':'')+'<div class="table-scroll"><table><thead><tr>'+['SKU',isProduct?'区间广告花费（EUR）':'区间订单销售（EUR）',...(isProduct?['区间实际 CPC']:[]),'建议下限','推荐出价','建议上限','结果'].map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
-    cpcState.rows.map(r=>{const c=info.get(r.sku)||{};
-     const status=r.status==='ok'?(r.cachedAt?'缓存结果':'实时查询'):r.status==='none'?'OTTO 暂无建议':r.status==='pending'?'限流待重试':esc(r.message||'查询失败');
-     return '<tr><td title="'+esc(r.sku)+'">'+esc(r.sku)+'</td><td>'+esc(isProduct?format(c.cost,'cost'):format(c.sales,'sales'))+'</td>'+(isProduct?'<td>'+esc(format(c.cpc,'cpc'))+'</td>':'')+'<td>'+esc(r.status==='ok'?format(r.lowerBound,'cpc'):'—')+'</td><td><strong>'+esc(r.status==='ok'?format(r.recommendation,'cpc'):'—')+'</strong></td><td>'+esc(r.status==='ok'?format(r.upperBound,'cpc'):'—')+'</td><td>'+status+'</td></tr>';}).join('')+'</tbody></table></div>'+
-    '<p class="help">查询时间：'+esc(cpcState.updatedAt?new Date(cpcState.updatedAt).toLocaleString('zh-CN'):'—')+'；有建议结果缓存 24 小时、无建议缓存 6 小时，重新加载优先读缓存。</p>';
-  }else body='<p class="help">尚未加载。点击上方按钮，按当前筛选的 Top '+candidates.length+' SKU 逐个查询 OTTO 建议。</p>';
-  card.innerHTML='<h3>SKU 出价建议 · CPC Recommendations</h3><p class="help">OTTO 对每个 SKU 的当前竞价建议（EUR，原始整数欧分已 ÷100）。<strong>建议出价 ≠ 实际点击成本</strong>：实际 CPC 为区间花费 ÷ 点击重算，通常低于出价，两者仅供对照，不据此判断出价高低。候选为当前筛选下'+(isProduct?'广告花费':'订单销售额')+' Top SKU，每次最多 20 个。</p><div class="cpc-actions"><button type="button" id="cpc-load" '+(cpcState.loading||!hasSnapshot||!candidates.length?'disabled':'')+'>'+(cpcState.loading?'正在查询…':cpcState.key===key&&cpcState.rows.length?'重新加载出价建议':'加载 Top '+candidates.length+' SKU 出价建议')+'</button></div>'+body;
-  box.append(card);
-  const btn=$('cpc-load');if(btn)btn.onclick=loadCpc;
- }
- async function loadCpc(){
-  const candidates=cpcCandidates();if(!candidates.length||cpcState.loading)return;
-  cpcState.key=candidates.map(c=>c.sku).join(',');cpcState.loading=true;cpcState.error='';cpcState.rows=[];renderCharts();
-  try{const result=await request('/api/otto/analysis',{type:'cpc',skus:candidates.map(c=>c.sku)});cpcState.rows=result.rows||[];cpcState.message=result.message||'';cpcState.partial=!!result.partial;cpcState.updatedAt=result.updatedAt||'';}
-  catch(e){cpcState.error=e.message||'查询失败。';}
-  cpcState.loading=false;if(current==='sku')renderCharts();
+ async function ensureCpc(skus){
+  const missing=[...new Set(skus.filter(s=>s&&!adsCfg.cpc.has(s)))];
+  if(!missing.length)return {added:0};
+  try{
+    const res=await request('/api/otto/analysis',{type:'cpc',skus:missing.slice(0,25)});
+    let added=0;
+    for(const r of res.rows||[]){
+      if(r.status==='ok'){adsCfg.cpc.set(r.sku,{lowerBound:r.lowerBound,recommendation:r.recommendation,upperBound:r.upperBound});added++;}
+    }
+    return {added};
+  }catch(_){return {added:0};}
  }
  function renderMatrix(){
   const dims=stateOf(sourceType).dims.filter(k=>!TIME.includes(k)),metric=$('matrix-metric').value,period=$('matrix-period').value,rows=filtered.filter(r=>r[period]);
@@ -609,6 +609,14 @@
   globalThis.OttoOperations?.connect({request,range,navigate:setTab,ensure});
   setTab('overview');document.querySelectorAll('[data-tab]').forEach(b=>b.disabled=false);
   campaignsPromise=request('/api/otto/ads/campaigns?limit=50').then(d=>{for(const c of d.data?.campaigns||[])campaigns.set(c.campaignId,c);if(sourceType)buildAnalysis();if(current==='overview')renderOverview();}).catch(()=>{});
+  adsConfigPromise=request('/api/otto/ads/configuration').then(d=>{const cfg=d.data||{};
+    adsCfg.targets.clear();adsCfg.skuBids.clear();adsCfg.targetByCampaign.clear();adsCfg.keywords.clear();adsCfg.cpc.clear();
+    for(const c of cfg.campaigns||[])campaigns.set(c.campaignId,c);
+    for(const t of cfg.targets||[]){adsCfg.targets.set(t.campaignId+'|'+t.sku,t.bid);if(!adsCfg.skuBids.has(t.sku))adsCfg.skuBids.set(t.sku,t.bid);const arr=adsCfg.targetByCampaign.get(t.campaignId)||[];arr.push({sku:t.sku,bid:t.bid});adsCfg.targetByCampaign.set(t.campaignId,arr);}
+    for(const k of cfg.keywords||[])adsCfg.keywords.set(k.campaignId+'|'+k.keyword,k.bid);
+    for(const [sku,cp] of Object.entries(cfg.cpc||{}))adsCfg.cpc.set(sku,cp);
+    if(sourceType)buildAnalysis();if(current==='overview')renderOverview();
+  }).catch(()=>{});
   try{const d=await request('/api/otto/status');$('otto-connection').textContent=d.configured?'OTTO Live 已配置':'OTTO 凭据尚未配置';$('otto-source').textContent='业务数据独立同步；所有请求均通过受保护接口。';}catch(e){$('otto-connection').textContent=e.message;}
   document.body.dataset.ready='true';
  }

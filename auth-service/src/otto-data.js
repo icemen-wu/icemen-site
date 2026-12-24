@@ -4,6 +4,31 @@ const META_KEY = PREFIX + 'meta';
 const BASE_URL = 'https://api.otto.market';
 const DEFAULT_SCOPE = 'advertising-services orders products';
 const MAX_BODY_BYTES = 64 * 1024;
+const ADS_CONFIG_KEY = PREFIX + 'ads-config';
+const ADS_CONFIG_TTL = 30 * 60 * 1000;
+const CPC_PREFIX = 'otto-analysis:v1:cpc:';
+const centsOf = value => { const n = Number(value?.amount ?? value); return Number.isFinite(n) ? n / 100 : null; };
+
+// 通用分页拉取：nextCursor 或 _links.next.href 两种分页方式都兼容。
+async function paginatedOtto(env, storage, base, arrayKey, scope) {
+  const items = [];
+  let next = base, seen = new Set(), pages = 0;
+  while (next) {
+    if (seen.has(next) || pages >= 60) break;
+    seen.add(next);
+    const pg = await ottoFetch(env, storage, next, {}, scope);
+    for (const it of pg[arrayKey] || []) items.push(it);
+    pages++;
+    if (pg.nextCursor) {
+      const u = new URL(next, BASE_URL); u.searchParams.set('cursor', pg.nextCursor); next = u.pathname + u.search;
+    } else if (pg._links?.next?.href) {
+      const t = new URL(pg._links.next.href, BASE_URL);
+      if (t.origin !== BASE_URL) break;
+      next = t.pathname + t.search;
+    } else next = null;
+  }
+  return items;
+}
 
 async function fetchOtto(path, options) {
   let target=new URL(path,BASE_URL),init={...options,redirect:'manual'};
@@ -244,6 +269,49 @@ export async function handleOtto(request, ctx, { readJson, fail, json, env }) {
     const result = {campaigns, total: campaigns.length, pages, complete: true};
     await remember(storage, { lastSuccessAt: new Date().toISOString(), lastError: null, scope: env.OTTO_SCOPES || DEFAULT_SCOPE });
     return json({ source: 'OTTO Market API', data: safeJson(result) });
+  }
+  if (path === '/api/otto/ads/configuration') {
+    const cached = await storage.get(ADS_CONFIG_KEY);
+    if (cached?.data && Number.isFinite(cached.savedAt) && Date.now() - cached.savedAt < ADS_CONFIG_TTL) {
+      return json({ source: 'OTTO Market API', data: { ...cached.data, cached: true, updatedAt: new Date(cached.savedAt).toISOString() } });
+    }
+    const scope = 'advertising-services';
+    let campaignItems = [];
+    try {
+      campaignItems = await paginatedOtto(env, storage, '/v1/sponsored-product-ads/campaigns?limit=100', 'campaigns', scope);
+    } catch (error) { throw error; }
+    const targets = [], keywords = [], errors = [], cpcKeys = new Set();
+    for (const c of campaignItems) {
+      let campaignTargets = [];
+      try {
+        campaignTargets = await paginatedOtto(env, storage, '/v1/sponsored-product-ads/campaigns/' + encodeURIComponent(c.campaignId) + '/targets?limit=100', 'targets', scope);
+      } catch (error) { errors.push({ campaignId: c.campaignId, stage: 'targets', message: String(error?.message || error) }); continue; }
+      for (const t of campaignTargets) {
+        targets.push({ campaignId: c.campaignId, targetId: t.targetId, sku: t.sku || '', bid: centsOf(t.bid) });
+        if (t.sku) cpcKeys.add(t.sku);
+        let targetKeywords = [];
+        try {
+          targetKeywords = await paginatedOtto(env, storage, '/v1/sponsored-product-ads/campaigns/' + encodeURIComponent(c.campaignId) + '/targets/' + encodeURIComponent(t.targetId) + '/keywords?limit=100', 'keywords', scope);
+        } catch (error) { errors.push({ campaignId: c.campaignId, targetId: t.targetId, stage: 'keywords', message: String(error?.message || error) }); continue; }
+        for (const k of targetKeywords) {
+          keywords.push({ campaignId: c.campaignId, targetId: t.targetId, keywordId: k.keywordId, keyword: k.keyword || '', matchType: k.matchType || '', keywordType: k.keywordType || '', bid: centsOf(k.bid) });
+        }
+      }
+    }
+    const cpc = {};
+    for (const sku of cpcKeys) {
+      const cc = await storage.get(CPC_PREFIX + sku);
+      if (cc?.row?.status === 'ok') cpc[sku] = { lowerBound: cc.row.lowerBound, recommendation: cc.row.recommendation, upperBound: cc.row.upperBound };
+    }
+    const data = {
+      campaigns: campaignItems.map(c => ({ campaignId: c.campaignId, name: c.name, status: c.status, startDate: c.startDate, endDate: c.endDate, budget: centsOf(c.budget), budgetType: c.budgetType, pacing: c.pacing, campaignType: c.campaignType })),
+      targets, keywords, cpc, errors,
+      updatedAt: new Date().toISOString(),
+      basis: 'target/keyword bid 与活动预算原始为整数欧分，已 ÷100 换算为 EUR；CPC 建议取自 SKU 出价建议缓存，活动与关键词层级官方不提供建议出价。',
+    };
+    await storage.put(ADS_CONFIG_KEY, { data, savedAt: Date.now() });
+    await remember(storage, { lastSuccessAt: new Date().toISOString(), lastError: null, scope: env.OTTO_SCOPES || DEFAULT_SCOPE });
+    return json({ source: 'OTTO Market API', data });
   }
   if (path === '/api/otto/ads/campaign-performance' || path === '/api/otto/ads/product-performance') {
     const range = dateRange(Object.fromEntries(url.searchParams));

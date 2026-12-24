@@ -6,6 +6,7 @@ import { handleWorkspaceData,hasAnalyticsAccess } from './workspace-data.js';
 import { handleOtto, isOttoError } from './otto-data.js';
 import { handleOttoAnalysis } from './otto-analysis.js';
 import { handleOttoOperations } from './otto-operations.js';
+import { handleOperationLogs } from './operation-logs.js';
 import { translateReview, translateReviewBatch, translateReviewBatchFallback } from './market-translation.js';
 import { handleModulePasswords } from './module-passwords.js';
 export { OttoKnowledgeState } from './otto-knowledge.js';
@@ -129,10 +130,12 @@ function route(request) {
     '/api/otto/status': 'GET',
     '/api/otto/analysis': ['GET', 'POST'],
     '/api/otto/operations': ['GET', 'POST'],
+    '/api/otto/operation-logs': ['GET', 'POST'],
     '/api/otto/operations/access': 'POST',
     '/api/otto/test': 'GET',
     '/api/otto/sync': ['GET', 'POST'],
     '/api/otto/ads/campaigns': 'GET',
+    '/api/otto/ads/configuration': 'GET',
     '/api/otto/ads/campaign-performance': 'GET',
     '/api/otto/ads/product-performance': 'GET',
     '/api/otto/ads/report': 'POST',
@@ -488,9 +491,25 @@ export class AuthState {
         throw error;
       }
     }
+    if (pathname === '/api/otto/operation-logs') {
+      if (!await hasAnalyticsAccess(request,this.ctx.storage)) await this.session(request);
+      let canWrite=false;
+      if (request.method!=='GET'){ try{ await this.session(request); canWrite=true; }catch{ throw invalidSession(); } }
+      try {
+        return await handleOperationLogs(request,this.ctx,{
+          readJson:value=>readJson(value,256*1024),
+          json:(data,status=200)=>jsonResponse(request,data,status),
+          fail:(status,code,message)=>{throw new ApiError(status,code,message);},
+          canWrite,
+        });
+      } catch(error) {
+        if (typeof error.code==='string' && Number.isInteger(error.status)) throw new ApiError(error.status,error.code,error.message);
+        throw error;
+      }
+    }
     if (pathname === '/api/workspace/profile' || pathname === '/api/analytics' || pathname.startsWith('/api/analytics/') || pathname === '/api/otto/status' || pathname === '/api/otto/test' || pathname === '/api/otto/sync' || pathname.startsWith('/api/otto/ads/')) {
       if (!pathname.startsWith('/api/analytics/bridge/')) {
-        const pageRoute=['/api/analytics','/api/analytics/data','/api/analytics/export','/api/analytics/sync','/api/analytics/orders','/api/analytics/orders/sync','/api/analytics/orders/export','/api/otto/status','/api/otto/test','/api/otto/sync','/api/otto/ads/campaigns','/api/otto/ads/campaign-performance','/api/otto/ads/product-performance','/api/otto/ads/report','/api/otto/ads/report-status'].includes(pathname);
+        const pageRoute=['/api/analytics','/api/analytics/data','/api/analytics/export','/api/analytics/sync','/api/analytics/orders','/api/analytics/orders/sync','/api/analytics/orders/export','/api/otto/status','/api/otto/test','/api/otto/sync','/api/otto/ads/campaigns','/api/otto/ads/configuration','/api/otto/ads/campaign-performance','/api/otto/ads/product-performance','/api/otto/ads/report','/api/otto/ads/report-status'].includes(pathname);
         const ottoWrite=pathname==='/api/otto/sync'||pathname==='/api/otto/ads/report';
         if(ottoWrite||!pageRoute||!await hasAnalyticsAccess(request,this.ctx.storage))await this.session(request);
       }
