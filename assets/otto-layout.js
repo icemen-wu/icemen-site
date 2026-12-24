@@ -15,7 +15,6 @@
    add($('analysis-filters'),'filters',12,20,'筛选与组合分析');
    add($('basic-info'),'basic',12,30,$('basic-title').textContent);
    $('analysis-kpis').querySelectorAll(':scope>.kpi').forEach((el,i)=>add(el,'kpi:'+el.querySelector('span').textContent,2,100+i));
-   add($('analysis-content').querySelector(':scope>.chart-toolbar'),'chart-options',12,200,'图表指标与周期');
    $('business-cards').querySelectorAll(':scope>.analysis-card').forEach((el,i)=>add(el,'business:'+el.querySelector('h3').textContent,el.matches('.deal-compare-card,.cpc-card')?12:4,210+i));
    add($('trend-card'),'trend',7,230,'日期趋势');
    add($('ranking-chart').closest('.analysis-card'),'ranking',5,240,'当前组合完整排行');

@@ -140,7 +140,7 @@
  function basicFormat(value,key){if(typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T/.test(value)&&Number.isFinite(Date.parse(value)))return new Intl.DateTimeFormat('zh-CN',{timeZone:'Europe/Berlin',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(new Date(value));return format(value,key);}
  function describeFilters(cfg){return [...Object.entries(cfg.filters).filter(([,v])=>v?.length).map(([key,values])=>(LABELS[key]||key)+'：'+values.join('、')),...(cfg.q?['搜索：'+cfg.q]:[]),...Object.entries(cfg.rules).filter(([,r])=>r.min!==''||r.max!=='').map(([key,r])=>(LABELS[key]||key)+'：'+(r.min===''?'无下限':r.min)+' 至 '+(r.max===''?'无上限':r.max)),...(cfg.dims.length?['分析组合：'+cfg.dims.map(k=>LABELS[k]||k).join(' × ')]:[])].join('；');}
  function buildAnalysis(){
-  const t=sourceType;if(!t)return;currentRows=joined(t);renderStatus(jobs.get(cacheKey(t)));
+  const t=sourceType;if(!t)return;const keepY=window.scrollY;currentRows=joined(t);renderStatus(jobs.get(cacheKey(t)));
   const cfg=stateOf(t),dims=listDims(t),hasDate=currentRows.some(r=>r.date);cfg.dims=(cfg.dims||[]).slice(0,3);
   $('search').value=cfg.q;
   renderDimButtons(cfg);
@@ -154,6 +154,7 @@
   for(const id of ['chart-metric','matrix-metric']){$(id).replaceChildren(...charts.map(k=>new Option(LABELS[k]||k,k)));$(id).value=charts.includes(cfg.chartMetric)?cfg.chartMetric:charts[0];}
   $('matrix-card').hidden=!hasDate;
   listPresets();renderAnalysis();
+  requestAnimationFrame(()=>{if(Math.abs(window.scrollY-keepY)>0)window.scrollTo(0,keepY);});
  }
  function buildFilters(){
   const t=sourceType,cfg=stateOf(t),dims=listDims(t),box=$('filters');box.replaceChildren();
