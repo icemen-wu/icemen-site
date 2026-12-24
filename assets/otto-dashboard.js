@@ -282,14 +282,14 @@
   box.replaceChildren();box.dataset.total=String(rows.length);box.dataset.valid=String(valid.length);
   if(!hasSnapshot){box.innerHTML='<p class="empty-note">尚无完整数据，暂不生成分析。</p>';return;}
   if(!valid.length){box.innerHTML='<p class="empty-note">没有符合条件的记录，或该指标未提供；缺失值不按零统计。</p>';return;}
-  const W=box.clientWidth||600,H=280,ml=54,mr=14,mt=16,mb=30,iw=W-ml-mr,ih=H-mt-mb;
+  const W=600,H=280,ml=54,mr=16,mt=16,mb=30,iw=W-ml-mr,ih=H-mt-mb;
   const vals=valid.map(r=>r[key]);let max=Math.max(...vals),min=Math.min(...vals);
   if(min>0)min=0;if(max===min)max=min+1;
   const x=i=>ml+(valid.length===1?iw/2:i*(iw/(valid.length-1)));
   const y=v=>mt+ih*(1-(v-min)/(max-min));
   const note=document.createElement('p');note.className='help';note.textContent=`共 ${rows.length.toLocaleString()} 项 · 有效指标 ${valid.length.toLocaleString()} 项`;box.append(note);
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
-  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('class','trend-line-svg');
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('width','100%');svg.setAttribute('class','trend-line-svg');
   const ticks=4;let grid='';
   for(let i=0;i<=ticks;i++){const v=min+(max-min)*i/ticks,yy=y(v);grid+=`<line x1="${ml}" y1="${yy}" x2="${W-mr}" y2="${yy}" class="tl-grid"/><text x="${ml-8}" y="${yy+4}" class="tl-axis" text-anchor="end">${esc(format(v,key))}</text>`;}
   const pts=valid.map((r,i)=>`${x(i)},${y(r[key])}`).join(' ');
@@ -299,9 +299,30 @@
   const dots=valid.map((r,i)=>`<circle cx="${x(i)}" cy="${y(r[key])}" r="4" class="tl-dot" data-i="${i}"></circle>`).join('');
   svg.innerHTML=grid+`<path d="${area}" class="tl-area"/><polyline points="${pts}" class="tl-line"/>${labels}${dots}`;
   box.append(svg);
-  const tip=document.createElement('div');tip.className='bar-tip';tip.hidden=true;box.append(tip);
-  svg.onmousemove=e=>{const dot=e.target.closest('.tl-dot');if(!dot){tip.hidden=true;return;}const r=valid[+dot.dataset.i];tip.textContent=(r.name||'明细')+' · '+format(r[key],key);tip.hidden=false;const b=box.getBoundingClientRect();tip.style.left=Math.min(b.width-tip.offsetWidth-8,e.clientX-b.left+12)+'px';tip.style.top=Math.max(4,e.clientY-b.top+10)+'px';};
-  svg.onmouseleave=()=>tip.hidden=true;
+  const tip=document.createElement('div');tip.className='tl-tip';tip.hidden=true;box.append(tip);
+  const PRIOR={campaign:['views','clicks','cost','sales','orderedSkus','ctr','cpc','roas','acos'],keyword:['views','clicks','cost','sales','orderedSkus','ctr','cpc','roas','acos'],product:['views','clicks','cost','sales','brandSales','orderedSkus','ctr','cpc','roas','acos'],orders:['quantity','orderCount','sales','grossSales','discount','averageItem'],inventory:['quantity','demandQuantity','coverageDays']};
+  function tipRows(r){
+    const pri=PRIOR[sourceType]||(METRICS[sourceType]||[]);
+    const skip=['records','orderCount','skuCount','campaignCount','costShare','salesShare','periodDays','currency'];
+    const keys=[...new Set([key,...pri,...Object.keys(r).filter(k=>typeof r[k]==='number'&&Number.isFinite(r[k]))])];
+    return keys.filter(k=>!skip.includes(k)&&typeof r[k]==='number'&&Number.isFinite(r[k])).map(k=>({k,label:LABELS[k]||k,value:format(r[k],k)}));
+  }
+  function showTip(r,i,e){
+    tip.innerHTML=`<div class="tl-tip-title">${esc(r.name||'明细')}</div>`+tipRows(r).map(m=>`<div class="tl-tip-row${m.k===key?' active':''}"><span>${esc(m.label)}</span><b>${esc(m.value)}</b></div>`).join('');
+    tip.hidden=false;
+    svg.querySelectorAll('.tl-dot').forEach((c,ci)=>c.classList.toggle('active',ci===i));
+    const b=box.getBoundingClientRect();
+    tip.style.left=Math.min(b.width-tip.offsetWidth-8,Math.max(4,e.clientX-b.left+12))+'px';
+    tip.style.top=Math.max(4,e.clientY-b.top+10)+'px';
+  }
+  svg.onmousemove=e=>{
+    const rect=svg.getBoundingClientRect();
+    const vx=(e.clientX-rect.left)/rect.width*W;
+    let best=0,bd=1e9;
+    valid.forEach((r,i)=>{const d=Math.abs(x(i)-vx);if(d<bd){bd=d;best=i;}});
+    showTip(valid[best],best,e);
+  };
+  svg.onmouseleave=()=>{tip.hidden=true;svg.querySelectorAll('.tl-dot').forEach(c=>c.classList.remove('active'));};
  }
  function chartGroups(rows,dims,metric){
   const money=['sales','amount','netAmount','grossAmount','taxAmount','discount','grossSales','averageItem'];

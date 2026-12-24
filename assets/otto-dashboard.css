@@ -98,6 +98,14 @@ tbody tr:hover{background:#f2f7fd}
 .tl-area{fill:var(--v2-primary-2);opacity:.10}
 .tl-dot{fill:#fff;stroke:var(--v2-primary-2);stroke-width:2.5;cursor:pointer}
 .tl-dot:hover{fill:var(--v2-primary-2)}
+.tl-dot.active{fill:var(--v2-primary-2);stroke-width:3}
+#trend-chart{position:relative}
+.tl-tip{position:absolute;z-index:8;background:#2f4666;color:#fff;font-size:11px;line-height:1.5;padding:9px 11px;border-radius:9px;pointer-events:none;min-width:150px;max-width:250px;box-shadow:0 6px 18px #20344f40}
+.tl-tip-title{font-weight:600;margin-bottom:6px;padding-bottom:5px;border-bottom:1px solid #ffffff26;color:#dbe8ff}
+.tl-tip-row{display:flex;justify-content:space-between;gap:16px;padding:2px 0}
+.tl-tip-row span{color:#b9c9df}
+.tl-tip-row b{font-weight:600;font-variant-numeric:tabular-nums}
+.tl-tip-row.active span,.tl-tip-row.active b{color:#ffd98a}
 .bar-row i{background:linear-gradient(90deg,#7fb2f0,var(--v2-primary-2))}
 .v2-bar .v2-track i{background:linear-gradient(90deg,#7fb2f0,var(--v2-primary-2))}
 
