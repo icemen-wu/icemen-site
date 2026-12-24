@@ -101,7 +101,12 @@
   $('tag-count').textContent=pageTags.length+' 个卖点 / '+reviewTags.length+' 个评论标签';
   $('page-tag-basis').textContent='分母：当前筛选 '+num(rows.length)+' 条链接；每条链接每标签计一次';
   $('review-tag-basis').textContent='分母：当前筛选 '+num(rr.length)+' 条去重评价（包含纯评分）；每评价每主题计一次';
-  const bars=list=>list.map(t=>'<div class="tag-bar"><button data-tag="'+esc(t.label)+'" aria-pressed="'+tagChosen.includes(t.label)+'"><span>'+esc(C.tagLabel(t.label))+'</span><span>'+num(t.count)+' · '+pct(t.share)+'</span></button><div class="bar-track"><i style="width:'+t.share*100+'%"></i></div></div>').join('')||'<p class="muted">当前范围暂无标签</p>';
+  const bars=list=>list.map(t=>{
+   const k=C.tagKind(t);
+   const kindCls=k==='negative'?'kind-negative':k==='positive'?'kind-positive':k==='score'?'kind-score':'';
+   const mark=k==='negative'?'✕ ':k==='positive'?'✓ ':'';
+   return '<div class="tag-bar '+kindCls+'"><button data-tag="'+esc(t.label)+'" aria-pressed="'+tagChosen.includes(t.label)+'"><span>'+mark+esc(C.tagLabel(t.label))+'</span><span>'+num(t.count)+' · '+pct(t.share)+'</span></button><div class="bar-track"><i style="width:'+t.share*100+'%"></i></div></div>';
+  }).join('')||'<p class="muted">当前范围暂无标签</p>';
   $('tag-bars').innerHTML=bars(pageTags);$('review-tag-bars').innerHTML=bars(reviewTags);
   $('tag-table').innerHTML=tags.map(t=>'<tr><td><button class="text" data-tag="'+esc(t.label)+'">'+esc(C.tagLabel(t.label))+(tagChosen.includes(t.label)?' ✓':'')+'</button></td><td>'+(C.isReviewTag(t.label)?'评论':'卖点')+'</td><td>'+num(t.count)+'</td><td>'+pct(t.share)+'</td><td>'+num(t.brands)+'</td><td>'+num(t.median)+'</td><td>'+(C.isReviewTag(t.label)?num(t.reviewCount):'—')+'</td></tr>').join('');
   for(const b of $('tag-section').querySelectorAll('[data-tag]'))b.onclick=()=>{toggleTag(b.dataset.tag);if(C.isReviewTag(b.dataset.tag))$('reviews-section').scrollIntoView({block:'start'});};
