@@ -30,7 +30,7 @@
  const METRICS={campaign:AD,keyword:AD,product:[...AD,'brandSales'],orders:['quantity','sales','grossSales','discount'],catalog:[],marketplace:['errorCount'],inventory:['quantity','demandQuantity'],delivery:[],shipments:['itemCount'],returns:[],returnShipments:['itemCount'],receipts:['amount','netAmount','taxAmount','grossAmount'],reductions:['amount'],warehouses:['carrierCount'],warehouseWrite:[],shippingProfiles:[]};
  const DETAILS={campaign:['date','campaignName','campaignType','campaignStatus',...AD,...RATIOS],keyword:['date','campaignName','campaignType','keyword','searchTerm','matchType',...AD,...RATIOS],product:['date','sku','title','brand','category','campaignName',...AD,'brandSales',...RATIOS],orders:['date','sku','title','brand','category','status','quantity','sales','grossSales','discount','currency','orderId','orderNumber','itemId','ottoItemNumber','dealName','returnAcceptedByMarketplace','orderedAt','processableDate','sentDate','expectedDelivery','processingHours','dispatchBand'],catalog:['sku','title','brand','category','ean','moin','salesPrice','salePrice','currency','saleStart','saleEnd','attributeCount'],marketplace:['sku','brand','category','status','moin','errorCount','errorCode'],inventory:['sku','title','brand','category','quantity','demandQuantity','dailyDemand','coverageDays','stockBand','coverageBand','updatedAt'],delivery:['sku','title','brand','category','shippingProfileId','processingTime'],shipments:['date','id','carrier','status','createdAt','lastStateAt','itemCount'],returns:['date','sku','title','brand','category','orderId','itemId','status','condition','reason','updatedAt'],returnShipments:['date','id','carrier','status','createdAt','lastStateAt','itemCount'],receipts:['date','id','type','amount','currency','netAmount','taxAmount','grossAmount','orderId','paymentMethod','refundType','linkedReceipt'],reductions:['date','sku','title','brand','category','orderId','itemId','status','amount','currency','invoiceAmount','receiptNumber'],warehouses:['id','name','warehouseType','country','city','carrierCount','carriers'],warehouseWrite:['capability','scope','enabled','mode'],shippingProfiles:['id','name','deliveryType','processingTime','deliveryTime','cutoff','workingDays']};
  const defaultDims={campaign:['campaignName'],keyword:['searchTerm'],product:['sku'],orders:['sku'],inventory:['sku'],receipts:['type'],returns:['status'],shipments:['carrier'],returnShipments:['carrier'],reductions:['status'],warehouses:['warehouseType']};
- const jobs=new Map(),inflight=new Map(),configs=new Map(),campaigns=new Map(),checkedAt=new Map();let current='overview',sourceType='',generation=0,pageIndex=1,currentRows=[],filtered=[],grouped=[],allColumns=[],selectedColumns=[],matrixData=null,renderTimer=null;
+ const jobs=new Map(),inflight=new Map(),configs=new Map(),campaigns=new Map(),checkedAt=new Map();let current='overview',sourceType='',generation=0,pageIndex=1,currentRows=[],filtered=[],grouped=[],allColumns=[],selectedColumns=[],matrixData=null,renderTimer=null,activeGroupDims=[];
  let access=new URLSearchParams(location.hash.slice(1)).get('access')||'',campaignsPromise;
  let appliedRange=null,summaryTotals={},hasSnapshot=false,matrixPage=1,matrixSort={key:'name',direction:'asc'},syncSort={key:'label',direction:'asc'};
  const range=()=>({...appliedRange});
@@ -189,6 +189,7 @@
   const parts=Object.entries(cfg.filters).filter(([,v])=>v.length).flatMap(([k,v])=>v.map(val=>({kind:'filter',field:k,val,label:(LABELS[k]||k)+'：'+val})));
   if(cfg.q)parts.push({kind:'q',field:'',val:'',label:'搜索：'+cfg.q});
   for(const [k,r]of Object.entries(cfg.rules))if(r.min!==''||r.max!=='')parts.push({kind:'rule',field:k,val:'',label:(LABELS[k]||k)+'：'+(r.min===''?'无下限':r.min)+' 至 '+(r.max===''?'无上限':r.max)});
+  for(const d of cfg.dims||[])parts.push({kind:'dim',field:d,val:d,label:'分组：'+(LABELS[d]||d)});
   return parts.map(p=>`<button type="button" data-kind="${p.kind}" data-field="${esc(p.field)}" data-val="${esc(p.val)}" title="移除该条件，其他筛选保留">${esc(p.label)}<span class="chip-x">×</span></button>`).join('');
  }
  function bindChips(container,cfg){
@@ -197,8 +198,16 @@
    if(kind==='filter'){cfg.filters[f]=(cfg.filters[f]||[]).filter(x=>x!==b.dataset.val);if(!cfg.filters[f].length)delete cfg.filters[f];}
    else if(kind==='q'){cfg.q='';$('search').value='';}
    else if(kind==='rule')delete cfg.rules[f];
+   else if(kind==='dim'){cfg.dims=(cfg.dims||[]).filter(x=>x!==f);}
    pageIndex=1;buildAnalysis();
   });
+ }
+ function drillDown(r){
+  const cfg=stateOf(sourceType);
+  const dims=activeGroupDims.length?activeGroupDims:[...['sku','orderId','id'].filter(k=>r[k]!=null&&r[k]!=='')];
+  for(const d of dims){const v=r[d];if(v!==null&&v!==undefined&&v!=='')cfg.filters[d]=[String(v)];}
+  if(r.currency&&!dims.includes('currency'))cfg.filters.currency=[r.currency];
+  pageIndex=1;matrixPage=1;buildAnalysis();
  }
  function renderDock(){
   const dock=$('filter-dock');if(!dock)return;
@@ -218,7 +227,7 @@
   if(!sourceType)return;const t=sourceType,cfg=stateOf(t),metrics=METRICS[t]||[];
   hasSnapshot=!!jobs.get(cacheKey(t))?.snapshot;
   const matching=C.filterRows(currentRows,cfg.filters,cfg.q);
-  let groupDims=[...cfg.dims];const currencyGroups=new Set(matching.map(r=>r.currency||'未提供'));if(currencyGroups.size>1&&groupDims.length&&matching.some(r=>r.currency)&&!groupDims.includes('currency'))groupDims.push('currency');
+  let groupDims=[...cfg.dims];const currencyGroups=new Set(matching.map(r=>r.currency||'未提供'));if(currencyGroups.size>1&&groupDims.length&&matching.some(r=>r.currency)&&!groupDims.includes('currency'))groupDims.push('currency');activeGroupDims=groupDims;
   const rules=Object.fromEntries(Object.entries(cfg.rules).map(([k,v])=>[k,{min:v.min===''?'':Number(v.min)/(['ctr','acos'].includes(k)?100:1),max:v.max===''?'':Number(v.max)/(['ctr','acos'].includes(k)?100:1)}]));
   const analysis=C.analyze(matching,groupDims,metrics,rules);filtered=analysis.rows;grouped=C.sortRows(analysis.groups,cfg.sort.key,cfg.sort.direction);summaryTotals=analysis.totals;
   const totals=summaryTotals,currencies=new Set(filtered.map(r=>r.currency||'未提供'));
@@ -257,8 +266,10 @@
  function renderTable(){
   const cfg=stateOf(sourceType),total=grouped.length,size=$('page-size').value==='all'?Math.max(1,total):+$('page-size').value,max=Math.max(1,Math.ceil(total/size));pageIndex=Math.max(1,Math.min(max,pageIndex));selectedColumns=allColumns.filter(c=>!cfg.hidden.includes(c.key));
   const summary=hasSnapshot?'<tr class="summary-row">'+selectedColumns.map((c,i)=>{const v=summaryTotals[c.key],value=c.key==='name'?'全部筛选结果':format(v,c.key);return `<td data-summary="${c.key}" title="全部筛选结果汇总；去重计数及比率重新计算">${i===0?'<strong>汇总</strong> ':''}${esc(value)}</td>`;}).join('')+'</tr>':'';
-  $('analysis-table').innerHTML='<thead><tr>'+selectedColumns.map(c=>sortHead(c.key,c.label,cfg.sort,'data-sort')).join('')+'</tr>'+summary+'</thead><tbody>'+grouped.slice((pageIndex-1)*size,pageIndex*size).map(row=>'<tr>'+selectedColumns.map(c=>`<td title="${esc(format(row[c.key],c.key))}">${esc(format(row[c.key],c.key))}</td>`).join('')+'</tr>').join('')+(!total?`<tr><td colspan="${selectedColumns.length}" class="empty-note">${hasSnapshot?'完整数据中没有符合当前条件的记录；可清空条件或调整日期。':'尚无完整数据，请等待同步结果。'}</td></tr>`:'')+'</tbody>';
+  const start=(pageIndex-1)*size;
+  $('analysis-table').innerHTML='<thead><tr>'+selectedColumns.map(c=>sortHead(c.key,c.label,cfg.sort,'data-sort')).join('')+'</tr>'+summary+'</thead><tbody>'+grouped.slice(start,start+size).map((row,i)=>`<tr class="drill-row" data-g="${start+i}">`+selectedColumns.map(c=>`<td title="${esc(format(row[c.key],c.key))}">${esc(format(row[c.key],c.key))}</td>`).join('')+'</tr>').join('')+(!total?`<tr><td colspan="${selectedColumns.length}" class="empty-note">${hasSnapshot?'完整数据中没有符合当前条件的记录；可清空条件或调整日期。':'尚无完整数据，请等待同步结果。'}</td></tr>`:'')+'</tbody>';
   $('analysis-table').querySelectorAll('[data-sort]').forEach(b=>b.onclick=()=>{cfg.sort={key:b.dataset.sort,direction:cfg.sort.key===b.dataset.sort&&cfg.sort.direction==='desc'?'asc':'desc'};pageIndex=1;renderAnalysis();});
+  $('analysis-table').querySelectorAll('.drill-row').forEach(tr=>tr.onclick=()=>drillDown(grouped[+tr.dataset.g]));
   $('table-count').textContent=`第 ${pageIndex} / ${max} 页 · 共 ${total.toLocaleString()} 行`;$('prev-page').disabled=pageIndex<=1;$('next-page').disabled=pageIndex>=max;
  }
  function sortHead(key,label,sort,attr){const active=sort.key===key;const arrow=active?(sort.direction==='asc'?'↑':'↓'):'↕';return `<th aria-sort="${active?(sort.direction==='asc'?'ascending':'descending'):'none'}"><button type="button" ${attr}="${esc(key)}" aria-label="${esc(label)}，点击${active&&sort.direction==='desc'?'升序':'降序'}排列">${esc(label)} <span class="sort-arrow${active?' active':''}" aria-hidden="true">${arrow}</span></button></th>`;}
@@ -331,7 +342,7 @@
  }
  function renderCharts(){
   const metric=$('chart-metric').value,period=$('trend-period').value,t=sourceType;
-  bars('ranking-chart',C.sortRows(grouped,metric),metric);
+  bars('ranking-chart',C.sortRows(grouped,metric),metric,drillDown);
   $('ranking-title').textContent='当前组合完整排行 · '+(LABELS[metric]||metric);
   const hasDate=currentRows.some(r=>r.date);$('trend-card').hidden=!hasDate;$('trend-period').hidden=!hasDate;
   const rows=filtered.filter(r=>r[period]);lineChart('trend-chart',chartGroups(rows,[period],metric).sort((a,b)=>a.name.localeCompare(b.name)),metric);
@@ -500,6 +511,7 @@
   document.body.dataset.ready='true';
  }
  $('range-form').onsubmit=e=>{e.preventDefault();applyRange();};
+ document.addEventListener('pointerdown',e=>{if(e.target.closest('.filter-box'))return;document.querySelectorAll('.filter-box[open]').forEach(d=>{d.open=false;});});
  for(const id of ['date-from','date-to'])$(id).oninput=constrainDates;
  $('data-source').onchange=()=>selectSource($('data-source').value);
  document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{setRange(b.dataset.days);applyRange();});
