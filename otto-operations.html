@@ -4,7 +4,8 @@
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
  <title>OTTO 智能运营 · ICEMEN</title>
- <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261224-v9">
+ <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261224-v10">
+ <link rel="stylesheet" href="./assets/otto-layout.css?v=20261215-module-layout2">
  <script src="./assets/otto-analysis-core.js?v=20261215-basic1" defer></script>
  <script src="./assets/otto-overview.js?v=20261215-overview2" defer></script>
  <script src="./assets/vendor/xlsx-0.20.3.mini.min.js" defer></script>
@@ -12,7 +13,7 @@
  <link rel="stylesheet" href="./assets/otto-operations.css?v=20261215-ops1">
  <script src="./assets/otto-rules-core.js?v=20261215-ops1" defer></script>
  <script src="./assets/otto-operations.js?v=20261223-share3" defer></script>
- <script src="./assets/otto-dashboard.js?v=20261224-v12" defer></script>
+ <script src="./assets/otto-dashboard.js?v=20261224-v13" defer></script>
  <link rel="stylesheet" href="./assets/otto-overview.css?v=20261215-overview3">
 </head>
 <body class="operations-workspace">
@@ -52,6 +53,7 @@
   <section class="otto-method"><h2>数据来源与统计口径</h2><p id="methodology">原有销售统计看板继续读取数据中台，本页独立读取 OTTO Market API。</p><p>广告曝光和点击属于广告流量；广告归因销售额不能与订单金额相加。TOTAL_ORDERED_SKUS 为接口归因 SKU 指标，其跨日期合计不代表区间去重 SKU 数，也不称为实际订单数。订单商品金额按返回的减价后含税金额逐商品件计算，不分摊整单运费；取消和退货状态可独立筛选。收据净额 = 采购单据金额绝对值 − 退款单据金额绝对值 − 部分退款金额绝对值，不代表平台结算到账或利润。</p><p>产品属性关联使用当前 SKU 资料；不能重建历史品牌/品类。库存为 OTTO 可售量，不等同于仓库实物库存。预估可售天数 = 当前可售量 ÷ 所选区间日均非取消下单件数；包含尚未发货的下单需求，非补货承诺；无下单或资料缺失显示“—”。退货和减价按记录事件日期筛选；部分退货商品只能通过已缓存订单的商品件 ID 补充 SKU，未匹配不推断。</p><p>售后减价为已发货商品的部分退款，与商品促销价格分别查看。退货物流“已送达”不等于商家已验收入库或退款完成。写入权限页只检查授权，业务修改需另行确认。缺失金额不会按零计算；多币种自动拆分，顶部金额不混合累加。</p></section>
  </main></div>
  <dialog id="operations-dialog" class="ops-dialog" aria-label="运营操作详情"></dialog>
+ <dialog id="preset-dialog" class="otto-layout-dialog" aria-labelledby="preset-title"><div class="control-heading"><h2 id="preset-title">保存分析方案</h2><button id="preset-dialog-close" type="button" aria-label="关闭保存方案">关闭</button></div><p class="help">方案保存当前分组维度、筛选条件、排序与显示列；勾选「恢复方案日期」可在应用时一并还原日期区间。方案仅保存在本机浏览器。</p><div class="preset-name-row"><label for="preset-name">方案名称</label><input id="preset-name" type="text" maxlength="60" placeholder="例如：滑板车 · 近 7 天 · 高花费"></div><div class="otto-layout-dialog-actions"><button id="preset-dialog-cancel" type="button">取消</button><button id="preset-dialog-save" type="button" class="primary">保存方案</button></div></dialog>
  <div id="toast" role="status" hidden></div>
 </body>
 </html>

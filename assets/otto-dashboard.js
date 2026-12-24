@@ -638,9 +638,22 @@
  $('page-size').onchange=()=>{pageIndex=1;renderTable();};$('prev-page').onclick=()=>{pageIndex--;renderTable();};$('next-page').onclick=()=>{pageIndex++;renderTable();};
  $('download').onclick=()=>download(grouped,allColumns,'OTTO-'+sourceType+'-'+range().from+'_'+range().to+'.csv');
  $('download-matrix').onclick=()=>{if(matrixData)download(matrixData.rows,[{key:'name',label:'分析分组'},...matrixData.dates.map(d=>({key:d,label:d}))],'OTTO-日期交叉-'+sourceType+'.csv');};
- $('preset-save').onclick=()=>{const name=prompt('分析方案名称');if(!name?.trim())return;const all=storedPresets(),old=all.find(p=>p.name===name.trim()&&p.type===sourceType);if(!old&&all.length>=50){toast('最多保存 50 个方案。');return;}const next={id:old?.id||crypto.randomUUID(),name:name.trim().slice(0,60),type:sourceType,range:range(),config:structuredClone(stateOf(sourceType))};try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify([...all.filter(p=>p.id!==next.id),next]));listPresets();$('presets').value=next.id;toast('方案已保存在当前浏览器。');}catch(_){toast('浏览器无法保存方案。');}};
- $('preset-apply').onclick=()=>{const p=storedPresets().find(p=>p.id===$('presets').value&&p.type===sourceType);if(!p)return;if($('preset-dates').checked&&!C.validRange(p.range)){toast('方案日期已超出当前可用区间，请取消“恢复方案日期”后应用。');return;}configs.set(sourceType,structuredClone(p.config));if($('preset-dates').checked){$('date-from').value=p.range.from;$('date-to').value=p.range.to;applyRange();}else buildAnalysis();};
- $('preset-delete').onclick=()=>{try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify(storedPresets().filter(p=>p.id!==$('presets').value)));listPresets();}catch(_){toast('删除方案失败。');}};
+ function savePreset(){
+  const name=$('preset-name')?.value.trim()??'';
+  if(!name){toast('请填写方案名称。');return;}
+  const all=storedPresets(),old=all.find(p=>p.name===name&&p.type===sourceType);
+  if(!old&&all.length>=50){toast('最多保存 50 个方案。');return;}
+  const next={id:old?.id||crypto.randomUUID(),name:name.slice(0,60),type:sourceType,range:range(),config:structuredClone(stateOf(sourceType))};
+  try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify([...all.filter(p=>p.id!==next.id),next]));listPresets();$('presets').value=next.id;$('preset-dialog')?.close();toast('方案已保存，可在下拉中选择并应用。');}catch(_){toast('浏览器无法保存方案。');}
+ }
+ const bindPreset=(id,ev,fn)=>{const e=$(id);if(e)e.addEventListener(ev,fn);};
+ const ps=$('preset-save');if(ps)ps.onclick=()=>{const rows=storedPresets().filter(p=>p.type===sourceType);const dlg=$('preset-dialog'),nm=$('preset-name');if(!dlg||!nm)return;nm.value=rows.length?('方案 '+(rows.length+1)):'';dlg.showModal();setTimeout(()=>{nm.focus();nm.select();},30);};
+ bindPreset('preset-dialog-save','click',savePreset);
+ bindPreset('preset-name','keydown',e=>{if(e.key==='Enter')savePreset();});
+ bindPreset('preset-dialog-cancel','click',()=>$('preset-dialog')?.close());
+ bindPreset('preset-dialog-close','click',()=>$('preset-dialog')?.close());
+ $('preset-apply').onclick=()=>{const p=storedPresets().find(p=>p.id===$('presets')?.value&&p.type===sourceType);if(!p){toast('请先在下拉中选择要应用的方案。');return;}if($('preset-dates')?.checked&&!C.validRange(p.range)){toast('方案日期已超出当前可用区间，请取消“恢复方案日期”后应用。');return;}configs.set(sourceType,structuredClone(p.config));if($('preset-dates')?.checked){$('date-from').value=p.range.from;$('date-to').value=p.range.to;applyRange();}else buildAnalysis();};
+ $('preset-delete').onclick=()=>{if(!$('presets')?.value){toast('请先在下拉中选择要删除的方案。');return;}try{localStorage.setItem('icemen.otto.presets.v1',JSON.stringify(storedPresets().filter(p=>p.id!==$('presets').value)));listPresets();}catch(_){toast('删除方案失败。');}};
  $('otto-test').onclick=async e=>{e.currentTarget.disabled=true;try{await resolveAccess();await request('/api/otto/test');$('otto-connection').textContent='OTTO Live 授权成功';toast('授权成功；各业务权限以数据源取数结果为准。');}catch(error){$('otto-connection').textContent=error.message;}finally{$('otto-test').disabled=false;}};
  initThresholdDialog();
  init();

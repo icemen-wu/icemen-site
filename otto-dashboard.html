@@ -5,7 +5,7 @@
  <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
  <title>OTTO 运营分析 · ICEMEN</title>
  <link rel="icon" type="image/svg+xml" href="./assets/favicon-otto.svg?v=20261215">
- <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261224-v9">
+ <link rel="stylesheet" href="./assets/otto-dashboard.css?v=20261224-v10">
  <link rel="stylesheet" href="./assets/otto-layout.css?v=20261215-module-layout2">
  <link rel="stylesheet" href="./assets/otto-overview.css?v=20261215-overview3">
  <script src="./assets/otto-analysis-core.js?v=20261215-module-layout2" defer></script>
@@ -13,7 +13,7 @@
  <script src="./assets/vendor/xlsx-0.20.3.mini.min.js" defer></script>
  <script src="./assets/otto-basic-info.js?v=20261215-module-layout2" defer></script>
  <script src="./assets/otto-layout.js?v=20261224-v5" defer></script>
- <script src="./assets/otto-dashboard.js?v=20261224-v12" defer></script>
+ <script src="./assets/otto-dashboard.js?v=20261224-v13" defer></script>
 </head>
 <body>
  <header class="otto-topbar"><a class="otto-brand" href="./"><span class="otto-logo">O</span><span>ICEMEN <small>OTTO 运营分析</small></span></a><div class="top-actions"><button id="open-threshold" type="button" title="配置 ACOS、零销售花费、可售天数等判断标准">判断标准</button><button id="otto-layout-toggle" type="button" aria-pressed="false" disabled>编辑布局</button><button id="otto-layout-modules-top" type="button" aria-haspopup="dialog" hidden>显示 / 隐藏模块</button><button id="otto-test" type="button">测试连接</button><a href="./">返回工作台</a></div></header>
@@ -55,6 +55,7 @@
  </main>
  <dialog id="otto-layout-visibility" class="otto-layout-dialog" aria-labelledby="otto-layout-visibility-title"><div class="control-heading"><h2 id="otto-layout-visibility-title">显示 / 隐藏模块</h2><button id="otto-layout-visibility-close" type="button" aria-label="关闭模块设置">关闭</button></div><p class="help">勾选显示，取消勾选隐藏；右侧输入框可自定义模块名称（留空恢复默认）。布局与命名只保存在本机浏览器，筛选和计算继续保留。</p><p id="otto-layout-visibility-count" class="help" role="status"></p><div id="otto-layout-module-list"></div><div class="otto-layout-dialog-actions"><button id="otto-layout-show-all" type="button">全部显示</button><button id="otto-layout-visibility-done" type="button" class="primary">完成</button></div></dialog>
  <dialog id="threshold-dialog" class="otto-layout-dialog" aria-labelledby="threshold-title"><div class="control-heading"><h2 id="threshold-title">判断标准设置</h2><button id="threshold-close" type="button" aria-label="关闭判断标准">关闭</button></div><p class="help">这里的数值只影响本看板的「偏高 / 偏低 / 风险 / 效率尚可」标签与库存、可售天数分层。默认值仅为占位示例，<strong>不等于盈亏平衡点或平台标准</strong>；请按商品毛利、客单价与补货交期填写，保存后仅存在本机浏览器。</p><div class="threshold-fields" id="threshold-fields"></div><div class="otto-layout-dialog-actions"><button id="threshold-reset" type="button">恢复默认</button><button id="threshold-save" type="button" class="primary">保存并应用</button></div></dialog>
+ <dialog id="preset-dialog" class="otto-layout-dialog" aria-labelledby="preset-title"><div class="control-heading"><h2 id="preset-title">保存分析方案</h2><button id="preset-dialog-close" type="button" aria-label="关闭保存方案">关闭</button></div><p class="help">方案保存当前分组维度、筛选条件、排序与显示列；勾选「恢复方案日期」可在应用时一并还原日期区间。方案仅保存在本机浏览器。</p><div class="preset-name-row"><label for="preset-name">方案名称</label><input id="preset-name" type="text" maxlength="60" placeholder="例如：滑板车 · 近 7 天 · 高花费"></div><div class="otto-layout-dialog-actions"><button id="preset-dialog-cancel" type="button">取消</button><button id="preset-dialog-save" type="button" class="primary">保存方案</button></div></dialog>
  <div id="dim-popover" class="dim-popover" hidden></div>
  <div id="toast" role="status" hidden></div>
 </body>
