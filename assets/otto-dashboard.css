@@ -165,6 +165,15 @@ body{background:linear-gradient(180deg,#eef3fb 0,#f0f2fa 240px,#eef1f8 100%);}
 .filter-chips .chip-x{display:inline-block;margin-left:6px;font-weight:700;color:#e05a7a}
 .drill-row{cursor:pointer}
 .drill-row:hover td{background:#eef4ff}
+.dim-btn{background:#eef4ff;border-color:#cfe0f7;color:#3f6fe0;font-size:11px;padding:6px 11px;border-radius:8px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dim-btn:hover{background:#dbe9ff}
+.dim-popover{position:fixed;z-index:30;width:272px;background:#fff;border:1px solid #d4deed;border-radius:12px;box-shadow:0 10px 30px #33507a26;padding:12px}
+.dim-pop-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+.dim-pop-head strong{font-size:12px;color:#4b6485}
+.dim-pop-head .dim-clear{font-size:11px;padding:4px 9px;flex:none}
+.dim-pop-list{display:flex;flex-direction:column;gap:7px;max-height:260px;overflow:auto}
+.dim-pop-list label{display:flex;align-items:center;gap:8px;font-size:12px;color:#637fa4;cursor:pointer}
+.dim-pop-list input{accent-color:#6486cf;flex:none}
 
 .cpc-actions{display:flex;gap:10px;align-items:center;margin:8px 0 12px;flex-wrap:wrap}
 .deal-compare-card td:first-child{white-space:nowrap;font-weight:600}

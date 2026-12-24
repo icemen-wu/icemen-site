@@ -143,11 +143,7 @@
   const t=sourceType;if(!t)return;currentRows=joined(t);renderStatus(jobs.get(cacheKey(t)));
   const cfg=stateOf(t),dims=listDims(t),hasDate=currentRows.some(r=>r.date);cfg.dims=(cfg.dims||[]).slice(0,3);
   $('search').value=cfg.q;
-  $('dimension-controls').innerHTML=Array.from({length:3},(_,i)=>`<label>第 ${i+1} 维度<select data-dim="${i}"><option value="">${i===0?'明细（不分组）':'不组合'}</option>${dims.map(d=>`<option value="${d}" ${cfg.dims[i]===d?'selected':''}>${esc(LABELS[d]||d)}</option>`).join('')}</select></label>`).join('');
-  document.querySelectorAll('[data-dim]').forEach(s=>s.addEventListener('change',()=>{const d=[...document.querySelectorAll('[data-dim]')].map(x=>x.value).filter(Boolean);cfg.dims=[...new Set(d)];pageIndex=1;buildAnalysis();}));
-  const shortcuts=t==='keyword'?[['searchTerm'],['keyword','matchType'],['campaignName','searchTerm'],['date','searchTerm'],['campaignType','matchType','searchTerm']]:t==='orders'||t==='product'?[['sku'],['brand','category','sku'],['month','sku'],['status','sku'],['date','sku']]:t==='campaign'?[['campaignName'],['date','campaignName'],['campaignType','campaignStatus'],['week','campaignName']]:[['sku'],['status'],['date']];
-  $('dimension-shortcuts').innerHTML=shortcuts.filter(ds=>ds.every(d=>dims.includes(d))).map(ds=>`<button type="button" data-dims="${ds.join(',')}">${ds.map(d=>esc(LABELS[d])).join(' × ')}</button>`).join('');
-  $('dimension-shortcuts').querySelectorAll('button').forEach(b=>b.onclick=()=>{cfg.dims=b.dataset.dims.split(',');buildAnalysis();});
+  renderDimButtons(cfg);
   $('filter-visibility').innerHTML=dims.map(d=>`<label><input type="checkbox" data-filter-visible="${d}" ${!cfg.hiddenFilters.includes(d)?'checked':''}>${esc(LABELS[d]||d)}</label>`).join('');
   $('filter-visibility').querySelectorAll('input').forEach(i=>i.onchange=()=>{cfg.hiddenFilters=i.checked?cfg.hiddenFilters.filter(k=>k!==i.dataset.filterVisible):[...cfg.hiddenFilters,i.dataset.filterVisible];buildFilters();});
   buildFilters();
@@ -202,6 +198,23 @@
    pageIndex=1;buildAnalysis();
   });
  }
+ function dimLabel(cfg){return cfg.dims.length?'分组：'+cfg.dims.map(k=>LABELS[k]||k).join(' × '):'分组：明细（不分组）';}
+ function renderDimButtons(cfg){['dim-btn-chart','dim-btn-table'].forEach(id=>{const b=$(id);if(b)b.textContent=dimLabel(cfg);});}
+ function renderDimPopover(cfg,dims){
+  const pop=$('dim-popover'),selected=new Set(cfg.dims);
+  pop.innerHTML=`<div class="dim-pop-head"><strong>分组维度（最多 3 个）</strong><button type="button" class="dim-clear">明细（不分组）</button></div><div class="dim-pop-list">`+dims.map(d=>`<label><input type="checkbox" data-dim="${esc(d)}" ${selected.has(d)?'checked':''}>${esc(LABELS[d]||d)}</label>`).join('')+`</div>`;
+  pop.querySelector('.dim-clear').onclick=()=>{cfg.dims=[];pageIndex=1;buildAnalysis();closeDimPopover();};
+  pop.querySelectorAll('input[data-dim]').forEach(cb=>cb.onchange=()=>{
+    let next=[...pop.querySelectorAll('input[data-dim]')].filter(x=>x.checked).map(x=>x.dataset.dim);
+    if(next.length>3){cb.checked=false;next=next.slice(0,3);toast('最多选择 3 个分组维度');return;}
+    cfg.dims=next;pageIndex=1;buildAnalysis();renderDimPopover(cfg,dims);
+  });
+ }
+ function openDimPopover(btn,cfg,dims){
+  const pop=$('dim-popover');pop.dataset.for=btn.id;renderDimPopover(cfg,dims);pop.hidden=false;
+  const r=btn.getBoundingClientRect();pop.style.left=Math.max(8,Math.min(r.left,window.innerWidth-280))+'px';pop.style.top=(r.bottom+6)+'px';
+ }
+ function closeDimPopover(){const p=$('dim-popover');if(p)p.hidden=true;}
  function drillDown(r){
   const cfg=stateOf(sourceType);
   const dims=activeGroupDims.length?activeGroupDims:[...['sku','orderId','id'].filter(k=>r[k]!=null&&r[k]!=='')];
@@ -511,13 +524,15 @@
   document.body.dataset.ready='true';
  }
  $('range-form').onsubmit=e=>{e.preventDefault();applyRange();};
- document.addEventListener('pointerdown',e=>{if(e.target.closest('.filter-box'))return;document.querySelectorAll('.filter-box[open]').forEach(d=>{d.open=false;});});
+ document.addEventListener('pointerdown',e=>{if(!e.target.closest('.filter-box'))document.querySelectorAll('.filter-box[open]').forEach(d=>{d.open=false;});if(!e.target.closest('.dim-popover')&&!e.target.closest('.dim-btn'))closeDimPopover();});
  for(const id of ['date-from','date-to'])$(id).oninput=constrainDates;
  $('data-source').onchange=()=>selectSource($('data-source').value);
  document.querySelectorAll('[data-days]').forEach(b=>b.onclick=()=>{setRange(b.dataset.days);applyRange();});
  $('refresh-data').onclick=()=>{if(sourceType)ensure(sourceType,true);else if(current==='overview')for(const t of ['campaign','orders','inventory','catalog','returns','reductions'])ensure(t,true);else for(const t of Object.keys(SOURCE))ensure(t);};
  $('search').oninput=()=>{if(!sourceType)return;stateOf(sourceType).q=$('search').value;clearTimeout(renderTimer);renderTimer=setTimeout(()=>{pageIndex=1;renderAnalysis();},180);};
  $('filters-toggle').onclick=()=>$('filter-visibility').hidden=!$('filter-visibility').hidden;
+ const dimToggle=btn=>{const cfg=stateOf(sourceType),dims=listDims(sourceType),pop=$('dim-popover');if(!pop.hidden&&pop.dataset.for===btn.id){closeDimPopover();return;}openDimPopover(btn,cfg,dims);};
+ ['dim-btn-chart','dim-btn-table'].forEach(id=>{const b=$(id);if(b)b.onclick=e=>{e.stopPropagation();dimToggle(b);};});
  $('columns-toggle').onclick=()=>$('columns').hidden=!$('columns').hidden;
  $('clear-filters').onclick=()=>{const cfg=stateOf(sourceType);cfg.filters={};cfg.q='';cfg.rules={};pageIndex=1;buildAnalysis();};
  $('chart-metric').onchange=()=>{stateOf(sourceType).chartMetric=$('chart-metric').value;renderCharts();};$('trend-period').onchange=renderCharts;
