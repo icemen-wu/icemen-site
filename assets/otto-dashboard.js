@@ -16,11 +16,13 @@
   ['fulfillment','发货概况',['orders','shipments','delivery','shippingProfiles'],'订单履约、包裹状态、SKU 配送信息与配送模板。'],
   ['inventory','库存情况',['inventory','delivery'],'OTTO 当前可售量、零库存与低库存筛选；不等同于仓库实物库存。'],
   ['reductions','降价 / 部分退款',['reductions','catalog'],'售后减价记录与当前商品促销价格分别查看；本页只读取数据。'],
+  ['coupon','Coupon / 促销分析',['orders'],'按订单原价、实付与折扣近似估算券后价与优惠力度；非后台 coupon 面额，预留台账导入。'],
   ['shipments','发货',['shipments','returnShipments'],'包裹创建日期、承运商与最近物流状态；未发送发货确认。'],
   ['receipts','收据',['receipts'],'收据类型、日期、金额、税额、支付方式及关联订单。'],
   ['warehouses','退货仓库读取',['warehouses'],'仓库类型、国家和承运商配置；仅查询。'],
   ['warehouse-write','退货仓库写入',['warehouseWrite','warehouses'],'检查写入权限及当前仓库；本页没有执行地址或承运商修改。'],
   ['profiles','配送模板',['shippingProfiles','delivery'],'查看配送方式、处理时间、运输时长与工作日配置。'],
+  ['logs','操作日志',[],'人工登记调价、广告、出价等动作并跨设备保存；OTTO API 不回传后台变更历史。'],
  ];
  if(globalThis.OttoOperations)MODULES.push(...globalThis.OttoOperations.tabs);
  const LABELS={name:'分析分组',records:'记录数',date:'日期',week:'周起始日',month:'月份',quarter:'季度',year:'年份',weekday:'星期',campaignId:'活动 ID',campaignName:'活动名称',campaignType:'活动类型',campaignStatus:'活动当前状态',budgetType:'预算周期',keyword:'投放关键词',searchTerm:'顾客搜索词',matchType:'匹配方式',sku:'SKU',title:'产品线 / 名称',brand:'品牌',category:'品类',ean:'EAN',productReference:'产品引用',moin:'MOIN',status:'业务状态',condition:'退货成色',reason:'退货原因',carrier:'承运商',country:'国家',city:'城市',warehouseType:'仓库类型',type:'收据类型',paymentMethod:'支付方式',refundType:'退款类型',deliveryType:'配送类型',processingTime:'处理时间',shippingProfileId:'配送模板 ID',currency:'币种',views:'广告曝光',clicks:'广告点击',cost:'广告花费（EUR）',sales:'金额（EUR）',orderedSkus:'归因 SKU 指标',brandSales:'品牌归因金额（EUR）',ctr:'CTR',cpc:'CPC（EUR）',roas:'ROAS',acos:'ACOS',costShare:'花费占比',salesShare:'金额占比',quantity:'件数 / 可售数量',orderCount:'去重订单数',skuCount:'去重 SKU 数',campaignCount:'去重活动数',averageItem:'单件金额（EUR）',grossSales:'商品原始含税金额',discount:'商品折扣金额',amount:'金额（原币）',netAmount:'不含税金额',grossAmount:'含税合计',taxAmount:'税额',salesPrice:'标准价',salePrice:'促销价',saleStart:'促销开始',saleEnd:'促销结束',attributeCount:'属性数量',active:'当前激活',errorCode:'上架错误',errorCount:'上架错误数',id:'记录编号',orderId:'订单 ID',itemId:'商品件 ID',orderedAt:'下单时间',sentDate:'发货时间',processableDate:'可发货时间',expectedDelivery:'预计送达',cancelReason:'取消原因',vat:'税率',itemCount:'商品件数',createdAt:'创建时间',updatedAt:'更新时间',lastStateAt:'物流更新',invoiceAmount:'原发票金额',totalReduction:'该商品件累计减价',receiptNumber:'关联收据',shipmentId:'包裹 ID',linkedReceipt:'原收据',carrierCount:'承运商数量',carriers:'承运商配置',deliveryTime:'运输时长',cutoff:'截单时间',workingDays:'工作日',capability:'能力',scope:'所需权限',enabled:'授权状态',mode:'操作模式',stockBand:'库存分层',performanceBand:'广告表现分层',demandQuantity:'区间非取消下单件数',dailyDemand:'日均下单件数',coverageDays:'预估可售天数',coverageBand:'预估可售天数分层',dispatchBand:'处理时长分层',processingHours:'处理时长（小时）'};
@@ -118,16 +120,18 @@
   const operational=globalThis.OttoOperations?.hasTab(id)||false;
   globalThis.OttoLayout?.setScope(id+':',!operational);
   if(globalThis.OttoOperations)globalThis.OttoOperations.hide();
-  $('analysis-content').hidden=['overview','sync'].includes(id);$('overview-content').hidden=id!=='overview';$('sync-content').hidden=id!=='sync';
+  const standalone=['overview','sync','logs'];
+  $('analysis-content').hidden=standalone.includes(id);$('overview-content').hidden=id!=='overview';$('sync-content').hidden=id!=='sync';$('logs-content').hidden=id!=='logs';
   const rangeEl=$('range-form'),filtersEl=$('analysis-filters');
   if(operational)rangeEl.hidden=true;
   else if(id==='overview'){$('overview-content').before(rangeEl);rangeEl.hidden=false;}
-  else if(id==='sync')rangeEl.hidden=true;
+  else if(id==='sync'||id==='logs')rangeEl.hidden=true;
   else{const heading=filtersEl.querySelector('.control-heading');filtersEl.insertBefore(rangeEl,heading?heading.nextSibling:null);rangeEl.hidden=false;}
   $('data-message').textContent='';$('data-message').classList.remove('error');
   if(operational){sourceType='';$('analysis-content').hidden=true;$('section-source').textContent=id==='help'?'ICEMEN 工作台指南':'公司共享运营数据';globalThis.OttoOperations.show(id);return;}
   if(id==='overview'){sourceType='';renderOverview();for(const type of ['campaign','orders','inventory','catalog','returns','reductions'])ensure(type);return;}
   if(id==='sync'){sourceType='';renderSync();return;}
+  if(id==='logs'){sourceType='';renderLogs();return;}
   $('data-source').replaceChildren(...m[2].map(t=>new Option(SOURCE[t],t)));sourceType=m[2][0];selectSource(sourceType);
  }
  function selectSource(t){sourceType=t;pageIndex=1;globalThis.OttoLayout?.setScope(current+':'+t);currentSnapshot=jobs.get(cacheKey(t))?.snapshot||null;buildAnalysis();ensure(t);if(['orders','product','inventory','delivery','marketplace','returns','reductions'].includes(t))ensure('catalog').then(()=>{if(sourceType===t)buildAnalysis();});if(['inventory','returns','reductions'].includes(t))ensure('orders').then(()=>{if(sourceType===t)buildAnalysis();});}
@@ -381,6 +385,7 @@
   $('business-cards').innerHTML=specs.map(([title,,key],i)=>`<article class="analysis-card"><h3>${esc(title)}</h3><p class="help">${esc(LABELS[key]||key)} · 当前筛选结果</p><div id="business-chart-${i}"></div></article>`).join('');
   specs.forEach(([,dim,key],i)=>bars('business-chart-'+i,C.sortRows(chartGroups(filtered,[dim],key),key),key,r=>{stateOf(t).filters[dim]=[r[dim]];if(r.currency&&dim!=='currency')stateOf(t).filters.currency=[r.currency];pageIndex=1;matrixPage=1;buildAnalysis();}));
   if(t==='orders')renderDealCompare();
+  if(current==='coupon')renderCoupon();
   if(current==='sku')renderCpcCard();
   globalThis.OttoLayout?.refresh();
  }
@@ -397,6 +402,33 @@
   else body='<div class="table-scroll"><table><thead><tr>'+['分组','商品件数','件数占比','去重订单数','商品金额（EUR）','金额占比','退货件数','退货率','取消率','平台接受退货'].map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+
    groups.map(([name,list])=>{const s=stat(list);return '<tr><td>'+name+'</td><td>'+esc(format(s.qty,'quantity'))+'</td><td>'+esc(format(s.qtyShare,'costShare'))+'</td><td>'+s.orders+'</td><td>'+esc(mixed?'多币种不混加':format(s.sales,'sales'))+'</td><td>'+esc(mixed?'—':format(s.salesShare,'costShare'))+'</td><td>'+s.returned+'</td><td>'+esc(format(s.returnRate,'costShare'))+'</td><td>'+esc(format(s.cancelRate,'costShare'))+'</td><td>'+s.accepted+'</td></tr>';}).join('')+'</tbody></table></div>';
   card.innerHTML='<h3>促销 vs 非促销 · 销量与退货对比</h3><p class="help">按订单商品行是否带 Deal（促销活动）分组，随当前筛选与日期区间变化。退货以商品行 returnedAt、取消以 cancelledAt / 取消状态为准，属于订单当前状态的快照口径，与退货页按事件日期统计不同；比率为本组重算，金额不跨币种相加。</p>'+body;
+  box.prepend(card);
+ }
+ function renderCoupon(){
+  const box=$('business-cards');if(!box)return;
+  const rows=filtered,mixed=new Set(rows.map(r=>r.currency||'未提供')).size>1;
+  const card=document.createElement('article');card.className='analysis-card coupon-card';
+  const promo=rows.filter(r=>Number(r.discount)>0||(Number(r.grossSales)>0&&Number(r.sales)<Number(r.grossSales)));
+  const gross=C.sum(rows,'grossSales'),disc=C.sum(rows,'discount'),sales=C.sum(rows,'sales'),qty=C.sum(rows,'quantity');
+  let body;
+  if(!hasSnapshot)body='<p class="empty-note">尚无完整数据，暂不生成 Coupon / 优惠分析。请等待订单同步。</p>';
+  else if(!rows.length)body='<p class="empty-note">当前筛选没有订单商品行；可清空条件或调整日期。</p>';
+  else{
+   const rate=gross>0?disc/gross:null,avg=qty>0?sales/qty:null;
+   const kpis=`<div class="analysis-kpis">`+kpi('优惠商品件数',C.sum(promo,'quantity'),'quantity')+kpi('优惠订单行',promo.length,'records')+kpi('折扣总额（'+(mixed?'多币种不混加':[...new Set(rows.map(r=>r.currency||'EUR'))][0]||'EUR')+'）',mixed?null:disc,'discount')+kpi('平均折扣率',mixed?null:rate,'costShare')+kpi('券后均价（每件）',mixed?null:avg,'averageItem')+`</div>`;
+   const dates=[...new Set(rows.map(r=>r.date).filter(Boolean))].sort();
+   const skuMap=new Map();rows.forEach(r=>{if(r.sku)skuMap.set(r.sku,r.title||r.sku);});
+   const cell=new Map();rows.forEach(r=>{const k=r.sku+'|'+r.date;const v=cell.get(k)||{sales:0,qty:0,disc:0};v.sales+=Number(r.sales)||0;v.qty+=Number(r.quantity)||0;v.disc+=Number(r.discount)||0;cell.set(k,v);});
+   const skus=[...skuMap.keys()].sort();
+   const matrix=`<div class="table-scroll matrix-scroll" tabindex="0"><table><thead><tr><th>SKU / 名称</th>${dates.map(d=>`<th>${esc(d.slice(5))}</th>`).join('')}</tr></thead><tbody>`+skus.map(sku=>{
+     const cells=dates.map(d=>{const v=cell.get(sku+'|'+d);if(!v||!v.qty)return '<td>—</td>';const price=v.sales/v.qty;return `<td title="实付均价 €${format(price,'sales')} · 折扣 €${format(v.disc,'discount')}">${esc(format(price,'sales'))}</td>`;}).join('');
+     return `<tr><td title="${esc(sku)}">${esc(skuMap.get(sku)||sku)}</td>${cells}</tr>`;}).join('')+`</tbody></table></div><p class="help">矩阵为各 SKU 当日券后实付均价（订单商品口径，quantity=1 时即单笔实付）；悬停单元格查看当日折扣额。</p>`;
+   const skuGroups=C.aggregate(rows.filter(r=>r.sku),['sku'],['sales','grossSales','discount','quantity']);
+   const top=C.sortRows(skuGroups.filter(g=>Number(g.discount)>0),'discount','desc').slice(0,10);
+   const topList=`<div class="coupon-top"><p class="help">折扣额 Top SKU（按当前筛选）</p><div class="table-scroll"><table><thead><tr><th>SKU</th><th>件数</th><th>折扣额</th><th>原价合计</th><th>实付合计</th><th>折扣率</th></tr></thead><tbody>`+top.map(g=>`<tr><td title="${esc(g.sku)}">${esc(skuMap.get(g.sku)||g.sku)}</td><td>${esc(format(g.quantity,'quantity'))}</td><td>${esc(format(g.discount,'discount'))}</td><td>${esc(mixed?'—':format(g.grossSales,'grossSales'))}</td><td>${esc(mixed?'—':format(g.sales,'sales'))}</td><td>${esc(mixed?'—':format(g.grossSales>0?g.discount/g.grossSales:null,'costShare'))}</td></tr>`).join('')+`</tbody></table></div></div>`;
+   body=kpis+matrix+topList;
+  }
+  card.innerHTML='<h3>Coupon / 优惠分析（近似口径）</h3><p class="help">基于订单商品原价 grossSales、实付 sales 与折扣 discount 估算券后价和优惠力度；<strong>读不到后台 coupon 面额</strong>，折扣额来自订单商品折扣，不等同于优惠券面值。多币种按币种拆分，金额不混加。</p>'+body;
   box.prepend(card);
  }
  const cpcState={key:'',rows:[],message:'',partial:false,updatedAt:'',loading:false,error:''};
@@ -504,6 +536,62 @@
   $('sync-all').onclick=async()=>{for(const t of Object.keys(SOURCE))ensure(t);toast('各业务模块已开始读取，请查看进度。');};
   $('sync-content').querySelectorAll('[data-sync]').forEach(b=>b.onclick=()=>ensure(b.dataset.sync,true));
   globalThis.OttoLayout?.refresh();
+ }
+ const logsState={logs:[],types:{},filterType:'',query:'',busy:false,message:'',error:false,editingId:null,loaded:false};
+ async function loadLogs(){const d=await request('/api/otto/operation-logs');logsState.logs=d.logs||[];logsState.types=d.types||{};}
+ function logFiltered(){const q=logsState.query.trim().toLowerCase();return logsState.logs.filter(r=>(!logsState.filterType||r.type===logsState.filterType)&&(!q||[r.sku,r.campaign,r.note,r.before,r.after,r.campaign].join(' ').toLowerCase().includes(q)));}
+ function logTime(iso){if(!iso)return '—';const d=new Date(iso);return Number.isFinite(d.getTime())?d.toLocaleString('zh-CN',{hour12:false}):iso;}
+ function renderLogs(){
+  const root=$('logs-content');if(!root)return;
+  if(!logsState.loaded&&!logsState.busy){logsState.busy=true;loadLogs().then(()=>{logsState.loaded=true;logsState.busy=false;renderLogs();}).catch(e=>{logsState.busy=false;logsState.message=e.message||'操作日志加载失败';logsState.error=true;renderLogs();});}
+  const canWrite=!/^analytics_/.test(access),types=logsState.types,rows=logFiltered(),editing=logsState.logs.find(r=>r.id===logsState.editingId)||null;
+  const typeName=t=>types[t]||t;
+  const typeOptions=Object.entries(types).map(([k,v])=>`<option value="${k}" ${editing?.type===k?'selected':''}>${esc(v)}</option>`).join('');
+  const field=(label,key,val,ph='')=>`<label>${label}<input name="${key}" value="${esc(val||'')}" placeholder="${esc(ph)}" maxlength="120"></label>`;
+  const formHtml=`<div class="log-form"><h3>${editing?'编辑日志记录':'登记一条操作'}</h3><div class="log-form-grid">
+   <label>类型<select name="type">${typeOptions}</select></label>
+   ${field('SKU','sku',editing?.sku,'如 CF41 / S9pro-7.5AH')}
+   ${field('活动 / 对象','campaign',editing?.campaign,'活动名、关键词、预算项等')}
+   ${field('改动前','before',editing?.before,'如 279 € / 出价 0.45 €')}
+   ${field('改动后','after',editing?.after,'如 249 € / 出价 0.38 €')}
+   ${field('金额','amount',editing?.amount,'可选，金额或幅度')}
+   ${field('备注','note',editing?.note,'判断原因、链接、结果说明')}
+   </div><div class="log-form-actions">${canWrite?`<button type="button" id="log-save" class="primary" ${logsState.busy?'disabled':''}>${editing?'保存修改':'保存并记录'}</button>${editing?'<button type="button" id="log-cancel">取消编辑</button>':''}`:'<p class="help">当前为只读链接，不能登记或删除日志；请登录工作台后从 OTTO 分析入口打开。</p>'}</div></div>`;
+  const head=['时间','类型','SKU / 对象','改动前 → 改动后','金额','备注','来源'];
+  root.innerHTML=`<article class="analysis-card"><div class="control-heading"><div><h3>操作日志</h3><p class="help">人工登记调价、广告活动、出价、库存等动作，云端跨设备保存。OTTO 只读 API 不回传后台变更历史，这里记录的是工作台手工登记内容，不代表平台执行回执；不识别具体操作人。</p></div><div class="log-toolbar"><button type="button" id="log-export" ${rows.length?'':'disabled'}>导出 CSV</button><label class="log-import-btn">导入 CSV<input type="file" id="log-import" accept=".csv" hidden></label></div></div>
+  <p id="logs-message" class="data-message ${logsState.error?'error':''}" role="status">${esc(logsState.message)}</p>
+  ${canWrite?formHtml:''}
+  <div class="filter-toolbar"><label>类型<select id="log-filter-type"><option value="">全部类型</option>${Object.entries(types).map(([k,v])=>`<option value="${k}" ${logsState.filterType===k?'selected':''}>${esc(v)}</option>`).join('')}</select></label><label class="search-label">搜索 SKU / 对象 / 备注<input id="log-query" type="search" value="${esc(logsState.query)}" placeholder="SKU、活动、备注…"></label></div>
+  <div class="table-scroll"><table><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}<th>操作</th></tr></thead><tbody>${rows.length?rows.map(r=>`<tr><td>${esc(logTime(r.at))}</td><td>${esc(typeName(r.type))}</td><td>${esc(r.sku||r.campaign||'—')}</td><td>${esc([r.before,r.after].filter(Boolean).join(' → ')||'—')}</td><td>${esc(r.amount||'—')}</td><td>${esc(r.note||'—')}</td><td>${r.source==='import'?'导入':'手工'}</td><td>${canWrite?`<button type="button" data-log-edit="${r.id}">编辑</button> <button type="button" data-log-remove="${r.id}">删除</button>`:'—'}</td></tr>`).join(''):`<tr><td colspan="8" class="empty-note">${logsState.loaded?'当前条件没有日志记录。':'正在加载…'}</td></tr>`}</tbody></table></div>
+  <p class="help">共 ${rows.length} 条${logsState.filterType||logsState.query?'（已筛选）':''}。导入 CSV 列：类型,SKU,活动对象,改动前,改动后,金额,备注,时间（可选）。</p></article>`;
+  const msg=$('logs-message');if(msg&&!logsState.message)msg.hidden=true;
+  // 绑定
+  const save=async()=>{
+   const f=root.querySelector('.log-form');if(!f)return;const v=Object.fromEntries(new FormData(f).entries());
+   const payload={type:v.type,sku:v.sku,campaign:v.campaign,before:v.before,after:v.after,amount:v.amount,note:v.note};
+   logsState.busy=true;const btn=$('log-save');if(btn)btn.disabled=true;
+   try{const body=editing?{action:'update',id:editing.id,...payload}:{action:'add',...payload};
+    const d=await request('/api/otto/operation-logs',body);logsState.logs=d.logs||logsState.logs;logsState.editingId=null;logsState.message=editing?'日志已更新。':'已保存并记录。';logsState.error=false;}
+   catch(e){logsState.message=e.message||'保存失败';logsState.error=true;}
+   logsState.busy=false;renderLogs();};
+  const saveBtn=$('log-save');if(saveBtn)saveBtn.onclick=save;
+  const cancel=$('log-cancel');if(cancel)cancel.onclick=()=>{logsState.editingId=null;renderLogs();};
+  $('log-filter-type').onchange=e=>{logsState.filterType=e.target.value;renderLogs();};
+  $('log-query').oninput=e=>{logsState.query=e.target.value;const s=e.target.selectionStart;renderLogs();const q=$('log-query');if(q){q.focus();q.setSelectionRange(s,s);}};
+  root.querySelectorAll('[data-log-edit]').forEach(b=>b.onclick=()=>{logsState.editingId=b.dataset.logEdit;renderLogs();});
+  root.querySelectorAll('[data-log-remove]').forEach(b=>b.onclick=async()=>{if(!confirm('确定删除这条日志？'))return;logsState.busy=true;try{const d=await request('/api/otto/operation-logs',{action:'remove',id:b.dataset.logRemove});logsState.logs=d.logs||[];logsState.message='已删除。';logsState.error=false;}catch(e){logsState.message=e.message||'删除失败';logsState.error=true;}logsState.busy=false;renderLogs();});
+  $('log-export').onclick=()=>{const cols=[{key:'at',label:'时间'},{key:'type',label:'类型'},{key:'sku',label:'SKU'},{key:'campaign',label:'活动对象'},{key:'before',label:'改动前'},{key:'after',label:'改动后'},{key:'amount',label:'金额'},{key:'note',label:'备注'},{key:'source',label:'来源'}];const out=rows.map(r=>({at:logTime(r.at),type:typeName(r.type),sku:r.sku||'',campaign:r.campaign||'',before:r.before||'',after:r.after||'',amount:r.amount||'',note:r.note||'',source:r.source==='import'?'导入':'手工'}));download(out,cols,'OTTO-操作日志.csv');};
+  const imp=$('log-import');if(imp)imp.onchange=e=>{const file=e.target.files[0];if(!file)return;const reader=new FileReader();reader.onload=()=>{const items=parseLogCsv(String(reader.result));if(!items.length){logsState.message='未解析到有效记录；请检查列头。';logsState.error=true;renderLogs();return;}request('/api/otto/operation-logs',{action:'import',items}).then(d=>{logsState.logs=d.logs||[];logsState.message=`已导入 ${d.added??items.length} 条。`;logsState.error=false;renderLogs();}).catch(err=>{logsState.message=err.message||'导入失败';logsState.error=true;renderLogs();});};reader.readAsText(file,'utf-8');};
+  globalThis.OttoLayout?.refresh();
+ }
+ function parseLogCsv(text){
+  const rows=text.split(/\r?\n/).filter(l=>l.trim());if(rows.length<2)return [];
+  const split=line=>{const m=line.match(/("([^"]|"")*"|[^,])*/g);return m?m.map(c=>c.replace(/^"|"$/g,'').replace(/""/g,'"').trim()):[];};
+  const head=split(rows[0]).map(h=>h.toLowerCase());
+  const idx=name=>head.indexOf(name);
+  const map=[['type',idx('类型')],['sku',idx('sku')>-1?idx('sku'):idx('SKU')],['campaign',idx('活动对象')>-1?idx('活动对象'):idx('活动')],['before',idx('改动前')],['after',idx('改动后')],['amount',idx('金额')],['note',idx('备注')],['at',idx('时间')]];
+  const typeMap={'调价':'price','广告活动':'ad','广告':'ad','出价':'bid','库存':'stock','其他':'other'};
+  return rows.slice(1).map(line=>{const c=split(line);const o={};map.forEach(([k,i])=>{if(i>=0)o[k]=c[i]||'';});o.type=typeMap[o.type]||'other';return o;}).filter(o=>o.sku||o.campaign||o.note);
  }
  function storedPresets(){try{return JSON.parse(localStorage.getItem('icemen.otto.presets.v1')||'[]');}catch(_){return [];}}
  function listPresets(){const rows=storedPresets().filter(p=>p.type===sourceType);$('presets').replaceChildren(new Option('选择分析方案',''),...rows.map(p=>new Option(p.name,p.id)));}
