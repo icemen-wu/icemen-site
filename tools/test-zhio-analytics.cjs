@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { collectReviews, aggregate, periodKey, matchesProductTag, productMetrics, tooltipPosition, sellingTags, countCommentTags, productReviewSource, sortProductRows } = require('../assets/zhio-analytics.js');
+const { collectReviews, aggregate, periodKey, matchesProductTag, productMetrics, tooltipPosition, sellingTags, countCommentTags, productReviewSource, sortProductRows, reviewTopics, commentTags } = require('../assets/zhio-analytics.js');
 
 test('date filtering applies to individual reviews, including shared offer samples', () => {
   const shared = { date: '2026-12-21', stars: 5, author: 'A', body: 'Good', city: 'Berlin' };
@@ -79,17 +79,41 @@ test('filtered product comments preserve date and tag while all comments ignore 
 
 test('comment counts follow the selected dates and stay separate from product selling points', () => {
   const row = { analysis: { rawFeatures: ['滚轮移动', '伸缩/扩展', '滚轮移动'] }, reviewSamples: [
-    { id: 'old', date: '2020-01-01', body: 'Assembly', reviewTags: ['组装/安装'] },
-    { id: 'new', date: '2026-12-04', title: 'Stable', reviewTags: ['质量/做工', '质量/做工', '仅评分无正文'] },
+    { id: 'old', date: '2020-01-01', body: 'Montage war einfach', reviewTags: ['组装/安装'] },
+    { id: 'new', date: '2026-12-04', title: 'Stable', reviewTags: ['质量/做工'] },
     { id: 'rating', date: '2026-12-04', stars: 4, reviewTags: ['质量/做工'] }
   ] };
   assert.deepEqual(sellingTags(row), ['滚轮移动', '伸缩/扩展']);
   const tags = new Map(countCommentTags(collectReviews([row], '2026-12-04', '2026-12-04')));
-  assert.equal(tags.get('质量/做工'), 1);
-  assert.equal(tags.get('仅评分无正文'), 1);
+  assert.equal(tags.get('只评分无评论'), 1);
+  assert.equal(tags.get('未归类主题'), 1);
   assert.equal(tags.has('组装/安装'), false);
   assert.equal(matchesProductTag(row, { scope: 'selling', value: '滚轮移动' }), true);
   assert.equal(matchesProductTag(row, { scope: 'selling', value: '质量/做工' }), false);
+});
+
+test('review tags follow the category-monitor topic rules on German text', () => {
+  const positive = { id: 'p1', stars: 5, title: 'Sehr stabil', body: 'Der Schrank ist in 10 Minuten aufgebaut, sehr stabil und bietet viel Stauraum.' };
+  const hits = reviewTopics(positive).map((item) => item.topic);
+  assert.ok(hits.includes('稳定性与承重'));
+  assert.ok(hits.includes('安装与说明'));
+  assert.ok(hits.includes('收纳与容量'));
+  assert.ok(!hits.includes('物流与包装'));
+  assert.equal(reviewTopics(positive).find((item) => item.topic === '稳定性与承重').negative, false);
+
+  const negative = { id: 'n1', stars: 2, body: 'Leider ist die Platte verzogen und es gibt Kratzer, die Montage war ein Albtraum.' };
+  const bad = reviewTopics(negative);
+  const quality = bad.find((item) => item.topic === '质量与耐用');
+  assert.ok(quality);
+  assert.equal(quality.negative, true);
+
+  const softNegative = { id: 'n2', stars: 5, body: 'Alles gut, keine Kratzer und nichts wackelt.' };
+  const soft = reviewTopics(softNegative);
+  assert.ok(!soft.some((item) => item.negative), 'negated flaws must not count as negative');
+
+  const ratingOnly = { id: 'r1', stars: 4 };
+  assert.deepEqual(commentTags(ratingOnly), ['只评分无评论']);
+  assert.deepEqual(commentTags(positive), reviewTopics(positive).map((item) => item.topic));
 });
 
 test('product sorting uses scoped numeric values across all rows and leaves missing values last', () => {

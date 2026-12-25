@@ -21,10 +21,70 @@
     const raw = row.analysis?.rawFeatures;
     return [...new Set((Array.isArray(raw) && raw.length ? raw : String(row.analysis?.selling || '').split(/[；;]/)).map((tag) => String(tag).trim()).filter(Boolean))];
   }
+  /* ---- 评论标签：与「4. 类目监测」同款规则 ----
+     1) 有标题/正文的评论：按德语原文命中主题，一条评论可同时带多个标签
+     2) 只有星级没有文字：单列「只评分无评论」
+     3) 每个主题再判一次负面表述（用于标签明细里的差评占比与痛点词） */
+  const REVIEW_TOPICS = [
+    ['质量与耐用', /qualit(?:ä|ae)t|verarbeit|defekt|kaputt|haltbar|rost\w*|bruch|gerissen|reißt|ausgebrochen|verzogen|verbogen|zerkratzt|kratzer|schief|krumm/i],
+    ['材质与做工', /material|holz\w*|metall|kunststoff|stoff\w*|leder|samt|velour|beschichtung|massiv|mdf|spanplatte|edelstahl|verchromt|pulverbeschichtet/i],
+    ['安装与说明', /montage|aufbau|anleitung|zusammenbau|zusammengebaut|aufgebaut|anschrauben|schraub\w*|werkzeug|aufbauzeit|minuten/i],
+    ['尺寸与空间', /abmess|\bmaß|\bmaße|breite|länge|laenge|höhe|hoehe|tiefe|\bcm\b|passgenau|passt|platzangebot/i],
+    ['外观与设计', /aussehen|aussieht|optik|farbe|farb\w*|design|schön|schick|stil|modern|holzoptik|elegant/i],
+    ['价格与性价比', /preis|günstig|guenstig|teuer|geld|preis[- ]?leistung|wertig|billig/i],
+    ['物流与包装', /liefer|versand|verpack|transport|paket|dhl|hermes|zustell|spedition|beschädigt angekommen/i],
+    ['收纳与容量', /stauraum|fächer|faecher|schublad|regal\w*|kapazität|kapazitaet|verstau|aufbewahr|geräumig|viel platz/i],
+    ['稳定性与承重', /stabil|standfest|belastbar|tragkraft|traglast|belastung|kippt|wackelt|schwankt|hält bombe|hält was/i],
+    ['清洁与维护', /reinigen|reinigung|pflege|abwisch|abwaschbar|waschbar|fleck\w*|staub\w*|sauber/i],
+    ['功能与使用', /funktion|funktioniert|benutz|nutz\w*|praktisch|handhab|einfach zu|komfort|bequem|alltag/i],
+    ['售后与客服', /service|kundendienst|reklam|retour|rücksend|ruecksend|garantie|ersatz|kontakt|antwort/i],
+    ['气味与材质安全', /geruch|riecht|gestank|chemisch|schadstoff|giftig|ausdünst/i]
+  ];
+  const NEGATIVE_PATTERN = /\b(?:schlecht\w*|defekt|kaputt|enttäusch\w*|problem\w*|mangel\w*|mängel|macken|fehler\w*|fehlproduktion\w*|zu teuer|leider|bricht|gerissen|rost\w*|kratzer\w*|zerkratzt|verschrammt|verzogen|verbogen|eingedellt|dell\w*|abgeplatzt|verzerrt|falsch\w*|wackel\w*|quietsch\w*|knarr\w*|klemmt|fehlt|fehlende|stinkt|riecht (?:stark|unangenehm|chemisch)|fleck\w*|unzufrieden|unding|schadhaft|schief|hohl\w*|instabil)\b|\bnicht\s+(?:gut|schön|schick|stabil|zufrieden|empfehlenswert|empfehlen|in Ordnung|ok)\b/i;
+  const POSITIVE_PATTERN = /\b(?:gut|sehr gut|super|toll|perfekt|schön|zufrieden|empfehl\w*|stabil|robust|praktisch|einfach|prima|top|klasse)\b/i;
+  const DEFECT_TOKEN = 'wackel\\w*|quietsch\\w*|knarr\\w*|klemmt|rost\\w*|kratzer\\w*|zerkratzt|defekt|kaputt|problem\\w*|mängel|mangel\\w*|macken|fehler|bricht|gerissen|verzogen|verbogen|fleck\\w*|stinkt';
+  const NEGATION_TOKEN = 'nicht|nichts|kein(?:e|en|er|es|em)?|ohne';
+  function stripNegations(text) {
+    return text
+      .replace(/(?:kein(?:e|en|er|es)?|ohne)\s+(?:Problem\w*|Macken|Mängel|Fehler|Kratzer)/gi, ' ')
+      .replace(/problemlos/gi, ' ')
+      .replace(/nicht\s+(?:nur|schlecht)/gi, ' ')
+      .replace(new RegExp(`(?:${DEFECT_TOKEN})[^.!?;]{0,24}?(?:${NEGATION_TOKEN})`, 'gi'), ' ')
+      .replace(new RegExp(`(?:${NEGATION_TOKEN})\\s+[^.!?;]{0,24}?(?:${DEFECT_TOKEN})`, 'gi'), ' ');
+  }
+  const DEFECT_WORDS = ['Kratzer', 'Rost', 'verzogen', 'verbogen', 'gerissen', 'gebrochen', 'wackelt', 'quietscht', 'knarrt', 'klemmt', 'fehlt', 'fehlende Teile', 'Bohrungen', 'schief', 'stinkt', 'Flecken', 'splittert', 'hält nicht', 'zu dünn', 'Bruch'];
+  function reviewText(review) { return [review.title, review.body].map((value) => String(value || '').trim()).filter(Boolean).join('. '); }
+  function reviewTopics(review) {
+    if (!hasText(review)) return [];
+    const text = reviewText(review);
+    const clauses = text.split(/(?<=[.!?;,])\s+|\s+(?:aber|jedoch|allerdings)\s+/i);
+    const hits = [];
+    REVIEW_TOPICS.forEach(([topic, pattern]) => {
+      if (!pattern.test(text)) return;
+      const index = Math.max(0, clauses.findIndex((item) => pattern.test(item)));
+      const window = stripNegations([clauses[index] || text, clauses[index + 1] || ''].join(' '));
+      const lowStar = Number(review.stars) >= 1 && Number(review.stars) <= 2;
+      const negative = NEGATIVE_PATTERN.test(window) || (lowStar && !POSITIVE_PATTERN.test(window));
+      hits.push({ topic, negative, section: (clauses[index] || text).slice(0, 160) });
+    });
+    return hits;
+  }
+  function normalizeReviewTags(reviews) {
+    let tagged = 0;
+    reviews.forEach((review) => {
+      if (!hasText(review)) { review.reviewTopics = []; review.reviewTags = ['只评分无评论']; return; }
+      const topics = reviewTopics(review);
+      review.reviewTopics = topics;
+      review.reviewTags = topics.length ? topics.map((item) => item.topic) : ['未归类主题'];
+      tagged += 1;
+    });
+    return { total: reviews.length, tagged };
+  }
   function commentTags(review) {
-    return (review.body || '').trim() || (review.title || '').trim()
-      ? [...new Set((review.reviewTags || []).filter((tag) => tag !== '仅评分无正文'))]
-      : ['仅评分无正文'];
+    if (!hasText(review)) return ['只评分无评论'];
+    if (Array.isArray(review.reviewTopics)) return review.reviewTopics.length ? review.reviewTopics.map((item) => item.topic) : ['未归类主题'];
+    const topics = reviewTopics(review);
+    return topics.length ? topics.map((item) => item.topic) : ['未归类主题'];
   }
   function countCommentTags(reviews) {
     const counts = new Map();
@@ -208,21 +268,60 @@
     return counts;
   }
   function tagStats(rows, reviews) {
-    const selling = new Map(), reviewTags = new Map();
+    const selling = new Map();
     rows.forEach((row) => sellingTags(row).forEach((tag) => selling.set(tag, (selling.get(tag) || 0) + 1)));
-    reviews.forEach((review) => commentTags(review).forEach((tag) => reviewTags.set(tag, (reviewTags.get(tag) || 0) + 1)));
-    const brandCount = (tag, sellingTag) => new Set(rows.filter((row) => sellingTag ? sellingTags(row).includes(tag) : (row.reviewSamples || []).some((review) => commentTags(review).includes(tag))).map((row) => row.brand).filter(Boolean)).size;
-    const medianPrice = (tag, sellingTag) => {
-      const prices = rows.filter((row) => sellingTag ? sellingTags(row).includes(tag) : (row.reviewSamples || []).some((review) => commentTags(review).includes(tag))).map((row) => Number(row.price)).filter(Number.isFinite).sort((a, b) => a - b);
-      return prices.length ? prices[Math.floor((prices.length - 1) / 2)] : null;
-    };
+    const reviewMap = new Map();
+    reviews.forEach((review) => {
+      const key = review.row;
+      const topics = Array.isArray(review.reviewTopics) ? review.reviewTopics : [];
+      const tagList = commentTags(review);
+      const stars = Number(review.stars);
+      const low = stars >= 1 && stars <= 2;
+      const body = reviewText(review).toLowerCase();
+      tagList.forEach((tag) => {
+        const item = reviewMap.get(tag) || { tag, count: 0, low: 0, negative: 0, brands: new Set(), prices: [], defects: new Map() };
+        item.count++;
+        if (low) item.low++;
+        const hit = topics.find((entry) => entry.topic === tag);
+        if (hit && hit.negative) {
+          item.negative++;
+          DEFECT_WORDS.forEach((word) => { if (body.includes(word.toLowerCase())) item.defects.set(word, (item.defects.get(word) || 0) + 1); });
+        }
+        if (key?.brand) item.brands.add(key.brand);
+        const price = Number(key?.price);
+        if (Number.isFinite(price)) item.prices.push(price);
+        reviewMap.set(tag, item);
+      });
+    });
+    const sellingRows = [...selling].map(([tag, count]) => ({ tag, count, type: 'selling', brands: brandCountBy('selling', tag, rows), median: medianPriceBy('selling', tag, rows), reviews: null }));
+    const reviewRows = [...reviewMap.values()].map((item) => ({
+      tag: item.tag,
+      count: item.count,
+      type: 'review',
+      brands: item.brands.size,
+      median: item.prices.length ? [...item.prices].sort((a, b) => a - b)[Math.floor((item.prices.length - 1) / 2)] : null,
+      reviews: item.count,
+      low: item.low,
+      lowShare: item.count ? item.low / item.count : null,
+      negative: item.negative,
+      negativeShare: item.count ? item.negative / item.count : null,
+      defects: [...item.defects].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([word, hits]) => `${word} ${hits}`)
+    }));
     return {
-      selling: [...selling].map(([tag, count]) => ({ tag, count, type: 'selling', brands: brandCount(tag, true), median: medianPrice(tag, true), reviews: null })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh')),
-      review: [...reviewTags].map(([tag, count]) => ({ tag, count, type: 'review', brands: brandCount(tag, false), median: medianPrice(tag, false), reviews: count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh'))
+      selling: sellingRows.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh')),
+      review: reviewRows.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh'))
     };
   }
+  function brandCountBy(kind, tag, rows) {
+    return new Set(rows.filter((row) => sellingTags(row).includes(tag)).map((row) => row.brand).filter(Boolean)).size;
+  }
+  function medianPriceBy(kind, tag, rows) {
+    const prices = rows.filter((row) => sellingTags(row).includes(tag)).map((row) => Number(row.price)).filter(Number.isFinite).sort((a, b) => a - b);
+    return prices.length ? prices[Math.floor((prices.length - 1) / 2)] : null;
+  }
   const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate, sellingTags, commentTags, countCommentTags, productReviewSource, sortProductRows,
-    hasText, starBucket, reviewMatches, scopeActive, collectScoped, scopedMetrics, aggregateByKey, cityStats, starCounts, tagStats };
+    hasText, starBucket, reviewMatches, scopeActive, collectScoped, scopedMetrics, aggregateByKey, cityStats, starCounts, tagStats,
+    reviewTopics, normalizeReviewTags, REVIEW_TOPICS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ZhioAnalytics = api;
 })(typeof window === 'undefined' ? globalThis : window);

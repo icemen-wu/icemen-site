@@ -2,7 +2,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const A = window.ZhioAnalytics;
-  const DATA_VERSION = '20261225-zhio4';
+  const DATA_VERSION = '20261225-zhio6';
   const PLAN_KEY = 'zhio-filter-plans-v1';
   const TAG_MODE_KEY = 'zhio-product-tag-display';
   const COLUMN_KEY = 'zhio-product-column-widths-v1';
@@ -492,7 +492,7 @@
       ...stats.selling.map((item) => ({ ...item, type: '卖点', denominator: rows.length })),
       ...stats.review.map((item) => ({ ...item, type: '评论', denominator: state.reviews.length }))
     ].sort((a, b) => b.count - a.count || zhSort(a.tag, b.tag));
-    $('tag-table').innerHTML = all.map((item) => `<tr><td><button type="button" class="category-link" data-tag-scope="${item.type === '卖点' ? 'selling' : 'reviewTag'}" data-tag-value="${escapeHtml(item.tag)}">${escapeHtml(item.tag)}</button></td><td>${item.type}</td><td class="num">${fmtNum(item.count)}</td><td class="num">${pct(item.count, item.denominator)}</td><td class="num">${fmtNum(item.brands)}</td><td class="num">${money(item.median)}</td><td class="num">${item.reviews == null ? '—' : fmtNum(item.reviews)}</td></tr>`).join('') || '<tr><td colspan="7" class="table-empty">当前筛选没有标签。</td></tr>';
+    $('tag-table').innerHTML = all.map((item) => `<tr><td><button type="button" class="category-link" data-tag-scope="${item.type === '卖点' ? 'selling' : 'reviewTag'}" data-tag-value="${escapeHtml(item.tag)}">${escapeHtml(item.tag)}</button></td><td>${item.type}</td><td class="num">${fmtNum(item.count)}</td><td class="num">${pct(item.count, item.denominator)}</td><td class="num">${fmtNum(item.brands)}</td><td class="num">${money(item.median)}</td><td class="num">${item.reviews == null ? '—' : fmtNum(item.reviews)}</td><td class="num">${item.lowShare == null ? '—' : pct(item.low, item.count)}</td><td class="num">${item.negative == null ? '—' : `${fmtNum(item.negative)}${item.defects?.length ? ` · ${item.defects.map(escapeHtml).join(' / ')}` : ''}`}</td></tr>`).join('') || '<tr><td colspan="9" class="table-empty">当前筛选没有标签。</td></tr>';
   }
 
   /* ---------------- trend ---------------- */
@@ -1248,6 +1248,7 @@
     }));
     const records = Object.assign({}, ...parts);
     state.data.rows.forEach((row) => { row.reviewSamples = records[row.id] || []; });
+    A.normalizeReviewTags(state.data.rows.flatMap((row) => row.reviewSamples));
     state.reviewsReady = true;
     collectMultiValues();
     buildMultiPanels();
