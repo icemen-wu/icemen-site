@@ -2,7 +2,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const A = window.ZhioAnalytics;
-  const DATA_VERSION = '20261225-zhio11';
+  const DATA_VERSION = '20261225-zhio12';
   const PLAN_KEY = 'zhio-filter-plans-v1';
   const TAG_MODE_KEY = 'zhio-product-tag-display';
   const COLUMN_KEY = 'zhio-product-column-widths-v1';
@@ -718,8 +718,9 @@
     };
     const sellingTags = A.sellingTags(row).map((tag) => ({ tag }));
     const selling = sellingTags.length ? list(sellingTags, 'selling', 4) : '<span class="muted">暂无卖点标签</span>';
-    const neg = comments.filter(([tag]) => A.tagKind(tag) === 'neg');
-    const pos = comments.filter(([tag]) => A.tagKind(tag) === 'pos');
+    const byCount = (list) => [...list].sort((a, b) => (A.displayTag(a[0]) === A.aspectTopic(a[0]) ? 1 : 0) - (A.displayTag(b[0]) === A.aspectTopic(b[0]) ? 1 : 0) || b[1] - a[1]);
+    const neg = byCount(comments.filter(([tag]) => A.tagKind(tag) === 'neg'));
+    const pos = byCount(comments.filter(([tag]) => A.tagKind(tag) === 'pos'));
     const other = comments.filter(([tag]) => !['neg', 'pos'].includes(A.tagKind(tag)));
     const group = (title, items, cls) => items.length ? `<div class="product-tag-line ${cls}"><em>${title}</em>${list(items.map(([tag, count]) => ({ tag, count })), 'reviewTag', 3)}</div>` : '';
     const review = comments.length
@@ -866,7 +867,8 @@
     const counts = new Map();
     reviewSource().forEach((review) => A.commentTags(review).forEach((tag) => counts.set(tag, (counts.get(tag) || 0) + 1)));
     const chipBtn = (tag, count) => `<button type="button" class="review-tag kind-${A.tagKind(tag)}${state.filterTags.includes(tag) ? ' selected' : ''}" data-review-tag="${escapeHtml(tag)}" aria-pressed="${state.filterTags.includes(tag)}" title="${escapeHtml(tag)}"><b>${A.tagKind(tag) === 'neg' ? '✕ ' : A.tagKind(tag) === 'pos' ? '✓ ' : ''}${escapeHtml(A.displayTag(tag))}</b><em>${fmtNum(count)}</em></button>`;
-    const groupOf = (kind) => [...counts].filter(([tag]) => A.tagKind(tag) === kind).sort((a, b) => b[1] - a[1]);
+    const concreteRank = (tag) => (A.displayTag(tag) === A.aspectTopic(tag) ? 1 : 0);
+    const groupOf = (kind) => [...counts].filter(([tag]) => A.tagKind(tag) === kind).sort((a, b) => concreteRank(a[0]) - concreteRank(b[0]) || b[1] - a[1]);
     $('reviews-tags').innerHTML = [
       { kind: 'neg', title: '中差评标签', note: '✕ 具体到部件与故障' },
       { kind: 'pos', title: '好评标签', note: '✓ 具体到优点' },
