@@ -67,8 +67,8 @@
  function reviewTrend(reviews,products,period='day',metric='reviews',f={}){const groups=new Map();for(const r of reviewFilter(reviews,products,f)){const d=reviewDate(r);if(!d)continue;const key=d.slice(0,period==='year'?4:period==='month'?7:10);if(!groups.has(key))groups.set(key,{period:key,count:0,bodies:0,low:0});const g=groups.get(key);g.count++;if(r.body)g.bodies++;if(r.stars<=2)g.low++;}const points=[...groups.values()].sort((a,b)=>a.period.localeCompare(b.period));if(points.length){let d=new Date((period==='year'?points[0].period+'-01-01':period==='month'?points[0].period+'-01':points[0].period)+'T00:00:00Z'),end=points.at(-1).period;while(d.toISOString().slice(0,period==='year'?4:period==='month'?7:10)<=end){const key=d.toISOString().slice(0,period==='year'?4:period==='month'?7:10);if(!groups.has(key))groups.set(key,{period:key,count:0,bodies:0,low:0});if(period==='year')d.setUTCFullYear(d.getUTCFullYear()+1);else if(period==='month')d.setUTCMonth(d.getUTCMonth()+1);else d.setUTCDate(d.getUTCDate()+1);}}return [...groups.values()].sort((a,b)=>a.period.localeCompare(b.period)).map(g=>({...g,value:g.count*(metric==='sales'?20:1)}));}
  const reviewTopics=[
  ['刹车问题（失灵/异响/拉线过长）',/\bbrems\w*|bremszug/i],
- ['变速与传动（卡顿/跳档/链条）',/\bschalt\w*|gänge|gaenge|\bgang|\bkette\w*|kettung/i],
- ['电机与助力（无力/故障/爬坡）',/\bmotor\w*|antrieb|unterstütz|unterstuetz|leistung|kraftentfaltung|zieht nicht|berg\w*/i],
+ ['变速与传动（卡顿/跳档/链条）',/\bschalt\w*|gänge|gaenge|gangwechsel|\bkette\w*|kettung/i],
+ ['电机与助力（无力/故障/爬坡）',/\bmotor\w*|antrieb|unterstütz|unterstuetz|kraftentfaltung|zieht nicht|unterstützung/i],
  ['电池续航（不耐用/续航虚标）',/\bakku(?!schrauber\w*)|batterie|reichweite|akkuleistung|acku\w*/i],
  ['充电问题（充不上/充电器）',/\blad\w*|auflad\w*|ladegerät|ladegeraet/i],
  ['轮胎轮组（爆胎/漏气/后轮）',/\breifen|pneu|hinterrad|vorderrad/i],
@@ -108,31 +108,84 @@
   '价格与性价比（偏贵/不值）':'价格与性价比',
   '防水与耐用性（进水/易损坏）':'防水与耐用性'
  };
+ /* ---- 句级 / 子句判定：标签必须由同一句里的评价支撑，不能抓到单个词就贴 ---- */
+ const SENT_RE=/[^.!?;\n]+[.!?;]?/g;
+ const CLAUSE_SPLIT=/\b(?:aber|sondern|jedoch|allerdings|trotzdem)\b/i;
+ const DEFECT_TOKEN='kratzer\\w*|zerkratzt|defekt\\w*|kaputt|verrost\\w*|rost(?:et|ig|flecken?)?|gebrochen|abgebrochen|durchgebrochen|\\bbruch\\b|gerissen|\\briss\\b|verzogen|verbogen|delle\\w*|eingedellt|schief|fehlt|fehlende\\w*|mangel\\w*|mängel|fehler\\w*|undicht|wackel\\w*|quietsch\\w*|knarr\\w*|klemmt|durchgelegen|durchgesessen|beult\\w*|ausgebrochen|splitter\\w*|instabil|stinkt|fleck\\w*';
+ const NEGATION_TOKEN='nicht|nichts|kein(?:e|en|er|es|em)?|ohne|kaum';
+ const DEFECT_NOUN=new RegExp('\\b(?:'+DEFECT_TOKEN+')\\b','i');
+ const NEG_WORD=/\b(?:schlecht\w*|enttäusch\w*|mangelhaft|mängel\w*|schrott\w*|mist\w*|unzufrieden\w*|miserabel|schand\w*|schadhaft|probleme?\s+(?:gemacht|gehabt)|funktioniert\s+nicht|geht\s+nicht|nicht\s+richtig|nicht\s+funktioniert|nicht\s+verstellbar|nicht\s+so\s+toll|stimmt\s+nicht|entspricht\s+nicht|heiß\w*|metallisch\w*|durchgebogen|bricht\w*|nicht\s+haltbar|untauglich|unbrauchbar|ziemlich\s+schlecht|kompliziert|schwierig|unpraktisch|umständlich|langsam|empfindlich|labberig|wackelig|unnötig|zu lang|zu kurz|zu schwer|zu groß|zu klein|unzureichend|enttäuschend)\b/i;
+ const POS_WORD=/\b(?:gut|sehr gut|super|toll|perfekt|bequem|zufrieden|sanft|weich|ruhig|stabil|wertig|klasse|top|zuverlässig|gleichmäßig|empfehl\w*|überzeug\w*|hervorrag\w*|problemlos|unkompliziert|schön|günstig|schnell|pünktlich|robust|solide|praktisch|prima|geräumig|hilfsbereit|freundlich|einwandfrei)\b/i;
+ const NEG_STOP=new RegExp('\\b(?:'+NEGATION_TOKEN+')\\b','i');
+ const RESOLVED=/umgetauscht|ausgetauscht|austausch|umtausch|ersetzt\w*|ersatzteil\w*|anstandslos|problemlos(?:behoben|ersetzt|ausgetauscht)|schnell(?:er)?\s+(?:repariert|ersetzt|ausgetauscht|geliefert)|reklamation\w*[^.!?]{0,20}(?:schnell|ok|zufrieden)|anstandslos\s+um/i;
+ const SOFTEN=/\b(?:etwas|leicht|minimal|klein\w*|kaum|vernachlässigbar|nur\s+(?:ein\s*)?(?:paar|wenige?)|nicht\s+schlimm)\b/i;
+ const QUOTE_SKIP=/(?:andere[rn]?|viele|manche)\s+(?:sagen|schreiben|berichten|bewerten)|laut\s+(?:anderen|bewertungen|rezensionen)|angeblich|hätte.{0,20}sein können|könnte.{0,12}sein|falls\s+(?:mal|es)|wenn\s+(?:mal|es)[^.!?]{0,24}(?:kaputt|defekt)/i;
+ const POS_TOKEN='(?<!in)stabil|robust|schön|schick|gut|praktisch|einfach|fest|gerade|solide|bequem';
+ function stripNegations(text){
+  return String(text||'')
+   .replace(/rostfrei|rostet nicht|kein(?:e)? rost/gi,' ')
+   .replace(/(?:kein(?:e|en|er|es)?|ohne)\s+(?:Problem\w*|Macken|Mängel|Fehler|Kratzer)/gi,' ')
+   .replace(/problemlos/gi,' ')
+   .replace(/nicht\s+(?:nur|schlecht)/gi,' ')
+   .replace(new RegExp('(?:'+DEFECT_TOKEN+')[^.!?;]{0,24}?(?:'+NEGATION_TOKEN+')','gi'),' ')
+   .replace(new RegExp('(?:'+NEGATION_TOKEN+')\\s+[^.!?;]{0,24}?(?:'+DEFECT_TOKEN+')','gi'),' ');
+ }
+ function stripPosNeg(text){
+  return String(text||'')
+   .replace(/nicht schwer|nicht kompliziert|ohne mühe|nicht nervig|kaum aufwand/gi,' ')
+   .replace(new RegExp('(?:nicht|nichts|kaum|kein(?:e|en|er|es|em)?)\\s+[^.!?;]{0,18}?(?:'+POS_TOKEN+')','gi'),' ')
+   .replace(new RegExp('(?:'+POS_TOKEN+')\\s+[^.!?;]{0,12}?(?:nicht|nichts|kaum)','gi'),' ');
+ }
+ function sentenceSpans(text){const spans=[],S=SENT_RE;S.lastIndex=0;let m;while((m=S.exec(text))){if(m[0].trim())spans.push({start:m.index,end:m.index+m[0].length,text:m[0].trim()});}return spans;}
+ function firstHitIndex(pattern,text){const re=new RegExp(pattern.source,pattern.flags.includes('g')?pattern.flags:pattern.flags+'g');const m=re.exec(text);return m?m.index:-1;}
+ function clauseAt(spans,index){const span=spans.find(s=>index>=s.start&&index<s.end);if(!span)return null;const local=index-span.start;const cuts=[],re=new RegExp(CLAUSE_SPLIT.source,'gi');let m;while((m=re.exec(span.text)))cuts.push([m.index,m.index+m[0].length]);if(!cuts.length)return{sentence:span.text,clause:span.text};const bounds=[];let start=0;cuts.forEach(([a,b])=>{bounds.push([start,a]);start=b;});bounds.push([start,span.text.length]);const hit=bounds.find(([f,t])=>local>=f&&local<t);return{sentence:span.text,clause:hit?span.text.slice(hit[0],hit[1]).trim():span.text};}
  function reviewSentimentEntries(r){
   const hasText=[r.title,r.body].some(v=>typeof v==='string'&&v.trim());
   if(!hasText)return [{label:'只评分无评论',kind:'score',topic:'只评分无评论',neutral:'只评分无评论',evidence:''}];
-  return (r.insights||reviewInsights(r)).map(ins=>{
-   const kind=ins.sentiment==='负面表述'?'negative':ins.sentiment==='正面表述'?'positive':'neutral';
+  const insights=reviewInsights(r);
+  const stars=Number(r.stars),neg=insights.filter(i=>i.sentiment==='负面表述'),pos=insights.filter(i=>i.sentiment==='正面表述');
+  const mood=stars<=2?'neg':stars>=4?'pos':neg.length>pos.length?'neg':pos.length>neg.length?'pos':'neutral';
+  const out=[];
+  for(const ins of insights){
+   let kind;
+   if(mood==='neg'){if(ins.sentiment!=='负面表述')continue;kind='negative';}
+   else if(mood==='pos'){
+    if(ins.sentiment==='正面表述')kind='positive';
+    else if(ins.sentiment==='负面表述'&&ins.defect&&!ins.resolved&&!ins.soften)kind='negative';
+    else continue;
+   }else{
+    if(ins.sentiment==='负面表述')kind='negative';
+    else if(ins.sentiment==='正面表述')kind='positive';
+    else continue;
+   }
    const neutral=neutralTopic[ins.topic]||ins.topic;
    const topicName=kind==='negative'?ins.topic:neutral;
    const prefix=kind==='negative'?'差评·':kind==='positive'?'好评·':'';
-   return {label:prefix+topicName,kind,topic:ins.topic,neutral,evidence:ins.evidence};
-  });
+   out.push({label:prefix+topicName,kind,topic:ins.topic,neutral,evidence:ins.evidence});
+  }
+  return out;
  }
  const bikeSpecific=new Set(['刹车问题（失灵/异响/拉线过长）','变速与传动（卡顿/跳档/链条）','电机与助力（无力/故障/爬坡）','电池续航（不耐用/续航虚标）','充电问题（充不上/充电器）','轮胎轮组（爆胎/漏气/后轮）','车架与折叠机构（开裂/松动/异响）','骑行舒适（座椅/姿态/硌腿）','防水与耐用性（进水/易损坏）']);
  const commonTopics=reviewTopics.filter(([t])=>!bikeSpecific.has(t));
- function reviewInsights(r){const text=[r.title,r.body].filter(Boolean).join('. ');if(!text)return [];const topics=r.marketCategory==='boxspring'?[...bedReviewTopics,...commonTopics]:reviewTopics.map(([t,rx])=>[t,rx]);const clauses=text.split(/(?<=[.!?;,])\s+|\b(?:aber|jedoch|allerdings)\b/i);return topics.filter(([,rx])=>rx.test(text)).map(([topic,rx])=>{const evidence=clauses.find(c=>rx.test(c))||text;
-  const stripped=evidence
-   .replace(/(?:klappern|klappert|wackeln|wackelt|wackel\w*|quietscht?|quietsch\w*|knarrt?|knarren|schleift?)\b[\w\s,]{0,34}(?:nicht|nichts|nie|kein\w*)/ig,' ')
-   .replace(/\b(?:falls|wenn|wenn\s+mal|doch\s+mal)\b[^.,;!?]{0,60}/ig,' ')
-   .replace(/\b(?:kein(?:e|en|er|es)?|keine|nicht|nichts|ohne|nie|niemals|weder)\b[^.,;!?]{0,80}/ig,' ');
-  const strongNegRe=/defekt|kaputt|schlecht|enttäusch\w*|mangelhaft|mängel\w*|schaden\w*|schrott\w*|mist\w*|\brost\w*|bruch|riss|undicht|unzufrieden\w*|wackel\w*|knarr\w*|quietsch\w*|klappert?|klappern|kippt\w*|funktioniert\s+nicht|nicht\s+richtig|geht\s+nicht|nicht\s+funktioniert|nicht\s+verstellbar|öffnet sich selbst|kein\s+Bremslicht|nicht\s+so\s+toll|nich\s+so\s+toll|nicht\s+annähernd|stimmt\s+nicht|stimmt\s+nich\b|entspricht\s+nicht|erwartungen\s+nicht|heiß\w*|metallisch\w*|miserabel|schande\w*|durchgebogen|verbogen|bricht\w*|nicht\s+haltbar|probleme\s+gemacht|probleme\s+gehabt/i;
-  const processNeg=/reklam\w*|retour\w*|rücksend\w*|rückerstatt\w*|verweigert/.test(stripped)&&!/schnell|geholfen|antwort\w*|tolle|super|gut|zufrieden|tadellos|hilfreich|reagiert\w*|problemlos|unproblematisch/i.test(stripped);
-  const strongNegative=strongNegRe.test(stripped)||processNeg;
-  const positiveRe=/gut|super|toll|perfekt|bequem|zufrieden|sanft|weich|ruhig|stabil|wertig|klasse|top|zuverlässig|gleichmäßig|empfehl\w*|überzeug\w*|hervorrag\w*|problemlos|schön|günstig|schnell|pünktlich|(?:kein(?:e)?|ohne)\s+Probleme?/i;
-  const positiveHit=positiveRe.test(stripped),starOk=Number(r.stars)>=4&&!strongNegative;
-  const negative=strongNegative&&!(Number(r.stars)>=4&&positiveHit),positive=!negative&&(positiveHit||starOk),explicit=!negative&&/gekauft.{0,55}(?:weil|wegen)|(?:wegen|aufgrund).{0,65}gekauft|kaufgrund|entscheidend/i.test(evidence);return {topic,label:'评论关注·'+topic,reason:positive?'评论认可·'+topic:explicit?'评论购买理由·'+topic:'',sentiment:negative?'负面表述':positive?'正面表述':'中性/待判断',evidence,id:r.id,date:reviewDate(r)};});}
- function enrichReviewTags(products,reviews,f={}){const byId=new Map();for(const r of reviewFilter(reviews,products,f))for(const id of r.targetIds){if(!byId.has(id))byId.set(id,[]);byId.get(id).push(r);}return products.map(p=>{const tags=(p.baseTags||p.tags).filter(t=>!t.reviewDerived).map(t=>({...t})),map=new Map();for(const r of byId.get(p.productId)||[])for(const insight of r.insights||reviewInsights(r))for(const label of [insight.label,insight.reason].filter(Boolean)){if(!map.has(label))map.set(label,{label,basis:label.startsWith('评论关注')?'实际评论主题；提及不代表认可或购买原因':'评论原文正面表述/明确原因，规则识别待人工复核',evidence:insight.evidence,reviewDerived:true,count:0,reviewIds:[]});const t=map.get(label);t.count++;t.reviewIds.push(r.id);}return {...p,baseTags:p.baseTags||p.tags.filter(t=>!t.reviewDerived),tags:[...tags,...map.values()]};});}
+ function reviewInsights(r){
+  const text=[r.title,r.body].filter(Boolean).join('. ');if(!text)return [];
+  const topics=r.marketCategory==='boxspring'?[...bedReviewTopics,...commonTopics]:reviewTopics;
+  const spans=sentenceSpans(text),out=[];
+  for(const [topic,rx] of topics){
+   const idx=firstHitIndex(rx,text);if(idx<0)continue;
+   const at=clauseAt(spans,idx);if(!at)continue;
+   if(QUOTE_SKIP.test(at.sentence))continue;
+   const clause=at.clause;
+   const negFrame=NEG_STOP.test(clause),negText=stripNegations(clause),posText=stripPosNeg(negText);
+   const defect=!negFrame&&DEFECT_NOUN.test(negText),negWord=NEG_WORD.test(negText),posWord=POS_WORD.test(posText);
+   if(!defect&&!negWord&&!posWord)continue; // 子句内没有评价信号，只是顺带提及，不打标签
+   const resolved=RESOLVED.test(clause),soften=SOFTEN.test(clause);
+   const sentiment=defect||(negWord&&!posWord)?'负面表述':posWord&&!defect?'正面表述':'中性/待判断';
+   out.push({topic,label:'评论关注·'+topic,reason:'',sentiment,evidence:clause,defect,resolved,soften,id:r.id,date:reviewDate(r)});
+  }
+  return out;
+ }
+ function enrichReviewTags(products,reviews,f={}){const byId=new Map();for(const r of reviewFilter(reviews,products,f))for(const id of r.targetIds){if(!byId.has(id))byId.set(id,[]);byId.get(id).push(r);}return products.map(p=>{const tags=(p.baseTags||p.tags).filter(t=>!t.reviewDerived).map(t=>({...t})),map=new Map();for(const r of byId.get(p.productId)||[])for(const e of reviewSentimentEntries(r)){const label=e.label;if(!map.has(label))map.set(label,{label,basis:e.kind==='positive'?'评论原文正面表述':e.kind==='negative'?'评论原文负面表述/具体问题':'评论主题提及，规则识别待人工复核',evidence:e.evidence,reviewDerived:true,kind:e.kind,count:0,reviewIds:[]});const t=map.get(label);t.count++;t.reviewIds.push(r.id);}return {...p,baseTags:p.baseTags||p.tags.filter(t=>!t.reviewDerived),tags:[...tags,...map.values()]};});}
 
  // Display tags represent topics once, regardless of sentiment. Legacy tags remain readable.
  const isReviewTag=label=>/^评论(?:标签|关注|认可|购买理由)·|^(?:好评|差评)·/.test(label)||String(label||'').endsWith('只评分无评论');
