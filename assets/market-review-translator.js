@@ -19,7 +19,7 @@
   }
   get(r){
    const source=this.source(r),hit=this.cache.get(r.id);if(hit?.source===source)return hit.result;
-   try {const saved=JSON.parse(this.storage?.getItem('otto.review.zh.'+r.id)||'null');if(saved?.source===source&&typeof saved.result?.title==='string'&&typeof saved.result?.body==='string'){this.cache.set(r.id,saved);return saved.result;}}catch{}
+   try {const saved=JSON.parse(this.storage?.getItem('otto.review.zh.v2.'+r.id)||'null');if(saved?.source===source&&typeof saved.result?.title==='string'&&typeof saved.result?.body==='string'){this.cache.set(r.id,saved);return saved.result;}}catch{}
    return null;
   }
   setEnabled(value){this.enabled=value;if(value)this.pump();else{clearTimeout(this.timer);this.timer=null;}this.onChange();}
@@ -41,7 +41,7 @@
     const result=await this.request(batch.map(r=>({id:r.id,title:r.title||'',body:r.body||''})));
     if(!Array.isArray(result.items)||result.items.length!==batch.length)throw Error('批量翻译返回不完整，当前保留原文。');
     for(const r of batch){const translated=result.items.find(x=>x.id===r.id);if(!translated||typeof translated.title!=='string'||typeof translated.body!=='string'||r.body.trim()&&!translated.body.trim())throw Error('翻译内容缺失，当前保留原文。');}
-    for(const r of batch){const translated=resultItem(result,r.id),saved={source:this.source(r),result:translated};this.cache.set(r.id,saved);try{this.storage?.setItem('otto.review.zh.'+r.id,JSON.stringify(saved));}catch{}this.failed.delete(r.id);}
+    for(const r of batch){const translated=resultItem(result,r.id),saved={source:this.source(r),result:translated};this.cache.set(r.id,saved);try{this.storage?.setItem('otto.review.zh.v2.'+r.id,JSON.stringify(saved));}catch{}this.failed.delete(r.id);}
    }catch(error){
     if(error.code==='translation_rate'){this.rateLimitedUntil=Date.now()+61000;for(const r of batch)this.queue.set(r.id,r);this.timer=setTimeout(()=>{this.timer=null;this.pump();},61000);}
     else {for(const r of batch)this.failed.set(r.id,error.message||'翻译暂未成功');if(error.code==='translation_quota'||error.status===401)this.paused=error.message;}
