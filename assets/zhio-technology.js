@@ -2,7 +2,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const A = window.ZhioAnalytics;
-  const DATA_VERSION = '20261225-zhio8';
+  const DATA_VERSION = '20261225-zhio9';
   const PLAN_KEY = 'zhio-filter-plans-v1';
   const TAG_MODE_KEY = 'zhio-product-tag-display';
   const COLUMN_KEY = 'zhio-product-column-widths-v1';

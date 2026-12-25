@@ -174,9 +174,10 @@ details.multi[open]>summary:after{content:"▴"}
 .tag-bar .mark{font-style:normal;font-weight:700;margin-right:3px}
 .tag-bar.kind-neg .mark{color:#cf6a52}
 .tag-bar.kind-pos .mark{color:#43996f}
-.tag-bar.kind-neg .track i{background:linear-gradient(90deg,#e2a091,#cf6a52)}
-.tag-bar.kind-pos .track i{background:linear-gradient(90deg,#9fd0b8,#4f9c78)}
-.tag-bar.kind-score .track i,.tag-bar.kind-unknown .track i{background:linear-gradient(90deg,#cfd8e4,#aab8c8)}
+.tag-bar.kind-neg .track i,#review-tag-bars .tag-bar.kind-neg .track i{background:linear-gradient(90deg,#e2a091,#cf6a52)}
+.tag-bar.kind-pos .track i,#review-tag-bars .tag-bar.kind-pos .track i{background:linear-gradient(90deg,#9fd0b8,#4f9c78)}
+.tag-bar.kind-score .track i,#review-tag-bars .tag-bar.kind-score .track i{background:linear-gradient(90deg,#cfd8e4,#aab8c8)}
+.tag-bar.kind-unknown .track i,#review-tag-bars .tag-bar.kind-unknown .track i{background:linear-gradient(90deg,#cfd8e4,#aab8c8)}
 .tag-bar.kind-neg button{color:#8f4a3a}
 .tag-bar.kind-pos button{color:#3f7a63}
 .tag-bar.kind-score button,.tag-bar.kind-unknown button{color:#7a889b}
