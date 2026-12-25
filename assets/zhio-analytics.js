@@ -100,7 +100,129 @@
     const top = y + gap + height <= viewportHeight - edge ? y + gap : y - height - gap;
     return { left: Math.max(edge, Math.min(left, viewportWidth - width - edge)), top: Math.max(edge, Math.min(top, viewportHeight - height - edge)) };
   }
-  const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate, sellingTags, commentTags, countCommentTags, productReviewSource, sortProductRows };
+
+  /* ---- Multi-condition review scope ---- */
+  function hasText(review) { return Boolean(String(review.body || '').trim() || String(review.title || '').trim()); }
+  function starBucket(stars) { const value = Number(stars); return value <= 2 ? 'low' : value === 3 ? 'mid' : value >= 4 ? 'high' : ''; }
+  function reviewMatches(review, scope = {}) {
+    if (scope.from && (!review.date || review.date < scope.from)) return false;
+    if (scope.to && (!review.date || review.date > scope.to)) return false;
+    if (scope.stars) {
+      if (scope.stars === 'text') { if (!hasText(review)) return false; }
+      else if (scope.stars !== starBucket(review.stars)) return false;
+    }
+    if (scope.body === 'text' && !hasText(review)) return false;
+    if (scope.body === 'rating' && hasText(review)) return false;
+    if (scope.cities && scope.cities.length && !scope.cities.includes(String(review.city || '').trim() || '未提供')) return false;
+    if (scope.tags && scope.tags.length) {
+      const tags = review.reviewTags || [];
+      if (scope.tagMode === 'all' ? !scope.tags.every((tag) => tags.includes(tag)) : !scope.tags.some((tag) => tags.includes(tag))) return false;
+    }
+    return true;
+  }
+  function scopeActive(scope = {}) {
+    return Boolean(scope.from || scope.to || scope.stars || scope.body || (scope.tags && scope.tags.length) || (scope.cities && scope.cities.length));
+  }
+  function collectScoped(rows, scope = {}) {
+    const unique = new Map();
+    rows.forEach((row) => (row.reviewSamples || []).forEach((review) => {
+      if (!reviewMatches(review, scope)) return;
+      const key = review.id || JSON.stringify([review.date, review.stars, review.author, review.city, review.title, review.body]);
+      if (!unique.has(key)) unique.set(key, { ...review, row });
+    }));
+    return [...unique.values()];
+  }
+  function scopedMetrics(row, scope = {}) {
+    if (!scopeActive(scope)) {
+      return { count: row.reviewCount, rating: row.rating, sales: row.estimatedSales, revenue: row.salesAmount, scoped: false, bodies: null };
+    }
+    const reviews = collectScoped([row], scope);
+    const stars = reviews.map((review) => Number(review.stars)).filter((value) => value >= 1 && value <= 5);
+    const count = reviews.length;
+    return {
+      count,
+      rating: stars.length ? stars.reduce((sum, value) => sum + value, 0) / stars.length : null,
+      sales: count * 20,
+      revenue: row.price != null && Number.isFinite(Number(row.price)) ? count * 20 * Number(row.price) : null,
+      scoped: true,
+      bodies: reviews.filter(hasText).length
+    };
+  }
+  function aggregateByKey(reviews, unit = 'month', keyOf = (review) => review.row.id, scope = {}) {
+    const groups = new Map();
+    const collect = (review) => {
+      if (!reviewMatches(review, { from: scope.from, to: scope.to })) return null;
+      if (!review.date) return null;
+      const key = keyOf(review);
+      if (key == null) return null;
+      const period = periodKey(review.date, unit);
+      if (!groups.has(key)) groups.set(key, new Map());
+      const bucket = groups.get(key);
+      const item = bucket.get(period) || { period, reviews: 0, sales: 0, revenue: 0 };
+      item.reviews++; item.sales += 20;
+      if (review.row.price != null && Number.isFinite(Number(review.row.price))) item.revenue += 20 * Number(review.row.price);
+      bucket.set(period, item);
+      return period;
+    };
+    const periods = new Set();
+    reviews.forEach((review) => { const period = collect(review); if (period) periods.add(period); });
+    if (!periods.size) return { periods: [], series: new Map() };
+    const sorted = [...periods].sort();
+    const cursor = new Date(sorted[0] + 'T00:00:00Z');
+    const end = sorted[sorted.length - 1];
+    const timeline = [];
+    while (cursor.toISOString().slice(0, 10) <= end) {
+      timeline.push(cursor.toISOString().slice(0, 10));
+      if (unit === 'year') cursor.setUTCFullYear(cursor.getUTCFullYear() + 1);
+      else if (unit === 'month') cursor.setUTCMonth(cursor.getUTCMonth() + 1);
+      else cursor.setUTCDate(cursor.getUTCDate() + (unit === 'week' ? 7 : 1));
+    }
+    const series = new Map();
+    groups.forEach((bucket, key) => {
+      series.set(key, timeline.map((period) => bucket.get(period) || { period, reviews: 0, sales: 0, revenue: 0 }));
+    });
+    return { periods: timeline, series };
+  }
+  function cityStats(reviews) {
+    const groups = new Map();
+    reviews.forEach((review) => {
+      const city = String(review.city || '').trim() || '未提供';
+      const item = groups.get(city) || { city, count: 0, bodies: 0, low: 0, stars: 0, rated: 0, sales: 0 };
+      item.count++; item.sales += 20;
+      if (hasText(review)) item.bodies++;
+      const stars = Number(review.stars);
+      if (stars >= 1 && stars <= 5) { item.stars += stars; item.rated++; }
+      if (stars >= 1 && stars <= 2) item.low++;
+      groups.set(city, item);
+    });
+    return [...groups.values()]
+      .map((item) => ({ ...item, avg: item.rated ? item.stars / item.rated : null }))
+      .sort((a, b) => b.count - a.count || a.city.localeCompare(b.city, 'de'));
+  }
+  function starCounts(reviews) {
+    const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, unknown: 0 };
+    reviews.forEach((review) => {
+      const stars = Number(review.stars);
+      if (stars >= 1 && stars <= 5) counts[stars]++; else counts.unknown++;
+    });
+    return counts;
+  }
+  function tagStats(rows, reviews) {
+    const selling = new Map(), reviewTags = new Map();
+    rows.forEach((row) => sellingTags(row).forEach((tag) => selling.set(tag, (selling.get(tag) || 0) + 1)));
+    reviews.forEach((review) => commentTags(review).forEach((tag) => reviewTags.set(tag, (reviewTags.get(tag) || 0) + 1)));
+    const brandCount = (tag, sellingTag) => new Set(rows.filter((row) => sellingTag ? sellingTags(row).includes(tag) : (row.reviewSamples || []).some((review) => commentTags(review).includes(tag))).map((row) => row.brand).filter(Boolean)).size;
+    const medianPrice = (tag, sellingTag) => {
+      const prices = rows.filter((row) => sellingTag ? sellingTags(row).includes(tag) : (row.reviewSamples || []).some((review) => commentTags(review).includes(tag))).map((row) => Number(row.price)).filter(Number.isFinite).sort((a, b) => a - b);
+      return prices.length ? prices[Math.floor((prices.length - 1) / 2)] : null;
+    };
+    return {
+      selling: [...selling].map(([tag, count]) => ({ tag, count, type: 'selling', brands: brandCount(tag, true), median: medianPrice(tag, true), reviews: null })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh')),
+      review: [...reviewTags].map(([tag, count]) => ({ tag, count, type: 'review', brands: brandCount(tag, false), median: medianPrice(tag, false), reviews: count })).sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag, 'zh'))
+    };
+  }
+  const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate, sellingTags, commentTags, countCommentTags, productReviewSource, sortProductRows,
+    hasText, starBucket, reviewMatches, scopeActive, collectScoped, scopedMetrics, aggregateByKey, cityStats, starCounts, tagStats };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ZhioAnalytics = api;
 })(typeof window === 'undefined' ? globalThis : window);
