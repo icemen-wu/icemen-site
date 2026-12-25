@@ -211,7 +211,7 @@ details.multi[open]>summary:after{content:"▴"}
 .review-tag-row{display:flex;flex-wrap:wrap;gap:5px}
 .comment-tags{display:flex;flex-wrap:wrap;margin-top:4px}
 .product-tag-line{display:flex;flex-wrap:wrap;gap:3px;align-items:baseline;margin:2px 0}
-.product-tag-line em{font-style:normal;font-size:9px;color:#93a5ba;min-width:30px;flex:0 0 auto}
+.product-tag-line em{font-style:normal;font-size:9px;color:#93a5ba;min-width:12px;flex:0 0 auto}
 .product-tag-line.neg em{color:#b3543f}
 .product-tag-line.pos em{color:#3f8a6b}
 
@@ -262,6 +262,9 @@ details.multi[open]>summary:after{content:"▴"}
 .product-img{width:52px;height:52px;object-fit:contain;border-radius:8px;background:#f5f8fb;border:1px solid #edf1f5}
 .product-title{color:#3d587d;font-weight:600;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .product-sub{margin-top:2px;color:#9aa8bb;font-size:10px}
+.product-sub .product-code{color:#33579a;font-weight:600;text-decoration:none}
+.product-sub .product-code:hover{text-decoration:underline}
+.comment-product b{font-weight:600}
 .product-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .product-actions .inline-link{display:inline-flex;align-items:center;gap:3px;padding:2px 7px;border:1px solid #dfe8f2;border-radius:999px;background:#f6faff;color:#4d76b4;font-size:10px;font-weight:600;white-space:nowrap;cursor:pointer}
 .product-actions .inline-link:hover{background:#e9f1ff;border-color:#a9c2e4;color:#33579a}
