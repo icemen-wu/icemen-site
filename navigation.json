@@ -111,7 +111,7 @@
     },
     {
       "id": "builtin-erp-analytics",
-      "name": "数据面板",
+      "name": "数据中台面板",
       "path": "./data-panel.html",
       "view": "analytics",
       "description": "查看 ERP 销售、利润与退款分析，支持数据同步和明细下载。",
