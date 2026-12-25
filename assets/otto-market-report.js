@@ -7,7 +7,7 @@ let data=null,snapshot=null,rows=[],state=null,activeSpecs=defaultSpecs;
 let revs=[],negRevs=[],byPid=new Map(),revByPid=new Map(),recentCutoff=0,priceTert={p25:null,p75:null};
 function buildActiveSpecs(meta){const defs=Array.isArray(meta?.specDefinitions)?meta.specDefinitions:[];return defs.length?Object.fromEntries(defs.map(d=>Array.isArray(d)?[d[0],[d[1],d[2]]]:[d.key,[d.label,d.unit]])):defaultSpecs;}
 function setHTML(id,html){$(id).innerHTML=html;}
-const chipCls=t=>{const k=C.tagKind(t);return k==='negative'?'neg-chip':k==='positive'?'pos-chip':k==='score'?'score-chip':'selling-chip';};
+const chipCls=t=>{const k=C.tagKind(t);return k==='negative'?'neg-chip':k==='positive'?'pos-chip':k==='score'?'score-chip':k==='neutral'?'neutral-chip':'selling-chip';};
 function table(headers,body,cls){return `<div class="table-wrap"><table class="${cls||''}"><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${body||'<tr><td colspan="20" class="empty">暂无数据</td></tr>'}</tbody></table></div>`;}
 function statText(s){return `${num(s.links)} 条链接，${num(s.families)} 个产品家族，${num(s.brands)} 个已识别品牌，${num(s.categories)} 个细分品类。`}
 function priceBand(pr){if(!C.numeric(pr))return 'unknown';if(priceTert.p25===null)return 'sweet';if(pr<=priceTert.p25)return 'entry';if(pr>=priceTert.p75)return 'pro';return 'sweet';}

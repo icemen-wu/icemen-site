@@ -67,9 +67,9 @@
  function reviewTrend(reviews,products,period='day',metric='reviews',f={}){const groups=new Map();for(const r of reviewFilter(reviews,products,f)){const d=reviewDate(r);if(!d)continue;const key=d.slice(0,period==='year'?4:period==='month'?7:10);if(!groups.has(key))groups.set(key,{period:key,count:0,bodies:0,low:0});const g=groups.get(key);g.count++;if(r.body)g.bodies++;if(r.stars<=2)g.low++;}const points=[...groups.values()].sort((a,b)=>a.period.localeCompare(b.period));if(points.length){let d=new Date((period==='year'?points[0].period+'-01-01':period==='month'?points[0].period+'-01':points[0].period)+'T00:00:00Z'),end=points.at(-1).period;while(d.toISOString().slice(0,period==='year'?4:period==='month'?7:10)<=end){const key=d.toISOString().slice(0,period==='year'?4:period==='month'?7:10);if(!groups.has(key))groups.set(key,{period:key,count:0,bodies:0,low:0});if(period==='year')d.setUTCFullYear(d.getUTCFullYear()+1);else if(period==='month')d.setUTCMonth(d.getUTCMonth()+1);else d.setUTCDate(d.getUTCDate()+1);}}return [...groups.values()].sort((a,b)=>a.period.localeCompare(b.period)).map(g=>({...g,value:g.count*(metric==='sales'?20:1)}));}
  const reviewTopics=[
  ['刹车问题（失灵/异响/拉线过长）',/\bbrems\w*|bremszug/i],
- ['变速与传动（卡顿/跳档/链条）',/\bschalt\w*|gänge|gaenge|\bgang|kette|kettung/i],
+ ['变速与传动（卡顿/跳档/链条）',/\bschalt\w*|gänge|gaenge|\bgang|\bkette\w*|kettung/i],
  ['电机与助力（无力/故障/爬坡）',/\bmotor\w*|antrieb|unterstütz|unterstuetz|leistung|kraftentfaltung|zieht nicht|berg\w*/i],
- ['电池续航（不耐用/续航虚标）',/\bakku|batterie|reichweite|akkuleistung|acku\w*/i],
+ ['电池续航（不耐用/续航虚标）',/\bakku(?!schrauber\w*)|batterie|reichweite|akkuleistung|acku\w*/i],
  ['充电问题（充不上/充电器）',/\blad\w*|auflad\w*|ladegerät|ladegeraet/i],
  ['轮胎轮组（爆胎/漏气/后轮）',/\breifen|pneu|hinterrad|vorderrad/i],
  ['车架与折叠机构（开裂/松动/异响）',/\brahmen|klapp\w*|bruch|riss|wackel\w*|locker\w*|knarr\w*|quietsch\w*/i],
@@ -112,26 +112,32 @@
   const hasText=[r.title,r.body].some(v=>typeof v==='string'&&v.trim());
   if(!hasText)return [{label:'只评分无评论',kind:'score',topic:'只评分无评论',neutral:'只评分无评论',evidence:''}];
   return (r.insights||reviewInsights(r)).map(ins=>{
-   const negative=ins.sentiment==='负面表述',kind=negative?'negative':'positive';
+   const kind=ins.sentiment==='负面表述'?'negative':ins.sentiment==='正面表述'?'positive':'neutral';
    const neutral=neutralTopic[ins.topic]||ins.topic;
-   const topicName=negative?ins.topic:neutral;
-   return {label:(negative?'差评·':'好评·')+topicName,kind,topic:ins.topic,neutral,evidence:ins.evidence};
+   const topicName=kind==='negative'?ins.topic:neutral;
+   const prefix=kind==='negative'?'差评·':kind==='positive'?'好评·':'';
+   return {label:prefix+topicName,kind,topic:ins.topic,neutral,evidence:ins.evidence};
   });
  }
  const bikeSpecific=new Set(['刹车问题（失灵/异响/拉线过长）','变速与传动（卡顿/跳档/链条）','电机与助力（无力/故障/爬坡）','电池续航（不耐用/续航虚标）','充电问题（充不上/充电器）','轮胎轮组（爆胎/漏气/后轮）','车架与折叠机构（开裂/松动/异响）','骑行舒适（座椅/姿态/硌腿）','防水与耐用性（进水/易损坏）']);
  const commonTopics=reviewTopics.filter(([t])=>!bikeSpecific.has(t));
  function reviewInsights(r){const text=[r.title,r.body].filter(Boolean).join('. ');if(!text)return [];const topics=r.marketCategory==='boxspring'?[...bedReviewTopics,...commonTopics]:reviewTopics.map(([t,rx])=>[t,rx]);const clauses=text.split(/(?<=[.!?;,])\s+|\b(?:aber|jedoch|allerdings)\b/i);return topics.filter(([,rx])=>rx.test(text)).map(([topic,rx])=>{const evidence=clauses.find(c=>rx.test(c))||text;
-  const qualified=evidence.replace(/nicht\s+(?:nur|sogar|schlecht)|(?:kein(?:e|en|er|es)?|ohne)\s+(?:Problem|Peoblem)e?|problemlos/ig,'');
-  const strongNegative=/defekt|kaputt|schlecht|enttäusch|mangel|problem|rost|bruch|riss|undicht|nass|feucht|reklam\w*|retour\w*|unzufrieden|macken|wackel\w*|locker\w*|knarr\w*|quietsch\w*|kippt\w*|funktioniert\s+nicht|nicht\s+richtig|geht\s+nicht|nicht\s+funktioniert|nicht\s+verstellbar|öffnet sich selbst|kein\s+Bremslicht|nicht\s+so\s+toll|nich\s+so\s+toll|nicht\s+annähernd|zu\s+viel|zu\s+teuer/i.test(qualified);
+  const stripped=evidence
+   .replace(/(?:klappern|klappert|wackeln|wackelt|wackel\w*|quietscht?|quietsch\w*|knarrt?|knarren|schleift?)\b[\w\s,]{0,24}(?:nicht|nichts|nie|kein\w*)/ig,' ')
+   .replace(/\b(?:falls|wenn|wenn\s+mal|doch\s+mal)\b[^.,;!?]{0,60}/ig,' ')
+   .replace(/\b(?:kein(?:e|en|er|es)?|keine|nicht|nichts|ohne|nie|niemals|weder)\b[^.,;!?]{0,80}/ig,' ');
+  const strongNegRe=/defekt|kaputt|schlecht|enttäusch\w*|mangelhaft|mängel\w*|schaden\w*|schrott\w*|mist\w*|rost|bruch|riss|undicht|nass|feucht|unzufrieden\w*|wackel\w*|knarr\w*|quietsch\w*|klappert?|klappern|kippt\w*|funktioniert\s+nicht|nicht\s+richtig|geht\s+nicht|nicht\s+funktioniert|nicht\s+verstellbar|öffnet sich selbst|kein\s+Bremslicht|nicht\s+so\s+toll|nich\s+so\s+toll|nicht\s+annähernd|zu\s+viel|zu\s+teuer|stimmt\s+nicht|stimmt\s+nich\b|entspricht\s+nicht|erwartungen\s+nicht|heiß\w*|metallisch\w*|miserabel|schande\w*|durchgebogen|verbogen|bricht\w*|nicht\s+haltbar|probleme\s+gemacht|probleme\s+gehabt|problem\w*\s+(mit|beim|bei|ist|war)/i;
+  const processNeg=/reklam\w*|retour\w*|rücksend\w*|rückerstatt\w*|verweigert/.test(stripped)&&!/schnell|geholfen|antwort\w*|tolle|super|gut|zufrieden|tadellos|hilfreich|reagiert\w*|problemlos|unproblematisch/i.test(stripped);
+  const strongNegative=strongNegRe.test(stripped)||processNeg;
   const positiveRe=/gut|super|toll|perfekt|bequem|zufrieden|sanft|weich|ruhig|stabil|wertig|klasse|top|zuverlässig|gleichmäßig|empfehl\w*|überzeug\w*|hervorrag\w*|problemlos|schön|günstig|schnell|pünktlich|(?:kein(?:e)?|ohne)\s+Probleme?/i;
-  const positiveHit=positiveRe.test(evidence),starOk=Number(r.stars)>=4&&!strongNegative;
+  const positiveHit=positiveRe.test(stripped),starOk=Number(r.stars)>=4&&!strongNegative;
   const negative=strongNegative,positive=!negative&&(positiveHit||starOk),explicit=!negative&&/gekauft.{0,55}(?:weil|wegen)|(?:wegen|aufgrund).{0,65}gekauft|kaufgrund|entscheidend/i.test(evidence);return {topic,label:'评论关注·'+topic,reason:positive?'评论认可·'+topic:explicit?'评论购买理由·'+topic:'',sentiment:negative?'负面表述':positive?'正面表述':'中性/待判断',evidence,id:r.id,date:reviewDate(r)};});}
  function enrichReviewTags(products,reviews,f={}){const byId=new Map();for(const r of reviewFilter(reviews,products,f))for(const id of r.targetIds){if(!byId.has(id))byId.set(id,[]);byId.get(id).push(r);}return products.map(p=>{const tags=(p.baseTags||p.tags).filter(t=>!t.reviewDerived).map(t=>({...t})),map=new Map();for(const r of byId.get(p.productId)||[])for(const insight of r.insights||reviewInsights(r))for(const label of [insight.label,insight.reason].filter(Boolean)){if(!map.has(label))map.set(label,{label,basis:label.startsWith('评论关注')?'实际评论主题；提及不代表认可或购买原因':'评论原文正面表述/明确原因，规则识别待人工复核',evidence:insight.evidence,reviewDerived:true,count:0,reviewIds:[]});const t=map.get(label);t.count++;t.reviewIds.push(r.id);}return {...p,baseTags:p.baseTags||p.tags.filter(t=>!t.reviewDerived),tags:[...tags,...map.values()]};});}
 
  // Display tags represent topics once, regardless of sentiment. Legacy tags remain readable.
  const isReviewTag=label=>/^评论(?:标签|关注|认可|购买理由)·|^(?:好评|差评)·/.test(label)||String(label||'').endsWith('只评分无评论');
  const tagLabel=label=>String(label||'').replace(/^(?:评论(?:标签|关注|认可|购买理由)|好评|差评)·/,'');
- const tagKind=tag=>{const l=tag?.label||'';if(/^差评·/.test(l))return 'negative';if(/^好评·/.test(l))return 'positive';if(l.endsWith('只评分无评论'))return 'score';return tag?.reviewDerived?'positive':'selling';};
+ const tagKind=tag=>{const l=tag?.label||'';if(/^差评·/.test(l))return 'negative';if(/^好评·/.test(l))return 'positive';if(l.endsWith('只评分无评论'))return 'score';return tag?.reviewDerived?'neutral':'selling';};
  const reviewLabelCache=new WeakMap();
  function reviewLabels(r){
   const hit=reviewLabelCache.get(r);if(hit&&hit.title===r.title&&hit.body===r.body&&hit.marketCategory===r.marketCategory)return hit.labels;
@@ -164,7 +170,7 @@
     const t=map.get(label);t.count++;t.reviewIds.push(r.id);
    };
    for(const r of byId.get(p.productId)||[])for(const e of reviewSentimentEntries(r)){
-    const basis=e.kind==='negative'?`中差评指出的问题：${e.topic}；以评论原文为准，规则识别待人工复核`:`好评/中性提及：${e.neutral}；提及不等于购买原因`;
+    const basis=e.kind==='negative'?`中差评指出的问题：${e.topic}；以评论原文为准，规则识别待人工复核`:e.kind==='positive'?`好评认可：${e.neutral}；以评论原文为准`:`中性提及：${e.neutral}；提及不等于购买原因`;
     add(e.label,e.kind,basis,e.evidence,r);
    }
    return {...p,baseTags,tags:[...baseTags,...map.values()]};
