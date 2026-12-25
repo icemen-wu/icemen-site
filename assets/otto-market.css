@@ -33,22 +33,33 @@ header{position:sticky;top:0;z-index:40}
 .column-sort span{font-size:13px;line-height:1;min-width:12px;color:var(--blue)}
 
 
-/* Product table layout: keep columns balanced and readable at desktop widths. */
-.product-table{table-layout:fixed;min-width:1120px}
-.product-table th:nth-child(1),.product-table td:nth-child(1){width:24%;min-width:0;max-width:none}
-.product-table th:nth-child(2),.product-table td:nth-child(2){width:13%;min-width:0}
-.product-table th:nth-child(3),.product-table td:nth-child(3){width:14%;min-width:0}
-.product-table th:nth-child(4),.product-table td:nth-child(4){width:11%;min-width:0}
-.product-table th:nth-child(5),.product-table td:nth-child(5){width:9%;min-width:0}
-.product-table th:nth-child(6),.product-table td:nth-child(6){width:10%;min-width:0}
-.product-table th:nth-child(7),.product-table td:nth-child(7){width:19%;min-width:0;max-width:none}
-.product-table td:nth-child(n+3):nth-child(-n+6){white-space:normal;overflow-wrap:anywhere}
-.product-table td:nth-child(3) .product-sub,.product-table td:nth-child(4) .product-sub,.product-table td:nth-child(5) .product-sub{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
-.product-table td{padding:9px 8px}
-.product-table .product-main{gap:9px}
-.product-table .thumb,.product-table .missing-image{width:72px;height:64px}
-.product-table .missing-image{font-size:10px;text-align:center;padding:4px}
-@media(max-width:760px){.product-table{min-width:1060px}}
+/* Product explorer: 13-column detail table, horizontal scroll + draggable column widths. */
+.products-wrap{position:relative;max-height:calc(100vh - 250px);min-height:420px;scrollbar-width:thin}
+.products-wrap::-webkit-scrollbar{height:10px}
+.products-wrap::-webkit-scrollbar-thumb{background:#c9d8ea;border-radius:6px}
+.product-table{table-layout:fixed;min-width:1180px}
+.product-table th{position:sticky;top:0;z-index:3;background:#f8faff;font-size:10px}
+.product-table td{padding:9px 8px;overflow-wrap:anywhere}
+.product-table th:nth-child(1),.product-table td:nth-child(1){position:sticky;left:0;z-index:2;background:#fff}
+.product-table th:nth-child(1){background:#f8faff;z-index:4}
+.product-table th:nth-child(2),.product-table td:nth-child(2){position:sticky;left:64px;z-index:2;background:#fff;box-shadow:8px 0 10px -8px rgba(80,110,150,.22)}
+.product-table th:nth-child(2){background:#f8faff;z-index:4}
+.product-table tbody tr:hover td:nth-child(1),.product-table tbody tr:hover td:nth-child(2){background:#fbfdff}
+.products-scroll-hint{display:flex;align-items:center;gap:8px;margin:0 0 6px;color:#8b9cb3;font-size:10px}
+.products-scroll-hint b{color:#5c7fd1;font-weight:650}
+.product-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.product-actions button{border:1px solid #dfe8f2;border-radius:999px;background:#f6faff;color:#4d76b4;font-size:10px;font-weight:600;padding:2px 9px;white-space:nowrap;cursor:pointer}
+.product-actions button:hover{background:#e9f1ff;border-color:#a9c2e4;color:#33579a}
+.review-entry{display:block;color:#5277ba;font-size:10px;font-weight:650;text-align:left;padding:0 0 6px;border:0;background:none;cursor:pointer}
+.review-entry:hover{text-decoration:underline}
+.product-spec{font-size:10px;color:#617a9a;line-height:1.55;margin-top:3px}
+.product-spec.selling-points{color:#8a651f}
+.source-link{color:#6484bd;font-size:11px;white-space:nowrap}
+.column-resizer{position:absolute;right:-1px;top:0;bottom:0;width:9px;cursor:col-resize;touch-action:none;z-index:4}
+.column-resizer:after{content:"";position:absolute;right:4px;top:22%;height:56%;width:2px;background:#d4dfec}
+.column-resizer:hover:after,.column-resizer:focus:after{background:#6484d4;width:3px}
+.resizing-columns,.resizing-columns *{cursor:col-resize!important;user-select:none!important}
+@media(max-width:760px){.products-wrap{max-height:none}.product-table{min-width:1060px}}
 
 /* One aligned panel for category selection and collection coverage. */
 .market-summary{max-width:1640px;margin:0 auto;padding:0 30px 18px}
@@ -62,3 +73,9 @@ header{position:sticky;top:0;z-index:40}
 @media(min-width:1800px){.market-summary{max-width:1760px}}
 @media(max-width:1250px){.market-summary{padding:0 20px 15px}}
 @media(max-width:760px){.market-summary{padding:0 12px 14px}.coverage-panel{padding:14px}.coverage-heading{gap:10px;margin-bottom:12px}.coverage-cards{grid-template-columns:1fr;gap:10px}}
+
+/* Reset legacy fixed column widths for the 13-column explorer; widths come from the colgroup above. */
+.product-table{min-width:1180px}
+.product-table td:nth-child(1),.product-table td:nth-child(2),.product-table td:nth-child(4),.product-table td:last-child{min-width:0;max-width:none}
+.product-table td:nth-child(n+3):nth-child(-n+6){white-space:normal}
+.product-table .product-sub{white-space:normal;overflow-wrap:anywhere}
