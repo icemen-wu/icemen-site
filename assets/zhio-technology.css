@@ -39,6 +39,11 @@ input,select{min-width:0}
 
 /* 布局 */
 .layout{display:grid;grid-template-columns:296px minmax(0,1fr);gap:18px;align-items:start}
+.layout.filters-hidden{grid-template-columns:40px minmax(0,1fr);gap:10px}
+.layout.filters-hidden #filters-panel{display:none}
+.filters-show{position:sticky;top:84px;align-self:start;writing-mode:vertical-rl;text-orientation:mixed;letter-spacing:2px;padding:14px 8px;border:1px solid #d7e3f1;border-radius:9px;background:#fff;color:#4d76b4;font-size:11px;font-weight:650;line-height:1;box-shadow:0 2px 8px rgba(70,100,140,.12);cursor:pointer}
+.filters-show:hover{background:#eef4ff;border-color:#a9c2e4;color:#33579a}
+.filters-toggle[data-mode="rail"]{white-space:nowrap}
 .filters{position:sticky;top:84px;max-height:calc(100vh - 100px);overflow:auto;padding:16px 16px 14px;scrollbar-width:thin}
 .filter-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .filter-head h2{margin:0;font-size:16px;color:#3b5274;font-weight:650}

@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
   <meta name="description" content="致欧科技 OTTO 大板块专题分析：12 个大板块、4 个品牌、145 个细分类的链接、价格、评论、卖点与评论标签，支持多选模糊筛选、趋势对比、城市排名与明细导出。">
   <title>致欧科技 · OTTO 大板块专题分析</title>
-  <link rel="icon" href="./assets/favicon-otto.svg"><link rel="stylesheet" href="./assets/zhio-technology.css?v=20261225-zhio6">
+  <link rel="icon" href="./assets/favicon-otto.svg"><link rel="stylesheet" href="./assets/zhio-technology.css?v=20261225-zhio7">
 </head>
 <body>
 <header class="topbar"><a class="brand" href="./#tools">I <span>ICEMEN <small>数据面板</small></span></a><div class="top-actions"><span class="source-pill">OTTO · 专题研究</span><a href="./#tools">返回工作台 ↗</a></div></header>
@@ -19,7 +19,7 @@
   <div id="module-switcher" class="category-switcher" role="group" aria-label="按大板块快速切换"></div>
   <div class="layout">
     <aside class="filters panel" id="filters-panel" aria-label="筛选条件">
-      <div class="filter-head"><div><p class="eyebrow">FILTERS</p><h2>筛选链接</h2></div><button id="filters-toggle" type="button" class="filters-toggle" aria-expanded="true">收起</button></div>
+      <div class="filter-head"><div><p class="eyebrow">FILTERS</p><h2>筛选链接</h2></div><button id="filters-toggle" type="button" class="filters-toggle" data-mode="rail" aria-expanded="true" title="收起左侧筛选栏，内容区铺满">◀ 收起筛选栏</button></div>
       <div class="filter-body" id="filter-body">
         <label>关键词<input id="query" type="search" placeholder="品牌、标题、ID、卖点、参数…"></label>
         <label>商品编号 / 编号关键词<input id="codes" type="search" placeholder="如 ZO0002；空格或逗号分隔多个"></label>
@@ -44,6 +44,7 @@
         <p class="muted tiny">预估销量 = 评论数 × 20，预估销售额 = 预估销量 × 标价；评论日期或标签生效时，评论数、评分、销量与销售额按筛选内已采集评论重算；缺失值保留为空、不作 0。</p>
       </div>
     </aside>
+    <button id="filters-show" type="button" class="filters-show" hidden aria-controls="filters-panel" aria-expanded="false" title="展开左侧筛选栏">筛选 ▸</button>
     <div class="content">
       <div id="active-product-filters" class="active-filters filter-status-bar" aria-label="当前生效筛选条件"></div>
       <section id="kpis" class="kpis"></section>
@@ -111,7 +112,7 @@
   </div>
   <footer class="footer"><details><summary>数据范围与口径说明</summary><p>数据来自《致欧_OTTO大板块专题分析_2026-11-09.xlsx》及同目录已验证的评分/评论数补采结果。工作簿数据快照为 2026-11-06，分析与首图嵌入完成于 2026-11-09。本面板保留 12 个大板块、1,147 条唯一产品链接及源表中的中文分析字段；公开评论数和评分以最近核验的页面值为准，缺失项显示“待补”。日期、星级、城市或评论标签生效时，明细数值改用筛选内已采集记录计算；评分为筛选评论星级的平均值。每个有评论的链接展示已采集的历史评论正文、日期、星级和标签；预估销量按公开评论数 × 20 计算，销售额按预估销量 × 页面标价 EUR 计算，均是统一估算口径，不代表真实订单。页面不自动改写源表历史值。</p></details><span id="coverage-note"></span></footer>
 </main>
-<script src="./assets/zhio-analytics.js?v=20261225-zhio6" defer></script>
-<script src="./assets/zhio-technology.js?v=20261225-zhio6" defer></script>
+<script src="./assets/zhio-analytics.js?v=20261225-zhio7" defer></script>
+<script src="./assets/zhio-technology.js?v=20261225-zhio7" defer></script>
 </body>
 </html>

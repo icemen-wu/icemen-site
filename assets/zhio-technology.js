@@ -2,10 +2,11 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const A = window.ZhioAnalytics;
-  const DATA_VERSION = '20261225-zhio6';
+  const DATA_VERSION = '20261225-zhio7';
   const PLAN_KEY = 'zhio-filter-plans-v1';
   const TAG_MODE_KEY = 'zhio-product-tag-display';
   const COLUMN_KEY = 'zhio-product-column-widths-v1';
+  const RAIL_KEY = 'zhio-filter-rail-v1';
 
   const state = {
     data: null, rows: [], reviews: [], reviewsReady: false,
@@ -1034,12 +1035,28 @@
     $('plan-save').addEventListener('click', savePlan);
     $('plan-load').addEventListener('click', loadPlan);
     $('plan-delete').addEventListener('click', deletePlan);
+    const railHidden = () => document.querySelector('.layout').classList.contains('filters-hidden');
+    const setRail = (hidden, persist = true) => {
+      document.querySelector('.layout').classList.toggle('filters-hidden', hidden);
+      const show = $('filters-show');
+      show.hidden = !hidden;
+      show.setAttribute('aria-expanded', String(!hidden));
+      $('filters-toggle').setAttribute('aria-expanded', String(!hidden));
+      if (!hidden) $('filters-panel').scrollTop = 0;
+      if (persist) { try { localStorage.setItem(RAIL_KEY, hidden ? 'hidden' : 'shown'); } catch (_) { /* ignore */ } }
+    };
     $('filters-toggle').addEventListener('click', () => {
-      const body = $('filter-body');
-      const collapsed = body.classList.toggle('collapsed');
-      $('filters-toggle').textContent = collapsed ? '展开' : '收起';
-      $('filters-toggle').setAttribute('aria-expanded', String(!collapsed));
+      if (window.matchMedia && window.matchMedia('(max-width:780px)').matches) {
+        const body = $('filter-body');
+        const collapsed = body.classList.toggle('collapsed');
+        $('filters-toggle').textContent = collapsed ? '展开' : '收起';
+        $('filters-toggle').setAttribute('aria-expanded', String(!collapsed));
+        return;
+      }
+      setRail(!railHidden());
     });
+    $('filters-show').addEventListener('click', () => setRail(false));
+    try { if (localStorage.getItem(RAIL_KEY) === 'hidden') setRail(true, false); } catch (_) { /* ignore */ }
     if (window.matchMedia && window.matchMedia('(max-width:780px)').matches) {
       $('filter-body').classList.add('collapsed');
       $('filters-toggle').textContent = '展开';
