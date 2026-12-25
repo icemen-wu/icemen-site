@@ -2,7 +2,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const A = window.ZhioAnalytics;
-  const DATA_VERSION = '20261225-zhio9';
+  const DATA_VERSION = '20261225-zhio10';
   const PLAN_KEY = 'zhio-filter-plans-v1';
   const TAG_MODE_KEY = 'zhio-product-tag-display';
   const COLUMN_KEY = 'zhio-product-column-widths-v1';
@@ -478,9 +478,10 @@
     const order = tagOrderMap();
     const byOrder = (list, sequence, selected) => {
       const rank = (item) => { const index = sequence.indexOf(item.tag); return index < 0 ? 9999 : index; };
+      const generic = (item) => (A.displayTag(item.tag) === A.aspectTopic(item.tag) ? 1 : 0);
       return [...list].sort((a, b) => {
         const pa = selected.includes(a.tag) ? 0 : 1, pb = selected.includes(b.tag) ? 0 : 1;
-        return pa - pb || rank(a) - rank(b);
+        return pa - pb || generic(a) - generic(b) || rank(a) - rank(b);
       });
     };
     const kindOf = (item) => (item.type === 'selling' ? 'selling' : item.kind || 'unknown');
@@ -503,8 +504,8 @@
       return `<section class="tag-group kind-${kind}"><h4 class="tag-sub kind-${kind}">${title}<span>${list.length} 个 · ${fmtNum(total)} 条次 · ${groupScope}${note ? ` · ${note}` : ''}</span></h4>${list.map((item) => barHtml(item, state.reviews.length, total)).join('')}</section>`;
     };
     $('review-tag-bars').innerHTML = [
-      section('中差评标签', byOrder(neg, order.reviewTag, modalReview), '1–2 星为主', 'neg', '分母为中差评条次'),
-      section('好评标签', byOrder(pos, order.reviewTag, modalReview), '好评与中性提及', 'pos', '分母为好评条次'),
+      section('中差评标签', byOrder(neg, order.reviewTag, modalReview), '具体到部件与故障现象', 'neg', '分母为中差评条次'),
+      section('好评标签', byOrder(pos, order.reviewTag, modalReview), '具体到优点', 'pos', '分母为好评条次'),
       section('只评分无评论', byOrder(rest.filter((item) => item.tag === '只评分无评论'), order.reviewTag, modalReview), '', 'score', '分母为全部评论'),
       section('未归类主题', byOrder(rest.filter((item) => item.tag !== '只评分无评论'), order.reviewTag, modalReview), '有文字但未命中主题', 'unknown', '分母为全部评论')
     ].join('') || '<p class="muted">当前范围暂无评论标签。</p>';
@@ -513,7 +514,7 @@
       ...stats.selling.map((item) => ({ ...item, type: '卖点', denominator: rows.length })),
       ...stats.review.map((item) => ({ ...item, type: '评论', denominator: state.reviews.length }))
     ].sort((a, b) => b.count - a.count || zhSort(a.tag, b.tag));
-    $('tag-table').innerHTML = all.map((item) => `<tr><td><button type="button" class="category-link kind-${kindOf(item)}" data-tag-scope="${item.type === '卖点' ? 'selling' : 'reviewTag'}" data-tag-value="${escapeHtml(item.tag)}" title="${escapeHtml(item.tag)}">${escapeHtml(A.displayTag(item.tag))}</button></td><td>${typeLabel[kindOf(item)] || '评论'}</td><td class="num">${fmtNum(item.count)}</td><td class="num">${pct(item.count, item.denominator)}</td><td class="num">${fmtNum(item.brands)}</td><td class="num">${money(item.median)}</td><td class="num">${item.reviews == null ? '—' : fmtNum(item.reviews)}</td><td class="num">${item.lowShare == null ? '—' : pct(item.low, item.count)}</td><td class="num">${item.kind === 'neg' && item.defects?.length ? item.defects.map(escapeHtml).join(' / ') : '—'}</td></tr>`).join('') || '<tr><td colspan="9" class="table-empty">当前筛选没有标签。</td></tr>';
+    $('tag-table').innerHTML = all.map((item) => `<tr><td><button type="button" class="category-link kind-${kindOf(item)}" data-tag-scope="${item.type === '卖点' ? 'selling' : 'reviewTag'}" data-tag-value="${escapeHtml(item.tag)}" title="${escapeHtml(item.tag)}">${escapeHtml(A.displayTag(item.tag))}</button></td><td>${typeLabel[kindOf(item)] || '评论'}</td><td>${item.topic ? escapeHtml(item.topic) : '—'}</td><td class="num">${fmtNum(item.count)}</td><td class="num">${pct(item.count, item.denominator)}</td><td class="num">${fmtNum(item.brands)}</td><td class="num">${money(item.median)}</td><td class="num">${item.reviews == null ? '—' : fmtNum(item.reviews)}</td><td class="num">${item.lowShare == null ? '—' : pct(item.low, item.count)}</td><td class="num">${item.kind === 'neg' && item.defects?.length && A.displayTag(item.tag) === item.topic ? item.defects.map(escapeHtml).join(' / ') : '—'}</td></tr>`).join('') || '<tr><td colspan="10" class="table-empty">当前筛选没有标签。</td></tr>';
   }
 
   /* ---------------- trend ---------------- */

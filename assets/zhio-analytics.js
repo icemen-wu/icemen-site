@@ -40,12 +40,13 @@
     ['售后与客服', /service|kundendienst|reklam|retour|rücksend|ruecksend|garantie|ersatz|kontakt|antwort/i],
     ['气味与材质安全', /geruch|riecht|gestank|chemisch|schadstoff|giftig|ausdünst/i]
   ];
-  const NEGATIVE_PATTERN = /\b(?:schlecht\w*|defekt|kaputt|enttäusch\w*|problem\w*|mangel\w*|mängel|macken|fehler\w*|fehlproduktion\w*|zu teuer|leider|bricht|gerissen|rost\w*|kratzer\w*|zerkratzt|verschrammt|verzogen|verbogen|eingedellt|dell\w*|abgeplatzt|verzerrt|falsch\w*|wackel\w*|quietsch\w*|knarr\w*|klemmt|fehlt|fehlende|stinkt|riecht (?:stark|unangenehm|chemisch)|fleck\w*|unzufrieden|unding|schadhaft|schief|hohl\w*|instabil)\b|\bnicht\s+(?:gut|schön|schick|stabil|zufrieden|empfehlenswert|empfehlen|in Ordnung|ok)\b/i;
+  const NEGATIVE_PATTERN = /\b(?:schlecht\w*|defekt|kaputt|enttäusch\w*|problem\w*|mangel\w*|mängel|macken|fehler\w*|fehlproduktion\w*|zu teuer|bricht|gerissen|rost\w*|kratzer\w*|zerkratzt|verschrammt|verzogen|verbogen|eingedellt|dell\w*|abgeplatzt|verzerrt|falsch\w*|wackel\w*|quietsch\w*|knarr\w*|klemmt|fehlt|fehlende|stinkt|riecht (?:stark|unangenehm|chemisch)|fleck\w*|unzufrieden|unding|schadhaft|schief|hohl\w*|instabil)\b|\bnicht\s+(?:gut|schön|schick|stabil|zufrieden|empfehlenswert|empfehlen|in Ordnung|ok)\b/i;
   const POSITIVE_PATTERN = /\b(?:gut|sehr gut|super|toll|perfekt|schön|zufrieden|empfehl\w*|stabil|robust|praktisch|einfach|prima|top|klasse)\b/i;
   const DEFECT_TOKEN = 'wackel\\w*|quietsch\\w*|knarr\\w*|klemmt|rost\\w*|kratzer\\w*|zerkratzt|defekt|kaputt|problem\\w*|mängel|mangel\\w*|macken|fehler|bricht|gerissen|verzogen|verbogen|fleck\\w*|stinkt';
   const NEGATION_TOKEN = 'nicht|nichts|kein(?:e|en|er|es|em)?|ohne';
   function stripNegations(text) {
     return text
+      .replace(/rostfrei|rostet nicht|kein(?:e)? rost/gi, ' ')
       .replace(/(?:kein(?:e|en|er|es)?|ohne)\s+(?:Problem\w*|Macken|Mängel|Fehler|Kratzer)/gi, ' ')
       .replace(/problemlos/gi, ' ')
       .replace(/nicht\s+(?:nur|schlecht)/gi, ' ')
@@ -69,21 +70,152 @@
     });
     return hits;
   }
+  /* 具体点标签：把 13 个主题再落到「哪里好 / 哪里不好」，差评指到部件与故障现象，好评指到具体优点
+     字段：[所属主题, kind, 标签名, 德语匹配正则] */
+  const NEG_PREFIX = '中差评·';
+  const POS_PREFIX = '好评·';
+  const REVIEW_ASPECTS = [
+    ['质量与耐用', 'neg', '表面凹凸不平', /oberfläche[^.!?]{0,16}(?:uneben|rau|fleckig)|platte[^.!?]{0,16}(?:uneben|durchgebogen|wellt)|hohles holz|innen hohl/i],
+    ['质量与耐用', 'neg', '卡扣锁不住', /rastet nicht|einrasten[^.!?]{0,12}(?:nicht|nicht richtig)|klickt nicht|arretier\w*[^.!?]{0,12}(?:nicht|defekt)/i],
+    ['质量与耐用', 'neg', '部件配合不上', /passt nicht (?:zusammen|zueinander|ineinander)|stangen? passen nicht|zwischenteile?[^.!?]{0,16}zu kurz|zu kurz[^.!?]{0,12}(?:teil|stange|platte)|fehlstellung/i],
+    ['质量与耐用', 'neg', '用不久就坏', /nach (?:kurzer|einiger) zeit|nach \w+ monaten?[^.!?]{0,20}(?:kaputt|defekt|gebrochen)|hält nicht lange|nicht langlebig|qualität[^.!?]{0,20}(?:schlecht|mangelhaft|enttäuschend)/i],
+    ['质量与耐用', 'neg', '漆面划痕', /kratzer|zerkratzt|verschrammt|abgeplatzt|abblätter|lackschaden|lack (?:ab|weg)/i],
+    ['质量与耐用', 'neg', '板材变形开裂', /verzogen|verbogen|gerissen|reißt|\briss\b|aufgequollen|wellt sich/i],
+    ['质量与耐用', 'neg', '焊点开裂', /schwei(?:ß|ss)naht|schwei(?:ß|ss)stelle|naht aufgeplatzt|ausgebrochen/i],
+    ['质量与耐用', 'neg', '断裂散架', /gebrochen|bruch|bricht|auseinandergefallen|auseinander gefallen/i],
+    ['质量与耐用', 'neg', '螺丝松动', /schrauben? (?:locker|lose|gehen auf|lösen)|lockert sich|löst sich|wackelt.*schraube/i],
+    ['质量与耐用', 'neg', '生锈', /rost\w*|verrostet/i],
+    ['质量与耐用', 'neg', '承重虚标', /belastbar.*nicht|hält (?:das )?gewicht nicht|tragkraft.*nicht|durchgebogen|durchgesessen/i],
+    ['材质与做工', 'neg', '板材太薄', /zu dünn|dünnes (?:blech|material|holz)|labberig|wabbelig/i],
+    ['材质与做工', 'neg', '毛刺与锐边', /splitter\w*|\bgrat\b|scharfe kante|kantig.*scharf|unsauber verarbeitet/i],
+    ['材质与做工', 'neg', '塑料感廉价', /plastik(?:ig)?|billig verarbeitet|wirkt billig|sieht billig aus/i],
+    ['材质与做工', 'neg', '接缝与做工粗糙', /nähte?[^.!?]{0,16}(?:schief|unsauber|offen)|verarbeitung[^.!?]{0,20}(?:schlecht|unsauber|mangelhaft)|spaltmaß|unge­nau verarbeitet/i],
+    ['安装与说明', 'neg', '缺件少螺丝', /fehlende? (?:teile|schrauben|dübel)|teile? fehlt|nicht (?:alle )?teile|schrauben fehlen|zu wenig schrauben/i],
+    ['安装与说明', 'neg', '孔位不对', /bohrung\w*[^.!?]{0,24}(?:falsch|nicht|zu)|löcher (?:passen|falsch|nicht|zu klein)|vorgebohrt.*(?:falsch|nicht)|löcher nicht/i],
+    ['安装与说明', 'neg', '说明书不清', /anleitung\w*[^.!?]{0,24}(?:schlecht|unklar|unverständlich|falsch|fehlt)|keine anleitung|anleitung nur (?:auf )?englisch/i],
+    ['安装与说明', 'neg', '安装耗时费力', /stunden[^.!?]{0,16}(?:gebraucht|gedauert)|ewig(?:e)? (?:gedauert|gebraucht)|aufbau[^.!?]{0,16}(?:katastrophe|albtraum)|sehr kompliziert|fummelig|(?:echt|total|richtig) nervig|zu schwer[^.!?]{0,12}(?:aufzubauen|zu montieren)/i],
+    ['安装与说明', 'neg', '零件多且乱', /(?:zig|viele|unzählige) einzelteile|teile[^.!?]{0,16}(?:durcheinander|nicht nummeriert|unübersichtlich)/i],
+    ['安装与说明', 'neg', '需自备工具', /(?:bohrmaschine|akkuschrauber|bohrer)[^.!?]{0,20}(?:nötig|benötigt|erforderlich)|werkzeug[^.!?]{0,16}(?:nicht dabei|fehlt|musste)/i],
+    ['安装与说明', 'neg', '需两人安装', /(?:nur|kaum) (?:zu )?zweit|nur mit (?:zwei|2) personen|zweite person[^.!?]{0,16}(?:nötig|erforderlich)|zu zweit[^.!?]{0,12}(?:aufbauen|montieren) müssen/i],
+    ['安装与说明', 'neg', '组装后缝隙大', /zwischenräume|spalt[^.!?]{0,12}(?:groß|sichtbar)|spaltmaße/i],
+    ['尺寸与空间', 'neg', '尺寸与页面不符', /größer als|kleiner als|entspricht nicht|nicht wie angegeben|maße stimmen nicht|passt nicht/i],
+    ['尺寸与空间', 'neg', '占地过大放不下', /zu (?:groß|breit|tief|hoch) für|passt nicht (?:in|durch|unter)|nimmt viel platz weg/i],
+    ['外观与设计', 'neg', '实物与图片不符', /anders (?:als|wie) (?:auf|abgebildet|beschrieben)|nicht wie auf dem bild|bild[^.!?]{0,16}(?:weicht|anders)|farbe[^.!?]{0,16}(?:weicht|anders|stimmt nicht)/i],
+    ['外观与设计', 'neg', '色差明显', /andere farbe|farbe nicht wie|farbe (?:ist )?(?:grau|beige) statt/i],
+    ['外观与设计', 'neg', '磕碰凹陷', /dellen|eingedellt|beule|stoßkante/i],
+    ['价格与性价比', 'neg', '价格偏高', /zu teuer|überteuert|preis nicht wert|für den preis (?:zu|wenig)|kein gutes preis|preis[- ]?leistung[^.!?]{0,16}(?:schlecht|stimmt nicht)/i],
+    ['物流与包装', 'neg', '包装破损', /verpackung[^.!?]{0,20}(?:beschädigt|kaputt|offen|zerrissen)|beschädigt angekommen|transportschaden/i],
+    ['物流与包装', 'neg', '包装太简陋', /schlecht verpackt|nur in (?:einer|1) (?:karton|folie)|kein schutz|nicht gepolstert|kaum geschützt/i],
+    ['物流与包装', 'neg', '物流慢', /lieferung[^.!?]{0,20}(?:dauerte|spät|verzögert|verschoben)|wochen gedauert|zu spät/i],
+    ['物流与包装', 'neg', '配送不到位', /nicht (?:bis )?(?:an die )?(?:wohnung|tür|etage) geliefert|nur bis (?:zur )?haustür|spedition[^.!?]{0,16}(?:spät|probleme|nicht)/i],
+    ['收纳与容量', 'neg', '容量偏小', /zu klein (?:als|für|geraten)|kleiner als (?:gedacht|erwartet)|zu wenig stauraum|kaum stauraum|wenig stauraum|zu wenig platz (?:für|im|darin)|bietet zu wenig platz/i],
+    ['收纳与容量', 'neg', '抽屉浅格子小', /schubladen?[^.!?]{0,16}(?:zu )?(?:klein|flach|schmal)|fächer[^.!?]{0,16}(?:zu )?(?:klein|schmal)|zu flach/i],
+    ['稳定性与承重', 'neg', '晃动不稳', /wackel\w*|schwank\w*|kippt|instabil|steht nicht fest/i],
+    ['稳定性与承重', 'neg', '一侧不平', /steht schief|eiert|eine seite (?:tiefer|höher)|kippelt|nicht gerade/i],
+    ['稳定性与承重', 'neg', '靠墙才稳', /nur (?:an|gegen) der wand|lehnt an der wand|muss an die wand/i],
+    ['物流与包装', 'neg', '外箱脏湿', /karton[^.!?]{0,16}(?:nass|schmutzig|offen|beschädigt)|paket[^.!?]{0,12}(?:nass|offen)/i],
+    ['物流与包装', 'neg', '配送员乱放', /fahrer[^.!?]{0,16}(?:einfach|weg|unfreundlich)|einfach (?:abgestellt|auf die auffahrt)|vor die tür gelegt/i],
+    ['价格与性价比', 'neg', '刚买就降价', /preis[^.!?]{0,16}(?:gesenkt|gefallen)|kurz danach[^.!?]{0,12}günstiger|nun billiger/i],
+    ['清洁与维护', 'neg', '难清洁', /schwer zu reinigen|kaum zu reinigen|reinigung[^.!?]{0,20}(?:schwierig|umständlich|schlecht)|setzt (?:staub|schmutz) an|flecken[^.!?]{0,20}(?:nicht|schwer)/i],
+    ['功能与使用', 'neg', '抽屉柜门不顺', /schublade[^.!?]{0,16}(?:klemmt|hakt|schwer)|tür[^.!?]{0,16}(?:klemmt|schließt nicht)|scharnier|rollen[^.!?]{0,16}(?:klemmen|schwer)/i],
+    ['功能与使用', 'neg', '功能失效卡顿', /funktioniert nicht|geht nicht|defekt nach|klemmt|hakt/i],
+    ['售后与客服', 'neg', '客服不回复', /keine antwort|reagiert nicht|nicht gemeldet|melden[^.!?]{0,20}(?:erfolglos|ignoriert)/i],
+    ['售后与客服', 'neg', '客服态度差', /unfreundlich|arrogant|ignoriert|patzig|abweisend/i],
+    ['售后与客服', 'neg', '退换麻烦', /rücksendung[^.!?]{0,20}(?:schwierig|umständlich)|reklamation[^.!?]{0,20}(?:abgelehnt|schwierig)|retoure[^.!?]{0,20}(?:schwierig|problematisch)/i],
+    ['售后与客服', 'neg', '退款补件慢', /(?:rückzahlung|erstattung|ersatzteil|ersatz)[^.!?]{0,24}(?:dauert|nicht|langsam|nie)|retoure[^.!?]{0,16}dauert/i],
+    ['气味与材质安全', 'neg', '异味重', /stinkt|starker geruch|chemisch|riecht[^.!?]{0,16}(?:stark|unangenehm|chemisch)/i],
+    ['气味与材质安全', 'neg', '材质安全存疑', /formaldehyd|schadstoff|giftig|ausdünst|gesundheitlich bedenklich/i],
+    ['安装与说明', 'pos', '安装简单', /aufbau[^.!?]{0,14}(?:okay|ok|problemlos|unkompliziert|gut|super)|montage[^.!?]{0,14}(?:einfach|gut|problemlos|okay|super)|einfach(?:e)? montage/i],
+    ['价格与性价比', 'pos', '物有所值', /preis[^.!?]{0,14}(?:gerechtfertigt|angemessen)|sein geld wert|für das geld (?:gut|top|super)|preis stimmt/i],
+    ['收纳与容量', 'pos', '省地方', /platzsparend|nutzt den platz|kompakt[^.!?]{0,12}(?:und|aber)|braucht wenig platz|nimmt (?:nicht viel|wenig) platz/i],
+    ['功能与使用', 'pos', '轻便好搬', /leicht(?:gewichtig)?[^.!?]{0,12}(?:zu tragen|zu bewegen|gebaut)|nicht schwer|sehr leicht/i],
+    ['质量与耐用', 'pos', '质量满意', /gute qualität|qualität[^.!?]{0,14}(?:gut|top|super|stimmt|überzeugt)/i],
+    ['稳定性与承重', 'pos', '稳固不晃', /sehr stabil|super stabil|stabil und|steht (?:bomben)?fest|wackelt nicht|kein wackeln|robust|solide(?:r)? stand/i],
+    ['稳定性与承重', 'pos', '承重强', /hält (?:viel|einiges|was aus)|sehr belastbar|hohe tragkraft|belastbar bis|trägt viel/i],
+    ['质量与耐用', 'pos', '做工精细', /gut verarbeitet|sauber verarbeitet|solide verarbeitung|hochwertig verarbeitet|keine (?:kratzer|macken|schäden)/i],
+    ['质量与耐用', 'pos', '结实耐用', /langlebig|hält (?:schon )?(?:jahre|lange)|sehr haltbar|robust(?:e)? qualität/i],
+    ['材质与做工', 'pos', '材质扎实', /hochwertiges material|massiv(?:holz|e)?|echtes holz|edelstahl|stabil(?:es)? metall|wertige? material/i],
+    ['安装与说明', 'pos', '安装省事', /(?:in|nach|ca\.?|circa)\s*\d{1,2}\s*min|minuten[^.!?]{0,12}(?:aufgebaut|fertig|montiert)|schnell(?:er)? (?:aufgebaut|montiert|zusammengebaut)|einfach(?:e|er|es)? (?:aufbau|montage|aufzubauen|zusammenzubauen|zusammenbau)|aufbau[^.!?]{0,12}(?:einfach|schnell|unkompliziert|easy)|klicksystem|stecksystem|steck(?:en|te)|aufgeklappt/i],
+    ['安装与说明', 'pos', '无需工具', /ohne (?:zusätzliches )?werkzeug|werkzeuglos|kein werkzeug (?:nötig|nötig|erforderlich)/i],
+    ['安装与说明', 'pos', '说明书清楚', /anleitung[^.!?]{0,20}(?:gut|klar|verständlich|einfach|super)/i],
+    ['收纳与容量', 'pos', '收纳能装', /viel stauraum|geräumig|viel platz|passt viel|reichlich platz|bietet viel platz/i],
+    ['收纳与容量', 'pos', '分区合理', /fächer[^.!?]{0,16}(?:praktisch|gut|übersichtlich)|gut (?:aufgeteilt|organisiert)|übersichtlich/i],
+    ['外观与设计', 'pos', '外观好看', /schick|wunderschön|sehr schön|sieht[^.!?]{0,16}(?:gut|schön|edel|hochwertig|klasse|toll|super|nett) aus|tolle? (?:farbe|optik|design)|farbe[^.!?]{0,12}(?:toll|super|schön|gefällt)|schöne?s? (?:optik|design|farbe)|optisch (?:schön|sehr|täuscht)|edles design|modern(?:es)? design/i],
+    ['外观与设计', 'pos', '与图片一致', /wie (?:auf|abgebildet|beschrieben)|genau wie beschrieben|entspricht (?:der )?beschreibung/i],
+    ['尺寸与空间', 'pos', '尺寸合适', /passt (?:perfekt|genau|super|ideal)|genau richtig|ideale? (?:größe|maße)|perfekte größe|richtige größe/i],
+    ['价格与性价比', 'pos', '价格划算', /preis[- ]?leistung|günstig|preiswert|für den preis|gutes preis|billiger als/i],
+    ['物流与包装', 'pos', '物流快', /schnelle? (?:lieferung|versand)|schnell geliefert|superschnell|pünktlich|zügig(?:e)? (?:lieferung|geliefert)/i],
+    ['物流与包装', 'pos', '包装完好', /gut verpackt|sicher verpackt|keine schäden|top verpackt|unversehrt/i],
+    ['售后与客服', 'pos', '客服给力', /freundlich|schnelle antwort|guter service|hilfsbereit|super service|entgegenkommend|kümmern sich/i],
+    ['清洁与维护', 'pos', '易清洁', /leicht zu reinigen|abwischbar|pflegeleicht|einfach zu reinigen/i],
+    ['功能与使用', 'pos', '使用方便', /praktisch|einfach zu (?:bedienen|nutzen|handhaben)|handlich|sehr bequem|bequem(?:e)? nutzung/i],
+    ['功能与使用', 'pos', '可调可伸缩', /höhenverstellbar|ausziehbar|verstellbar|flexibel(?:e)? (?:aufbau|nutzung)|erweiterbar/i],
+    ['功能与使用', 'pos', '带轮好移动', /rollen[^.!?]{0,16}(?:leicht|gut|super)|leicht(?:gängig)?(?:e)? rollen|fahrbar|rollbar|leicht zu (?:bewegen|schieben)/i]
+  ];
+  const POS_TOKEN = 'stabil|robust|schön|schick|gut|praktisch|einfach|fest|gerade|solide';
+  function stripPositiveNegations(text) {
+    return text
+      .replace(/nicht schwer|nicht kompliziert|ohne mühe|nicht nervig|kaum aufwand/gi, ' ')
+      .replace(new RegExp(`(?:nicht|nichts|kaum|kein(?:e|en|er|es|em)?)\\s+[^.!?;]{0,18}?(?:${POS_TOKEN})`, 'gi'), ' ')
+      .replace(new RegExp(`(?:${POS_TOKEN})\\s+[^.!?;]{0,12}?(?:nicht|nichts|kaum)`, 'gi'), ' ');
+  }
+  function reviewAspects(review, topics) {
+    if (!hasText(review)) return [];
+    const negText = stripNegations(reviewText(review));
+    const posText = stripPositiveNegations(negText);
+    const lowStar = Number(review.stars) >= 1 && Number(review.stars) <= 2;
+    const hits = [];
+    REVIEW_ASPECTS.forEach(([topic, kind, label, pattern]) => {
+      if (!pattern.test(kind === 'pos' ? posText : negText)) return;
+      hits.push({ topic, kind, label });
+    });
+    // 低星评论顺口夸一句很正常，只有明确「没毛病」式表述才保留优点标签
+    const kept = hits.filter((item) => item.kind !== 'pos' || !lowStar || /keine|nicht/.test(posText));
+    return kept.filter((item, index) => kept.findIndex((other) => other.label === item.label) === index);
+  }
+  /* 兜底：说不出具体故障时，至少指到出问题的部件 */
+  const PART_WORDS = [
+    ['脚轮', /rollen|räder|rad\b/i, '功能与使用'],
+    ['抽屉', /schublade/i, '功能与使用'],
+    ['柜门铰链', /tür\b|türen|scharnier/i, '功能与使用'],
+    ['螺丝孔位', /schraube|dübel|bohrung|löcher/i, '安装与说明'],
+    ['杆件', /stange|strebe|holm/i, '稳定性与承重'],
+    ['框架', /gestell|rahmen/i, '稳定性与承重'],
+    ['板面', /platte|bodenbrett|regalboden/i, '质量与耐用'],
+    ['层板', /regalböden|fachböden|böden/i, '收纳与容量'],
+    ['布面坐垫', /bezug|polster|stoff\b|sitzfläche/i, '材质与做工']
+  ];
+  function partLabel(review) {
+    const text = reviewText(review);
+    const hit = PART_WORDS.find(([, pattern]) => pattern.test(text));
+    return hit ? hit : null;
+  }
+  function reviewTagList(review, topics) {
+    if (!hasText(review)) return ['只评分无评论'];
+    const resolved = topics || reviewTopics(review);
+    const aspects = reviewAspects(review, resolved);
+    const labels = aspects.map((item) => (item.kind === 'neg' ? NEG_PREFIX : POS_PREFIX) + item.label);
+    // 命中了主题但说不出具体点的：差评尽量退到部件，其余保留主题泛称，避免漏标
+    const part = resolved.some((item) => item.negative) ? partLabel(review) : null;
+    resolved.forEach((item) => {
+      if (aspects.some((aspect) => aspect.topic === item.topic)) return;
+      labels.push((item.negative ? NEG_PREFIX : POS_PREFIX) + (item.negative && part ? `${part[0]}故障` : item.topic));
+    });
+    if (!labels.length) return ['未归类主题'];
+    return [...new Set(labels)];
+  }
   function normalizeReviewTags(reviews) {
     let tagged = 0;
     reviews.forEach((review) => {
       if (!hasText(review)) { review.reviewTopics = []; review.reviewTags = ['只评分无评论']; return; }
       const topics = reviewTopics(review);
       review.reviewTopics = topics;
-      review.reviewTags = topics.length
-        ? [...new Set(topics.map((item) => (item.negative ? NEG_PREFIX : POS_PREFIX) + item.topic))]
-        : ['未归类主题'];
+      review.reviewAspects = reviewAspects(review, topics);
+      review.reviewTags = reviewTagList(review, topics);
       tagged += 1;
     });
     return { total: reviews.length, tagged };
   }
-  const NEG_PREFIX = '中差评·';
-  const POS_PREFIX = '好评·';
   function tagKind(label) {
     if (String(label).startsWith(NEG_PREFIX)) return 'neg';
     if (String(label).startsWith(POS_PREFIX)) return 'pos';
@@ -91,15 +223,18 @@
     return 'unknown';
   }
   function displayTag(label) { return String(label).replace(/^(?:中差评|好评)·/, ''); }
+  const ASPECT_TOPIC = new Map(REVIEW_ASPECTS.map(([topic, , label]) => [label, topic]));
+  PART_WORDS.forEach(([part, , topic]) => ASPECT_TOPIC.set(`${part}故障`, topic));
+  const TOPIC_SET = new Set(REVIEW_TOPICS.map(([topic]) => topic));
+  function aspectTopic(label) {
+    const name = displayTag(label);
+    return ASPECT_TOPIC.get(name) || (TOPIC_SET.has(name) ? name : '');
+  }
   function commentTags(review) {
     if (!hasText(review)) return ['只评分无评论'];
-    if (Array.isArray(review.reviewTopics)) {
-      return review.reviewTopics.length
-        ? [...new Set(review.reviewTopics.map((item) => (item.negative ? NEG_PREFIX : POS_PREFIX) + item.topic))]
-        : ['未归类主题'];
-    }
-    const topics = reviewTopics(review);
-    return topics.length ? [...new Set(topics.map((item) => (item.negative ? NEG_PREFIX : POS_PREFIX) + item.topic))] : ['未归类主题'];
+    // 只信任 normalizeReviewTags 写回的结果（带 reviewAspects 才是新规则产物），旧字段一律重算
+    if (Array.isArray(review.reviewTags) && review.reviewTags.length && Array.isArray(review.reviewAspects)) return [...review.reviewTags];
+    return reviewTagList(review);
   }
   function countCommentTags(reviews) {
     const counts = new Map();
@@ -295,11 +430,10 @@
       const body = reviewText(review).toLowerCase();
       tagList.forEach((tag) => {
         const kind = tagKind(tag);
-        const item = reviewMap.get(tag) || { tag, kind, count: 0, low: 0, negative: 0, brands: new Set(), prices: [], defects: new Map() };
+        const item = reviewMap.get(tag) || { tag, kind, topic: aspectTopic(tag), count: 0, low: 0, negative: 0, brands: new Set(), prices: [], defects: new Map() };
         item.count++;
         if (low) item.low++;
-        const hit = topics.find((entry) => entry.topic === displayTag(tag));
-        if (kind === 'neg' || (hit && hit.negative)) {
+        if (kind === 'neg') {
           item.negative++;
           DEFECT_WORDS.forEach((word) => { if (body.includes(word.toLowerCase())) item.defects.set(word, (item.defects.get(word) || 0) + 1); });
         }
@@ -313,6 +447,7 @@
     const reviewRows = [...reviewMap.values()].map((item) => ({
       tag: item.tag,
       kind: item.kind,
+      topic: item.topic,
       display: displayTag(item.tag),
       count: item.count,
       type: 'review',
@@ -339,7 +474,8 @@
   }
   const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate, sellingTags, commentTags, countCommentTags, productReviewSource, sortProductRows,
     hasText, starBucket, reviewMatches, scopeActive, collectScoped, scopedMetrics, aggregateByKey, cityStats, starCounts, tagStats,
-    reviewTopics, normalizeReviewTags, REVIEW_TOPICS, tagKind, displayTag, NEG_PREFIX, POS_PREFIX };
+    reviewTopics, normalizeReviewTags, REVIEW_TOPICS, tagKind, displayTag, NEG_PREFIX, POS_PREFIX,
+    reviewAspects, reviewTagList, aspectTopic, REVIEW_ASPECTS };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ZhioAnalytics = api;
 })(typeof window === 'undefined' ? globalThis : window);

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { collectReviews, aggregate, periodKey, matchesProductTag, productMetrics, tooltipPosition, sellingTags, countCommentTags, productReviewSource, sortProductRows, reviewTopics, commentTags, tagKind, displayTag } = require('../assets/zhio-analytics.js');
+const { collectReviews, aggregate, periodKey, matchesProductTag, productMetrics, tooltipPosition, sellingTags, countCommentTags, productReviewSource, sortProductRows, reviewTopics, commentTags, tagKind, displayTag, aspectTopic } = require('../assets/zhio-analytics.js');
 
 test('date filtering applies to individual reviews, including shared offer samples', () => {
   const shared = { date: '2026-12-21', stars: 5, author: 'A', body: 'Good', city: 'Berlin' };
@@ -113,13 +113,17 @@ test('review tags follow the category-monitor topic rules on German text', () =>
 
   const ratingOnly = { id: 'r1', stars: 4 };
   assert.deepEqual(commentTags(ratingOnly), ['只评分无评论']);
-  assert.deepEqual(commentTags(positive), ['好评·安装与说明', '好评·收纳与容量', '好评·稳定性与承重']);
+  assert.deepEqual(commentTags(positive), ['好评·稳固不晃', '好评·安装省事', '好评·收纳能装']);
   assert.deepEqual(commentTags(negative).filter((tag) => tag.startsWith('中差评·')), commentTags(negative), 'low-star reviews must carry 中差评 labels');
+  assert.ok(commentTags(negative).some((tag) => /^中差评·(漆面划痕|板材变形开裂|安装)/.test(tag)), 'negative labels must name the concrete defect');
   assert.equal(tagKind('中差评·质量与耐用'), 'neg');
   assert.equal(tagKind('好评·稳定性与承重'), 'pos');
   assert.equal(tagKind('只评分无评论'), 'score');
   assert.equal(displayTag('中差评·质量与耐用'), '质量与耐用');
   assert.equal(displayTag('只评分无评论'), '只评分无评论');
+  assert.equal(aspectTopic('中差评·漆面划痕'), '质量与耐用');
+  assert.equal(aspectTopic('好评·收纳能装'), '收纳与容量');
+  assert.equal(aspectTopic('中差评·质量与耐用'), '质量与耐用');
 });
 
 test('product sorting uses scoped numeric values across all rows and leaves missing values last', () => {
