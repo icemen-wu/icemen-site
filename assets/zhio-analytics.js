@@ -75,16 +75,31 @@
       if (!hasText(review)) { review.reviewTopics = []; review.reviewTags = ['只评分无评论']; return; }
       const topics = reviewTopics(review);
       review.reviewTopics = topics;
-      review.reviewTags = topics.length ? topics.map((item) => item.topic) : ['未归类主题'];
+      review.reviewTags = topics.length
+        ? [...new Set(topics.map((item) => (item.negative ? NEG_PREFIX : POS_PREFIX) + item.topic))]
+        : ['未归类主题'];
       tagged += 1;
     });
     return { total: reviews.length, tagged };
   }
+  const NEG_PREFIX = '中差评·';
+  const POS_PREFIX = '好评·';
+  function tagKind(label) {
+    if (String(label).startsWith(NEG_PREFIX)) return 'neg';
+    if (String(label).startsWith(POS_PREFIX)) return 'pos';
+    if (label === '只评分无评论') return 'score';
+    return 'unknown';
+  }
+  function displayTag(label) { return String(label).replace(/^(?:中差评|好评)·/, ''); }
   function commentTags(review) {
     if (!hasText(review)) return ['只评分无评论'];
-    if (Array.isArray(review.reviewTopics)) return review.reviewTopics.length ? review.reviewTopics.map((item) => item.topic) : ['未归类主题'];
+    if (Array.isArray(review.reviewTopics)) {
+      return review.reviewTopics.length
+        ? [...new Set(review.reviewTopics.map((item) => (item.negative ? NEG_PREFIX : POS_PREFIX) + item.topic))]
+        : ['未归类主题'];
+    }
     const topics = reviewTopics(review);
-    return topics.length ? topics.map((item) => item.topic) : ['未归类主题'];
+    return topics.length ? [...new Set(topics.map((item) => (item.negative ? NEG_PREFIX : POS_PREFIX) + item.topic))] : ['未归类主题'];
   }
   function countCommentTags(reviews) {
     const counts = new Map();
@@ -279,11 +294,12 @@
       const low = stars >= 1 && stars <= 2;
       const body = reviewText(review).toLowerCase();
       tagList.forEach((tag) => {
-        const item = reviewMap.get(tag) || { tag, count: 0, low: 0, negative: 0, brands: new Set(), prices: [], defects: new Map() };
+        const kind = tagKind(tag);
+        const item = reviewMap.get(tag) || { tag, kind, count: 0, low: 0, negative: 0, brands: new Set(), prices: [], defects: new Map() };
         item.count++;
         if (low) item.low++;
-        const hit = topics.find((entry) => entry.topic === tag);
-        if (hit && hit.negative) {
+        const hit = topics.find((entry) => entry.topic === displayTag(tag));
+        if (kind === 'neg' || (hit && hit.negative)) {
           item.negative++;
           DEFECT_WORDS.forEach((word) => { if (body.includes(word.toLowerCase())) item.defects.set(word, (item.defects.get(word) || 0) + 1); });
         }
@@ -296,6 +312,8 @@
     const sellingRows = [...selling].map(([tag, count]) => ({ tag, count, type: 'selling', brands: brandCountBy('selling', tag, rows), median: medianPriceBy('selling', tag, rows), reviews: null }));
     const reviewRows = [...reviewMap.values()].map((item) => ({
       tag: item.tag,
+      kind: item.kind,
+      display: displayTag(item.tag),
       count: item.count,
       type: 'review',
       brands: item.brands.size,
@@ -321,7 +339,7 @@
   }
   const api = { collectReviews, matchesProductTag, productMetrics, tooltipPosition, periodKey, aggregate, sellingTags, commentTags, countCommentTags, productReviewSource, sortProductRows,
     hasText, starBucket, reviewMatches, scopeActive, collectScoped, scopedMetrics, aggregateByKey, cityStats, starCounts, tagStats,
-    reviewTopics, normalizeReviewTags, REVIEW_TOPICS };
+    reviewTopics, normalizeReviewTags, REVIEW_TOPICS, tagKind, displayTag, NEG_PREFIX, POS_PREFIX };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ZhioAnalytics = api;
 })(typeof window === 'undefined' ? globalThis : window);

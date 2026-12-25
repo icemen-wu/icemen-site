@@ -2,7 +2,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const A = window.ZhioAnalytics;
-  const DATA_VERSION = '20261225-zhio7';
+  const DATA_VERSION = '20261225-zhio8';
   const PLAN_KEY = 'zhio-filter-plans-v1';
   const TAG_MODE_KEY = 'zhio-product-tag-display';
   const COLUMN_KEY = 'zhio-product-column-widths-v1';
@@ -483,17 +483,37 @@
         return pa - pb || rank(a) - rank(b);
       });
     };
-    $('tag-count').textContent = `卖点 ${stats.selling.length} 个 · 评论标签 ${stats.review.length} 个 · 两栏可卡内滚动`;
+    const kindOf = (item) => (item.type === 'selling' ? 'selling' : item.kind || 'unknown');
+    const neg = stats.review.filter((item) => item.kind === 'neg');
+    const pos = stats.review.filter((item) => item.kind === 'pos');
+    const rest = stats.review.filter((item) => !['neg', 'pos'].includes(item.kind));
+    $('tag-count').textContent = `卖点 ${stats.selling.length} 个 · 中差评标签 ${neg.length} 个 · 好评标签 ${pos.length} 个 · 无评论标签 ${rest.length} 个 · 两栏可卡内滚动`;
     $('page-tag-basis').textContent = `分母：当前筛选 ${rows.length.toLocaleString()} 条链接；每条链接每个标签计一次。`;
-    $('review-tag-basis').textContent = `分母：当前筛选 ${state.reviews.length.toLocaleString()} 条去重评论；一条评论可命中多个标签。`;
-    const bars = (list, denominator, scope, selected) => list.map((item) => `<div class="tag-bar"><button type="button" data-tag-scope="${scope}" data-tag-value="${escapeHtml(item.tag)}" aria-pressed="${selected.includes(item.tag)}"><span>${escapeHtml(item.tag)}</span><span class="tag-meta">${fmtNum(item.count)} · ${pct(item.count, denominator)}</span></button><div class="track"><i style="width:${denominator ? Math.min(100, item.count / denominator * 100) : 0}%"></i></div></div>`).join('') || '<p class="muted">当前范围暂无标签。</p>';
-    $('selling-tag-bars').innerHTML = bars(byOrder(stats.selling, order.selling, modalSelling), rows.length, 'selling', modalSelling);
-    $('review-tag-bars').innerHTML = bars(byOrder(stats.review, order.reviewTag, modalReview), state.reviews.length, 'reviewTag', modalReview);
+    $('review-tag-basis').textContent = `分母：当前筛选 ${state.reviews.length.toLocaleString()} 条去重评论；中差评 ${fmtNum(neg.reduce((sum, item) => sum + item.count, 0))} 条次、好评 ${fmtNum(pos.reduce((sum, item) => sum + item.count, 0))} 条次，一条评论可同时命中多个标签。`;
+    const barHtml = (item, denominator, groupTotal) => {
+      const share = groupTotal && groupTotal !== denominator ? pct(item.count, groupTotal) : pct(item.count, denominator);
+      const scaled = groupTotal && groupTotal !== denominator ? groupTotal : denominator;
+      return `<div class="tag-bar kind-${kindOf(item)}"><button type="button" data-tag-scope="${item.type === 'selling' ? 'selling' : 'reviewTag'}" data-tag-value="${escapeHtml(item.tag)}" aria-pressed="${(item.type === 'selling' ? modalSelling : modalReview).includes(item.tag)}" title="${escapeHtml(item.tag)}｜占全量 ${pct(item.count, denominator)}"><span>${kindOf(item) === 'neg' ? '<i class="mark">✕</i>' : kindOf(item) === 'pos' ? '<i class="mark">✓</i>' : ''}${escapeHtml(A.displayTag(item.tag))}</span><span class="tag-meta">${fmtNum(item.count)} · ${share}</span></button><div class="track"><i style="width:${scaled ? Math.min(100, item.count / scaled * 100) : 0}%"></i></div></div>`;
+    };
+    const bars = (list, denominator) => list.map((item) => barHtml(item, denominator)).join('') || '<p class="muted">当前范围暂无标签。</p>';
+    $('selling-tag-bars').innerHTML = bars(byOrder(stats.selling, order.selling, modalSelling), rows.length);
+    const section = (title, list, note, kind, groupScope) => {
+      if (!list.length) return '';
+      const total = list.reduce((sum, item) => sum + item.count, 0);
+      return `<section class="tag-group kind-${kind}"><h4 class="tag-sub kind-${kind}">${title}<span>${list.length} 个 · ${fmtNum(total)} 条次 · ${groupScope}${note ? ` · ${note}` : ''}</span></h4>${list.map((item) => barHtml(item, state.reviews.length, total)).join('')}</section>`;
+    };
+    $('review-tag-bars').innerHTML = [
+      section('中差评标签', byOrder(neg, order.reviewTag, modalReview), '1–2 星为主', 'neg', '分母为中差评条次'),
+      section('好评标签', byOrder(pos, order.reviewTag, modalReview), '好评与中性提及', 'pos', '分母为好评条次'),
+      section('只评分无评论', byOrder(rest.filter((item) => item.tag === '只评分无评论'), order.reviewTag, modalReview), '', 'score', '分母为全部评论'),
+      section('未归类主题', byOrder(rest.filter((item) => item.tag !== '只评分无评论'), order.reviewTag, modalReview), '有文字但未命中主题', 'unknown', '分母为全部评论')
+    ].join('') || '<p class="muted">当前范围暂无评论标签。</p>';
+    const typeLabel = { selling: '卖点', neg: '中差评', pos: '好评', score: '只评分', unknown: '未归类' };
     const all = [
       ...stats.selling.map((item) => ({ ...item, type: '卖点', denominator: rows.length })),
       ...stats.review.map((item) => ({ ...item, type: '评论', denominator: state.reviews.length }))
     ].sort((a, b) => b.count - a.count || zhSort(a.tag, b.tag));
-    $('tag-table').innerHTML = all.map((item) => `<tr><td><button type="button" class="category-link" data-tag-scope="${item.type === '卖点' ? 'selling' : 'reviewTag'}" data-tag-value="${escapeHtml(item.tag)}">${escapeHtml(item.tag)}</button></td><td>${item.type}</td><td class="num">${fmtNum(item.count)}</td><td class="num">${pct(item.count, item.denominator)}</td><td class="num">${fmtNum(item.brands)}</td><td class="num">${money(item.median)}</td><td class="num">${item.reviews == null ? '—' : fmtNum(item.reviews)}</td><td class="num">${item.lowShare == null ? '—' : pct(item.low, item.count)}</td><td class="num">${item.negative == null ? '—' : `${fmtNum(item.negative)}${item.defects?.length ? ` · ${item.defects.map(escapeHtml).join(' / ')}` : ''}`}</td></tr>`).join('') || '<tr><td colspan="9" class="table-empty">当前筛选没有标签。</td></tr>';
+    $('tag-table').innerHTML = all.map((item) => `<tr><td><button type="button" class="category-link kind-${kindOf(item)}" data-tag-scope="${item.type === '卖点' ? 'selling' : 'reviewTag'}" data-tag-value="${escapeHtml(item.tag)}" title="${escapeHtml(item.tag)}">${escapeHtml(A.displayTag(item.tag))}</button></td><td>${typeLabel[kindOf(item)] || '评论'}</td><td class="num">${fmtNum(item.count)}</td><td class="num">${pct(item.count, item.denominator)}</td><td class="num">${fmtNum(item.brands)}</td><td class="num">${money(item.median)}</td><td class="num">${item.reviews == null ? '—' : fmtNum(item.reviews)}</td><td class="num">${item.lowShare == null ? '—' : pct(item.low, item.count)}</td><td class="num">${item.kind === 'neg' && item.defects?.length ? item.defects.map(escapeHtml).join(' / ') : '—'}</td></tr>`).join('') || '<tr><td colspan="9" class="table-empty">当前筛选没有标签。</td></tr>';
   }
 
   /* ---------------- trend ---------------- */
@@ -686,7 +706,10 @@
     const mode = $('product-tag-display').value;
     const selected = A.collectScoped([row], state.scope);
     const comments = A.countCommentTags(selected);
-    const chip = (tag, extra) => `<button type="button" class="tiny-tag${(extra.scope === 'selling' ? state.chosen.selling : state.chosen.reviewTag).includes(tag) ? ' selected' : ''}" data-product-tag="${escapeHtml(tag)}" data-tag-scope="${extra.scope}">${escapeHtml(tag)}${extra.count ? `<b>${extra.count.toLocaleString()}</b>` : ''}</button>`;
+    const chip = (tag, extra) => {
+      const kind = extra.scope === 'selling' ? 'selling' : A.tagKind(tag);
+      return `<button type="button" class="tiny-tag kind-${kind}${(extra.scope === 'selling' ? state.chosen.selling : state.chosen.reviewTag).includes(tag) ? ' selected' : ''}" data-product-tag="${escapeHtml(tag)}" data-tag-scope="${extra.scope}" title="${escapeHtml(tag)}">${escapeHtml(A.displayTag(tag))}${extra.count ? `<b>${extra.count.toLocaleString()}</b>` : ''}</button>`;
+    };
     const list = (items, scope, limit) => {
       const shown = items.slice(0, limit).map((item) => chip(item.tag || item[0], { scope, count: item.count }));
       const rest = items.length - shown.length;
@@ -694,7 +717,13 @@
     };
     const sellingTags = A.sellingTags(row).map((tag) => ({ tag }));
     const selling = sellingTags.length ? list(sellingTags, 'selling', 4) : '<span class="muted">暂无卖点标签</span>';
-    const review = comments.length ? list(comments.map(([tag, count]) => ({ tag, count })), 'reviewTag', 4) : '<span class="muted">筛选内暂无评论标签</span>';
+    const neg = comments.filter(([tag]) => A.tagKind(tag) === 'neg');
+    const pos = comments.filter(([tag]) => A.tagKind(tag) === 'pos');
+    const other = comments.filter(([tag]) => !['neg', 'pos'].includes(A.tagKind(tag)));
+    const group = (title, items, cls) => items.length ? `<div class="product-tag-line ${cls}"><em>${title}</em>${list(items.map(([tag, count]) => ({ tag, count })), 'reviewTag', 3)}</div>` : '';
+    const review = comments.length
+      ? `${group('中差评', neg, 'neg')}${group('好评', pos, 'pos')}${group('其他', other, 'flat')}`
+      : '<span class="muted">筛选内暂无评论标签</span>';
     return `${mode !== 'review' ? `<section class="product-tag-group selling-tags"><h4>卖点标签 <small>${sellingTags.length}</small></h4>${selling}</section>` : ''}${mode !== 'selling' ? `<section class="product-tag-group comment-tags"><h4>评论标签 <small>${selected.length.toLocaleString()} 条</small></h4>${review}</section>` : ''}`;
   }
 
@@ -835,8 +864,18 @@
     $('reviews-summary').textContent = `当前 ${rows.length.toLocaleString()} 条 / ${product ? '指定商品' : '产品筛选'}内 ${reviewSource().length.toLocaleString()} 条去重评论 · ${bodies.toLocaleString()} 条含正文 · 第 ${rows.length ? start + 1 : 0}–${Math.min(start + size, rows.length)} 条`;
     const counts = new Map();
     reviewSource().forEach((review) => A.commentTags(review).forEach((tag) => counts.set(tag, (counts.get(tag) || 0) + 1)));
-    $('reviews-tags').innerHTML = [...counts].sort((a, b) => b[1] - a[1]).map(([tag, count]) => `<button type="button" class="review-tag${state.filterTags.includes(tag) ? ' selected' : ''}" data-review-tag="${escapeHtml(tag)}" aria-pressed="${state.filterTags.includes(tag)}"><b>${escapeHtml(tag)}</b><em>${count}</em></button>`).join('');
-    $('reviews-list').innerHTML = rows.slice(start, start + size).map((review) => `<article class="comment-card"><div class="comment-top"><span class="comment-stars">${'★'.repeat(Math.max(0, Math.min(5, Number(review.stars) || 0)))} <small>${escapeHtml(review.stars || '—')} / 5</small></span><time>${escapeHtml(review.date || '日期未知')}</time></div><a class="comment-product" href="${escapeHtml(review.row?.href || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(review.row?.title || '')} ↗</a><div class="review-meta">${escapeHtml(review.row?.brand || '')} · ${escapeHtml(review.row?.category || '')} · ${escapeHtml(review.city || '城市未提供')} · ${escapeHtml(review.author || '匿名')}</div>${review.title ? `<h3>${escapeHtml(review.title)}</h3>` : ''}${review.body ? `<p class="comment-body">${escapeHtml(review.body)}</p>` : `<p class="muted">${review.title ? '该记录仅提供评论标题，没有单独正文。' : '仅评分，未提供文字评论。'}</p>`}<div>${A.commentTags(review).map((tag) => `<button type="button" class="tiny-tag" data-review-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`).join('')}</div></article>`).join('') || '<p class="empty-state">没有符合条件的评论，请调整筛选。</p>';
+    const chipBtn = (tag, count) => `<button type="button" class="review-tag kind-${A.tagKind(tag)}${state.filterTags.includes(tag) ? ' selected' : ''}" data-review-tag="${escapeHtml(tag)}" aria-pressed="${state.filterTags.includes(tag)}" title="${escapeHtml(tag)}"><b>${A.tagKind(tag) === 'neg' ? '✕ ' : A.tagKind(tag) === 'pos' ? '✓ ' : ''}${escapeHtml(A.displayTag(tag))}</b><em>${fmtNum(count)}</em></button>`;
+    const groupOf = (kind) => [...counts].filter(([tag]) => A.tagKind(tag) === kind).sort((a, b) => b[1] - a[1]);
+    $('reviews-tags').innerHTML = [
+      { kind: 'neg', title: '中差评标签', note: '✕ 具体故障现象' },
+      { kind: 'pos', title: '好评标签', note: '✓ 好评与中性提及' },
+      { kind: 'score', title: '只评分无评论', note: '未提供文字' },
+      { kind: 'unknown', title: '未归类主题', note: '有文字未命中主题' }
+    ].map((group) => {
+      const items = groupOf(group.kind);
+      return items.length ? `<div class="review-tag-group"><h5 class="kind-${group.kind}">${group.title}<span>${items.length} 个 · ${group.note}</span></h5><div class="review-tag-row">${items.map(([tag, count]) => chipBtn(tag, count)).join('')}</div></div>` : '';
+    }).join('') || '<p class="muted">当前范围暂无标签。</p>';
+    $('reviews-list').innerHTML = rows.slice(start, start + size).map((review) => `<article class="comment-card"><div class="comment-top"><span class="comment-stars">${'★'.repeat(Math.max(0, Math.min(5, Number(review.stars) || 0)))} <small>${escapeHtml(review.stars || '—')} / 5</small></span><time>${escapeHtml(review.date || '日期未知')}</time></div><a class="comment-product" href="${escapeHtml(review.row?.href || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(review.row?.title || '')} ↗</a><div class="review-meta">${escapeHtml(review.row?.brand || '')} · ${escapeHtml(review.row?.category || '')} · ${escapeHtml(review.city || '城市未提供')} · ${escapeHtml(review.author || '匿名')}</div>${review.title ? `<h3>${escapeHtml(review.title)}</h3>` : ''}${review.body ? `<p class="comment-body">${escapeHtml(review.body)}</p>` : `<p class="muted">${review.title ? '该记录仅提供评论标题，没有单独正文。' : '仅评分，未提供文字评论。'}</p>`}<div class="comment-tags">${A.commentTags(review).map((tag) => `<button type="button" class="tiny-tag kind-${A.tagKind(tag)}" data-review-tag="${escapeHtml(tag)}" title="${escapeHtml(tag)}">${A.tagKind(tag) === 'neg' ? '✕ ' : A.tagKind(tag) === 'pos' ? '✓ ' : ''}${escapeHtml(A.displayTag(tag))}</button>`).join('')}</div></article>`).join('') || '<p class="empty-state">没有符合条件的评论，请调整筛选。</p>';
     $('reviews-page').textContent = `${state.reviewPage} / ${pages}`;
     $('reviews-prev').disabled = state.reviewPage <= 1; $('reviews-next').disabled = state.reviewPage >= pages;
     renderStarBars();
