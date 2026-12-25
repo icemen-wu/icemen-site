@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
   <meta name="description" content="致欧科技 OTTO 大板块专题分析：12 个大板块、4 个品牌、145 个细分类的链接、价格、评论、卖点与评论标签，支持多选模糊筛选、趋势对比、城市排名与明细导出。">
   <title>致欧科技 · OTTO 大板块专题分析</title>
-  <link rel="icon" href="./assets/favicon-otto.svg"><link rel="stylesheet" href="./assets/zhio-technology.css?v=20261225-zhio12">
+  <link rel="icon" href="./assets/favicon-otto.svg"><link rel="stylesheet" href="./assets/zhio-technology.css?v=20261225-zhio13">
 </head>
 <body>
 <header class="topbar"><a class="brand" href="./#tools">I <span>ICEMEN <small>数据面板</small></span></a><div class="top-actions"><span class="source-pill">OTTO · 专题研究</span><a href="./#tools">返回工作台 ↗</a></div></header>
@@ -68,7 +68,7 @@
       </section>
 
       <section class="tab-panel" data-panel="tags">
-        <section class="panel"><div class="section-head"><div><p class="eyebrow">WHY THEY MAY BUY</p><h2>卖点与评论标签 · 当前筛选结果</h2></div><span id="tag-count" class="muted"></span></div><p class="muted">左侧按当前筛选链接统计页面具体卖点；右侧按当前筛选去重评论统计，规则与「4. 类目监测」一致：抓德语标题与正文的主题词，一条评论可命中多个主题，并按情感拆成<strong>中差评标签（✕）</strong>、<strong>好评标签（✓）</strong>、<strong>只评分无评论</strong>与<strong>未归类主题</strong>四组。<strong>标签已细化到具体点</strong>：中差评说到部件与故障（漆面划痕、孔位不对、缺件少螺丝、晃动不稳…），好评说到具体优点（稳固不晃、安装省事、收纳能装…），命中主题但说不出具体点的保留主题泛称。各项占比不相加，主题被提及不代表认可。</p><div class="tag-columns"><section><h3>页面具体卖点标签</h3><p id="page-tag-basis" class="muted"></p><div id="selling-tag-bars" class="tag-bars"></div></section><section><h3>评论标签 · 中差评 / 好评 / 只评分</h3><p id="review-tag-basis" class="muted"></p><div id="review-tag-bars" class="tag-bars"></div></section></div></section>
+        <section class="panel"><div class="section-head"><div><p class="eyebrow">WHY THEY MAY BUY</p><h2>卖点与评论标签 · 当前筛选结果</h2></div><span id="tag-count" class="muted"></span></div><p class="muted">左侧按当前筛选链接统计页面具体卖点；右侧按当前筛选去重评论统计：<strong>先读懂整条评论再贴标签</strong>——评论按句切分，只有在<strong>同一句里同时出现「对象 + 评价」</strong>才算一个标签（例如「Die Stangen sind verbogen」→ 杆件故障），不因为全文出现某个词就贴；「keine Kratzer」「noch keine Probleme」这类否定句、引用别人的评价、假设句整句跳过；最后用星级给整条评论定调：1–3 星只出中差评点，4–5 星只有明确的缺陷（Kratzer、Riss 之类）才出中差评点且最多 1 条，「etwas verbogen」「nur ein paar kleine Kratzer」这类轻微瑕疵不算问题。<strong>两组均按评论数从多到少排序。</strong>一条评论可同时命中多个标签，各项占比不相加。</p><div class="tag-columns"><section><h3>页面具体卖点标签</h3><p id="page-tag-basis" class="muted"></p><div id="selling-tag-bars" class="tag-bars"></div></section><section><h3>评论标签 · 中差评 / 好评 / 只评分</h3><p id="review-tag-basis" class="muted"></p><div id="review-tag-bars" class="tag-bars"></div></section></div></section>
         <section class="panel"><div class="section-head"><div><p class="eyebrow">TAG COVERAGE</p><h2>标签与链接覆盖明细</h2></div><span class="muted">点击标签筛选</span></div><div class="table-wrap"><table><thead><tr><th>标签</th><th>类型</th><th>所属主题</th><th>链接数</th><th>占当前链接</th><th>覆盖品牌</th><th>标价中位数 EUR</th><th>去重评论</th><th>1–2 星占比</th><th>高频痛点词</th></tr></thead><tbody id="tag-table"></tbody></table></div></section>
       </section>
 
@@ -112,7 +112,7 @@
   </div>
   <footer class="footer"><details><summary>数据范围与口径说明</summary><p>数据来自《致欧_OTTO大板块专题分析_2026-11-09.xlsx》及同目录已验证的评分/评论数补采结果。工作簿数据快照为 2026-11-06，分析与首图嵌入完成于 2026-11-09。本面板保留 12 个大板块、1,147 条唯一产品链接及源表中的中文分析字段；公开评论数和评分以最近核验的页面值为准，缺失项显示“待补”。日期、星级、城市或评论标签生效时，明细数值改用筛选内已采集记录计算；评分为筛选评论星级的平均值。每个有评论的链接展示已采集的历史评论正文、日期、星级和标签；预估销量按公开评论数 × 20 计算，销售额按预估销量 × 页面标价 EUR 计算，均是统一估算口径，不代表真实订单。页面不自动改写源表历史值。</p></details><span id="coverage-note"></span></footer>
 </main>
-<script src="./assets/zhio-analytics.js?v=20261225-zhio12" defer></script>
-<script src="./assets/zhio-technology.js?v=20261225-zhio12" defer></script>
+<script src="./assets/zhio-analytics.js?v=20261225-zhio13" defer></script>
+<script src="./assets/zhio-technology.js?v=20261225-zhio13" defer></script>
 </body>
 </html>

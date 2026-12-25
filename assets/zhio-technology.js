@@ -2,7 +2,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const A = window.ZhioAnalytics;
-  const DATA_VERSION = '20261225-zhio12';
+  const DATA_VERSION = '20261225-zhio13';
   const PLAN_KEY = 'zhio-filter-plans-v1';
   const TAG_MODE_KEY = 'zhio-product-tag-display';
   const COLUMN_KEY = 'zhio-product-column-widths-v1';
@@ -479,9 +479,10 @@
     const byOrder = (list, sequence, selected) => {
       const rank = (item) => { const index = sequence.indexOf(item.tag); return index < 0 ? 9999 : index; };
       const generic = (item) => (A.displayTag(item.tag) === A.aspectTopic(item.tag) ? 1 : 0);
+      // 排序主键是评论数（当前筛选内条次数），数量相同再看具体点优先、再按固定顺序，避免刷新后位置跳动
       return [...list].sort((a, b) => {
         const pa = selected.includes(a.tag) ? 0 : 1, pb = selected.includes(b.tag) ? 0 : 1;
-        return pa - pb || generic(a) - generic(b) || rank(a) - rank(b);
+        return pa - pb || b.count - a.count || generic(a) - generic(b) || rank(a) - rank(b);
       });
     };
     const kindOf = (item) => (item.type === 'selling' ? 'selling' : item.kind || 'unknown');
@@ -507,7 +508,7 @@
       section('中差评标签', byOrder(neg, order.reviewTag, modalReview), '具体到部件与故障现象', 'neg', '分母为中差评条次'),
       section('好评标签', byOrder(pos, order.reviewTag, modalReview), '具体到优点', 'pos', '分母为好评条次'),
       section('只评分无评论', byOrder(rest.filter((item) => item.tag === '只评分无评论'), order.reviewTag, modalReview), '', 'score', '分母为全部评论'),
-      section('未归类主题', byOrder(rest.filter((item) => item.tag !== '只评分无评论'), order.reviewTag, modalReview), '有文字但未命中主题', 'unknown', '分母为全部评论')
+      section('未归类主题', byOrder(rest.filter((item) => item.tag !== '只评分无评论'), order.reviewTag, modalReview), '只写笼统好/一般，无法判定具体点', 'unknown', '分母为全部评论')
     ].join('') || '<p class="muted">当前范围暂无评论标签。</p>';
     const typeLabel = { selling: '卖点', neg: '中差评', pos: '好评', score: '只评分', unknown: '未归类' };
     const all = [
@@ -868,12 +869,12 @@
     reviewSource().forEach((review) => A.commentTags(review).forEach((tag) => counts.set(tag, (counts.get(tag) || 0) + 1)));
     const chipBtn = (tag, count) => `<button type="button" class="review-tag kind-${A.tagKind(tag)}${state.filterTags.includes(tag) ? ' selected' : ''}" data-review-tag="${escapeHtml(tag)}" aria-pressed="${state.filterTags.includes(tag)}" title="${escapeHtml(tag)}"><b>${A.tagKind(tag) === 'neg' ? '✕ ' : A.tagKind(tag) === 'pos' ? '✓ ' : ''}${escapeHtml(A.displayTag(tag))}</b><em>${fmtNum(count)}</em></button>`;
     const concreteRank = (tag) => (A.displayTag(tag) === A.aspectTopic(tag) ? 1 : 0);
-    const groupOf = (kind) => [...counts].filter(([tag]) => A.tagKind(tag) === kind).sort((a, b) => concreteRank(a[0]) - concreteRank(b[0]) || b[1] - a[1]);
+    const groupOf = (kind) => [...counts].filter(([tag]) => A.tagKind(tag) === kind).sort((a, b) => b[1] - a[1] || concreteRank(a[0]) - concreteRank(b[0]) || a[0].localeCompare(b[0], 'zh'));
     $('reviews-tags').innerHTML = [
       { kind: 'neg', title: '中差评标签', note: '✕ 具体到部件与故障' },
       { kind: 'pos', title: '好评标签', note: '✓ 具体到优点' },
       { kind: 'score', title: '只评分无评论', note: '未提供文字' },
-      { kind: 'unknown', title: '未归类主题', note: '有文字未命中主题' }
+      { kind: 'unknown', title: '未归类主题', note: '只说笼统好/一般' }
     ].map((group) => {
       const items = groupOf(group.kind);
       return items.length ? `<div class="review-tag-group"><h5 class="kind-${group.kind}">${group.title}<span>${items.length} 个 · ${group.note}</span></h5><div class="review-tag-row">${items.map(([tag, count]) => chipBtn(tag, count)).join('')}</div></div>` : '';

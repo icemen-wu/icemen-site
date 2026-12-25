@@ -26,7 +26,7 @@
      2) 只有星级没有文字：单列「只评分无评论」
      3) 每个主题再判一次负面表述（用于标签明细里的差评占比与痛点词） */
   const REVIEW_TOPICS = [
-    ['质量与耐用', /qualit(?:ä|ae)t|verarbeit|defekt|kaputt|haltbar|rost\w*|bruch|gerissen|reißt|ausgebrochen|verzogen|verbogen|zerkratzt|kratzer|schief|krumm/i],
+    ['质量与耐用', /qualit(?:ä|ae)t|verarbeit|defekt|kaputt|haltbar|verrost\w*|\brost(?:et|ig)?\b|\bbruch\b|gerissen|reißt|ausgebrochen|verzogen|verbogen|zerkratzt|kratzer|schief|krumm/i],
     ['材质与做工', /material|holz\w*|metall|kunststoff|stoff\w*|leder|samt|velour|beschichtung|massiv|mdf|spanplatte|edelstahl|verchromt|pulverbeschichtet/i],
     ['安装与说明', /montage|aufbau|anleitung|zusammenbau|zusammengebaut|aufgebaut|anschrauben|schraub\w*|werkzeug|aufbauzeit|minuten/i],
     ['尺寸与空间', /abmess|\bmaß|\bmaße|breite|länge|laenge|höhe|hoehe|tiefe|\bcm\b|passgenau|passt|platzangebot/i],
@@ -34,14 +34,14 @@
     ['价格与性价比', /preis|günstig|guenstig|teuer|geld|preis[- ]?leistung|wertig|billig/i],
     ['物流与包装', /liefer|versand|verpack|transport|paket|dhl|hermes|zustell|spedition|beschädigt angekommen/i],
     ['收纳与容量', /stauraum|fächer|faecher|schublad|regal\w*|kapazität|kapazitaet|verstau|aufbewahr|geräumig|viel platz/i],
-    ['稳定性与承重', /stabil|standfest|belastbar|tragkraft|traglast|belastung|kippt|wackelt|schwankt|hält bombe|hält was/i],
+    ['稳定性与承重', /(?<!in)stabil|standfest|belastbar|tragkraft|traglast|belastung|kippt|wackelt|schwankt|hält bombe|hält was/i],
     ['清洁与维护', /reinigen|reinigung|pflege|abwisch|abwaschbar|waschbar|fleck\w*|staub\w*|sauber/i],
     ['功能与使用', /funktion|funktioniert|benutz|nutz\w*|praktisch|handhab|einfach zu|komfort|bequem|alltag/i],
     ['售后与客服', /service|kundendienst|reklam|retour|rücksend|ruecksend|garantie|ersatz|kontakt|antwort/i],
     ['气味与材质安全', /geruch|riecht|gestank|chemisch|schadstoff|giftig|ausdünst/i]
   ];
   const NEGATIVE_PATTERN = /\b(?:schlecht\w*|defekt|kaputt|enttäusch\w*|problem\w*|mangel\w*|mängel|macken|fehler\w*|fehlproduktion\w*|zu teuer|bricht|gerissen|rost\w*|kratzer\w*|zerkratzt|verschrammt|verzogen|verbogen|eingedellt|dell\w*|abgeplatzt|verzerrt|falsch\w*|wackel\w*|quietsch\w*|knarr\w*|klemmt|fehlt|fehlende|stinkt|riecht (?:stark|unangenehm|chemisch)|fleck\w*|unzufrieden|unding|schadhaft|schief|hohl\w*|instabil)\b|\bnicht\s+(?:gut|schön|schick|stabil|zufrieden|empfehlenswert|empfehlen|in Ordnung|ok)\b/i;
-  const POSITIVE_PATTERN = /\b(?:gut|sehr gut|super|toll|perfekt|schön|zufrieden|empfehl\w*|stabil|robust|praktisch|einfach|prima|top|klasse)\b/i;
+  const POSITIVE_PATTERN = /\b(?:gut|sehr gut|super|toll|perfekt|schön|zufrieden|empfehl\w*|(?<!in)stabil|robust|praktisch|einfach|prima|top|klasse)\b/i;
   const DEFECT_TOKEN = 'wackel\\w*|quietsch\\w*|knarr\\w*|klemmt|rost\\w*|kratzer\\w*|zerkratzt|defekt|kaputt|problem\\w*|mängel|mangel\\w*|macken|fehler|bricht|gerissen|verzogen|verbogen|fleck\\w*|stinkt';
   const NEGATION_TOKEN = 'nicht|nichts|kein(?:e|en|er|es|em)?|ohne';
   function stripNegations(text) {
@@ -82,9 +82,9 @@
     ['质量与耐用', 'neg', '漆面划痕', /kratzer|zerkratzt|verschrammt|abgeplatzt|abblätter|lackschaden|lack (?:ab|weg)/i],
     ['质量与耐用', 'neg', '板材变形开裂', /verzogen|verbogen|gerissen|reißt|\briss\b|aufgequollen|wellt sich/i],
     ['质量与耐用', 'neg', '焊点开裂', /schwei(?:ß|ss)naht|schwei(?:ß|ss)stelle|naht aufgeplatzt|ausgebrochen/i],
-    ['质量与耐用', 'neg', '断裂散架', /gebrochen|bruch|bricht|auseinandergefallen|auseinander gefallen/i],
+    ['质量与耐用', 'neg', '断裂散架', /gebrochen|abgebrochen|durchgebrochen|\bbruch\b|bricht|auseinandergefallen|auseinander gefallen/i],
     ['质量与耐用', 'neg', '螺丝松动', /schrauben? (?:locker|lose|gehen auf|lösen)|lockert sich|löst sich|wackelt.*schraube/i],
-    ['质量与耐用', 'neg', '生锈', /rost\w*|verrostet/i],
+    ['质量与耐用', 'neg', '生锈', /verrost\w*|\brost(?:et|ig|flecken?)?\b/i],
     ['质量与耐用', 'neg', '承重虚标', /belastbar.*nicht|hält (?:das )?gewicht nicht|tragkraft.*nicht|durchgebogen|durchgesessen/i],
     ['材质与做工', 'neg', '板材太薄', /zu dünn|dünnes (?:blech|material|holz)|labberig|wabbelig/i],
     ['材质与做工', 'neg', '毛刺与锐边', /splitter\w*|\bgrat\b|scharfe kante|kantig.*scharf|unsauber verarbeitet/i],
@@ -130,11 +130,11 @@
     ['收纳与容量', 'pos', '省地方', /platzsparend|nutzt den platz|kompakt[^.!?]{0,12}(?:und|aber)|braucht wenig platz|nimmt (?:nicht viel|wenig) platz/i],
     ['功能与使用', 'pos', '轻便好搬', /leicht(?:gewichtig)?[^.!?]{0,12}(?:zu tragen|zu bewegen|gebaut)|nicht schwer|sehr leicht/i],
     ['质量与耐用', 'pos', '质量满意', /gute qualität|qualität[^.!?]{0,14}(?:gut|top|super|stimmt|überzeugt)/i],
-    ['稳定性与承重', 'pos', '稳固不晃', /sehr stabil|super stabil|stabil und|steht (?:bomben)?fest|wackelt nicht|kein wackeln|robust|solide(?:r)? stand/i],
+    ['稳定性与承重', 'pos', '稳固不晃', /(?<!in)sehr stabil|super stabil|(?<!in)stabil und|steht (?:bomben)?fest|wackelt nicht|kein wackeln|robust|solide(?:r)? stand/i],
     ['稳定性与承重', 'pos', '承重强', /hält (?:viel|einiges|was aus)|sehr belastbar|hohe tragkraft|belastbar bis|trägt viel/i],
     ['质量与耐用', 'pos', '做工精细', /gut verarbeitet|sauber verarbeitet|solide verarbeitung|hochwertig verarbeitet|keine (?:kratzer|macken|schäden)/i],
     ['质量与耐用', 'pos', '结实耐用', /langlebig|hält (?:schon )?(?:jahre|lange)|sehr haltbar|robust(?:e)? qualität/i],
-    ['材质与做工', 'pos', '材质扎实', /hochwertiges material|massiv(?:holz|e)?|echtes holz|edelstahl|stabil(?:es)? metall|wertige? material/i],
+    ['材质与做工', 'pos', '材质扎实', /hochwertiges material|massiv(?:holz|e)?|echtes holz|edelstahl|(?<!in)stabil(?:es)? metall|wertige? material/i],
     ['安装与说明', 'pos', '安装省事', /(?:in|nach|ca\.?|circa)\s*\d{1,2}\s*min|minuten[^.!?]{0,12}(?:aufgebaut|fertig|montiert)|schnell(?:er)? (?:aufgebaut|montiert|zusammengebaut)|einfach(?:e|er|es)? (?:aufbau|montage|aufzubauen|zusammenzubauen|zusammenbau)|aufbau[^.!?]{0,12}(?:einfach|schnell|unkompliziert|easy)|klicksystem|stecksystem|steck(?:en|te)|aufgeklappt/i],
     ['安装与说明', 'pos', '无需工具', /ohne (?:zusätzliches )?werkzeug|werkzeuglos|kein werkzeug (?:nötig|nötig|erforderlich)/i],
     ['安装与说明', 'pos', '说明书清楚', /anleitung[^.!?]{0,20}(?:gut|klar|verständlich|einfach|super)/i],
@@ -152,26 +152,96 @@
     ['功能与使用', 'pos', '可调可伸缩', /höhenverstellbar|ausziehbar|verstellbar|flexibel(?:e)? (?:aufbau|nutzung)|erweiterbar/i],
     ['功能与使用', 'pos', '带轮好移动', /rollen[^.!?]{0,16}(?:leicht|gut|super)|leicht(?:gängig)?(?:e)? rollen|fahrbar|rollbar|leicht zu (?:bewegen|schieben)/i]
   ];
-  const POS_TOKEN = 'stabil|robust|schön|schick|gut|praktisch|einfach|fest|gerade|solide';
+  const POS_TOKEN = '(?<!in)stabil|robust|schön|schick|gut|praktisch|einfach|fest|gerade|solide';
   function stripPositiveNegations(text) {
     return text
       .replace(/nicht schwer|nicht kompliziert|ohne mühe|nicht nervig|kaum aufwand/gi, ' ')
       .replace(new RegExp(`(?:nicht|nichts|kaum|kein(?:e|en|er|es|em)?)\\s+[^.!?;]{0,18}?(?:${POS_TOKEN})`, 'gi'), ' ')
       .replace(new RegExp(`(?:${POS_TOKEN})\\s+[^.!?;]{0,12}?(?:nicht|nichts|kaum)`, 'gi'), ' ');
   }
-  function reviewAspects(review, topics) {
+  /* ---- 句级打标 ----
+     一条评论被切句，标签必须由「同一句里的一句评价」支撑，而不是全文抓到某个词就贴：
+     1) 差评点要求该句是负面句（有明确缺陷名词，或有负面词且没有正面词）且规则词在同一句；
+     2) 好评点要求该句是正面句（有正面词、且没有未被否定的缺陷名词）；
+     3) 引用他人评价、假设句、条件句整句跳过；
+     4) 最后用星级给整条定调：1–2 星只留「没毛病」式好评，4–5 星的中差评点要求明确缺陷且最多 1 条 */
+  const DEFECT_NOUN = /\b(?:kratzer|zerkratzt|defekt\w*|kaputt|verrost\w*|rost(?:et|ig)?|gebrochen|abgebrochen|durchgebrochen|bruch|gerissen|riss|verzogen|verbogen|delle\w*|schief|fehlt|fehlende\w*|löcher|loch|schaden|beschädigt|mangel\w*|fehler)\b/i;
+  const NEGATION_STOP = /\b(?:kein(?:e|en|er|es|em)?|nicht|ohne|kaum|nichts)\b/i;
+  /* 转折连词处再切子句：「keine Probleme, aber die Stange war verbogen」只在后半句算负面 */
+  const CLAUSE_SPLIT = /\b(?:aber|sondern|jedoch|allerdings|trotzdem)\b/i;
+  /* 弱化修饰：4–5 星里「etwas verzogen」「nur ein paar kleine Kratzer」属于能接受的小瑕疵，不贴差评标签 */
+  const SOFTEN = /\b(?:etwas|leicht|minimal|klein\w*|kaum|vernachlässigbar|nur (?:ein )?(?:paar|wenige?)|nicht schlimm|nicht so schlimm|halb so wild)\b/i;
+  const QUOTE_SKIP = /(?:andere[rn]?|viele|manche) (?:sagen|schreiben|berichten|bewerten)|laut (?:anderen|bewertungen|rezensionen)|in (?:anderen|vielen) bewertungen|angeblich|hätte .{0,20}sein können|könnte .{0,12}sein|falls (?:mal|es)|wenn (?:mal|es)[^.!?]{0,24}(?:kaputt|defekt)/i;
+  const SENTENCE_RE = /[^.!?;\n]+[.!?;]?/g;
+  const MAX_PER_SIDE = 3;
+  function sentenceSpans(text) {
+    const spans = [];
+    SENTENCE_RE.lastIndex = 0;
+    let match;
+    while ((match = SENTENCE_RE.exec(text))) {
+      if (!match[0].trim()) continue;
+      spans.push({ start: match.index, end: match.index + match[0].length, text: match[0].trim() });
+    }
+    return spans;
+  }
+  function firstHitIndex(pattern, text) {
+    const re = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+    const match = re.exec(text);
+    return match ? match.index : -1;
+  }
+  function sentenceAt(spans, index) {
+    return spans.find((span) => index >= span.start && index < span.end) || null;
+  }
+  /* 命中位置落在哪个子句：转折词前的肯定句不会污染转折后的抱怨 */
+  function clauseAt(spans, index) {
+    const span = sentenceAt(spans, index);
+    if (!span) return null;
+    const local = index - span.start;
+    const re = new RegExp(CLAUSE_SPLIT.source, 'gi');
+    const cuts = [];
+    let match;
+    while ((match = re.exec(span.text))) cuts.push([match.index, match.index + match[0].length]);
+    if (!cuts.length) return { sentence: span.text, clause: span.text };
+    const bounds = [];
+    let start = 0;
+    cuts.forEach(([cutStart, cutEnd]) => { bounds.push([start, cutStart]); start = cutEnd; });
+    bounds.push([start, span.text.length]);
+    const hit = bounds.find(([from, to]) => local >= from && local < to);
+    return { sentence: span.text, clause: hit ? span.text.slice(hit[0], hit[1]).trim() : span.text };
+  }
+  function reviewAspects(review) {
     if (!hasText(review)) return [];
-    const negText = stripNegations(reviewText(review));
-    const posText = stripPositiveNegations(negText);
-    const lowStar = Number(review.stars) >= 1 && Number(review.stars) <= 2;
+    const text = reviewText(review);
+    const spans = sentenceSpans(text);
+    const highStar = Number(review.stars) >= 4;
     const hits = [];
     REVIEW_ASPECTS.forEach(([topic, kind, label, pattern]) => {
-      if (!pattern.test(kind === 'pos' ? posText : negText)) return;
-      hits.push({ topic, kind, label });
+      const index = firstHitIndex(pattern, text);
+      if (index < 0) return;
+      const at = clauseAt(spans, index);
+      if (!at || QUOTE_SKIP.test(at.sentence)) return;
+      const clause = at.clause;
+      // 否定框架必须在删否定之前的原句上判，否则 "keine Mängel wie Kratzer" 会被删成 "Kratzer"
+      const negativeFrame = NEGATION_STOP.test(clause);
+      const negClauseText = stripNegations(clause);
+      const posClauseText = stripPositiveNegations(negClauseText);
+      const defect = !negativeFrame && DEFECT_NOUN.test(negClauseText);
+      const negativeWord = NEGATIVE_PATTERN.test(negClauseText);
+      const positiveWord = POSITIVE_PATTERN.test(posClauseText);
+      if (kind === 'neg') {
+        // 「keine Kratzer」「noch keine Probleme」这类否定框架不产出差评点
+        if (negativeFrame) return;
+        if (!(defect || (negativeWord && !positiveWord))) return;
+        // 高星评论里的轻微瑕疵不算问题，避免「5 星 · 中差评·漆面划痕」满榜
+        if (highStar && SOFTEN.test(clause)) return;
+        if (!pattern.test(negClauseText)) return;
+      } else {
+        if (defect || !positiveWord) return;
+        if (!pattern.test(posClauseText)) return;
+      }
+      hits.push({ topic, kind, label, defect, negativeFrame, sentence: clause.slice(0, 140) });
     });
-    // 低星评论顺口夸一句很正常，只有明确「没毛病」式表述才保留优点标签
-    const kept = hits.filter((item) => item.kind !== 'pos' || !lowStar || /keine|nicht/.test(posText));
-    return kept.filter((item, index) => kept.findIndex((other) => other.label === item.label) === index);
+    return hits.filter((item, index) => hits.findIndex((other) => other.label === item.label) === index);
   }
   /* 兜底：说不出具体故障时，至少指到出问题的部件 */
   const PART_WORDS = [
@@ -190,27 +260,58 @@
     const hit = PART_WORDS.find(([, pattern]) => pattern.test(text));
     return hit ? hit : null;
   }
+  function reviewMood(review, aspects) {
+    const stars = Number(review.stars);
+    if (stars >= 1 && stars <= 2) return 'neg';
+    if (stars >= 4) return 'pos';
+    const neg = aspects.filter((item) => item.kind === 'neg').length;
+    const pos = aspects.filter((item) => item.kind === 'pos').length;
+    if (neg > pos) return 'neg';
+    if (pos > neg) return 'pos';
+    return 'neutral';
+  }
   function reviewTagList(review, topics) {
     if (!hasText(review)) return ['只评分无评论'];
     const resolved = topics || reviewTopics(review);
     const aspects = reviewAspects(review, resolved);
-    const labels = aspects.map((item) => (item.kind === 'neg' ? NEG_PREFIX : POS_PREFIX) + item.label);
-    // 命中了主题但说不出具体点的：差评尽量退到部件，其余保留主题泛称，避免漏标
-    const part = resolved.some((item) => item.negative) ? partLabel(review) : null;
-    resolved.forEach((item) => {
-      if (aspects.some((aspect) => aspect.topic === item.topic)) return;
-      labels.push((item.negative ? NEG_PREFIX : POS_PREFIX) + (item.negative && part ? `${part[0]}故障` : item.topic));
-    });
+    const mood = reviewMood(review, aspects);
+    let negHits = aspects.filter((item) => item.kind === 'neg');
+    let posHits = aspects.filter((item) => item.kind === 'pos');
+    if (mood === 'neg') {
+      // 1–3 星只要有一句在抱怨，就不再给好评点：低星里顺口夸的那半句是最容易误标的
+      posHits = [];
+      negHits = negHits.slice(0, MAX_PER_SIDE);
+    } else if (mood === 'pos') {
+      // 4–5 星：中差评点必须是有明确缺陷名词的那一句，且最多 1 条
+      negHits = negHits.filter((item) => item.defect).slice(0, 1);
+      posHits = posHits.slice(0, MAX_PER_SIDE);
+    } else {
+      negHits = negHits.slice(0, 2);
+      posHits = posHits.slice(0, 2);
+    }
+    const labels = [
+      ...negHits.map((item) => NEG_PREFIX + item.label),
+      ...posHits.map((item) => POS_PREFIX + item.label)
+    ];
+    if (!labels.length) {
+      // 整条都说不出具体点：差评退到部件，其余才退回主题泛称，且只给 1 个
+      const side = mood === 'neg' ? resolved.find((item) => item.negative) : resolved.find((item) => !item.negative);
+      if (side) {
+        const part = mood === 'neg' ? partLabel(review) : null;
+        labels.push((mood === 'neg' ? NEG_PREFIX : POS_PREFIX) + (part ? `${part[0]}故障` : side.topic));
+      }
+    }
     if (!labels.length) return ['未归类主题'];
     return [...new Set(labels)];
   }
   function normalizeReviewTags(reviews) {
     let tagged = 0;
     reviews.forEach((review) => {
-      if (!hasText(review)) { review.reviewTopics = []; review.reviewTags = ['只评分无评论']; return; }
+      if (!hasText(review)) { review.reviewTopics = []; review.reviewAspects = []; review.reviewTags = ['只评分无评论']; return; }
       const topics = reviewTopics(review);
       review.reviewTopics = topics;
-      review.reviewAspects = reviewAspects(review, topics);
+      // 只留打标必需字段，句子证据不写回，避免内存与序列化体积膨胀
+      review.reviewAspects = reviewAspects(review, topics).map((item) => ({ topic: item.topic, kind: item.kind, label: item.label }));
       review.reviewTags = reviewTagList(review, topics);
       tagged += 1;
     });
