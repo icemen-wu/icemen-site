@@ -76,6 +76,8 @@ header{position:sticky;top:0;z-index:40}
 .product-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .product-actions button{border:1px solid #dfe8f2;border-radius:999px;background:#f6faff;color:#4d76b4;font-size:10px;font-weight:600;padding:2px 9px;white-space:nowrap;cursor:pointer}
 .product-actions button:hover{background:#e9f1ff;border-color:#a9c2e4;color:#33579a}
+.product-actions a.action-link{border:1px solid #dfe8f2;border-radius:999px;background:#f6faff;color:#4d76b4;font-size:10px;font-weight:600;padding:2px 9px;white-space:nowrap;text-decoration:none;cursor:pointer}
+.product-actions a.action-link:hover{background:#e9f1ff;border-color:#a9c2e4;color:#33579a}
 .review-entry{display:block;color:#5277ba;font-size:10px;font-weight:650;text-align:left;padding:0 0 6px;border:0;background:none;cursor:pointer}
 .review-entry:hover{text-decoration:underline}
 .product-spec{font-size:10px;color:#617a9a;line-height:1.55;margin-top:3px}
