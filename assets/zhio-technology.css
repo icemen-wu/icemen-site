@@ -28,6 +28,7 @@ input,select{min-width:0}
 .panel{background:#fff;border:1px solid #e2eaf3;border-radius:14px;box-shadow:0 8px 24px rgba(52,81,117,.04);padding:18px 20px;min-width:0}
 .muted{color:var(--muted);font-size:11px}
 .tiny{font-size:10px;line-height:1.7}
+.filter-body>label>small.tiny{display:block;white-space:normal;word-break:break-word;color:#8b9cb3;font-size:10px;line-height:1.5;margin-top:-2px}
 
 /* 大板块快速切换 */
 .category-switcher{display:flex;flex-wrap:wrap;gap:7px;margin:0 0 16px}
