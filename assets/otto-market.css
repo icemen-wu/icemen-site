@@ -111,5 +111,28 @@ header{position:sticky;top:0;z-index:40}
 .product-table .summary-row td:nth-child(1),.product-table .summary-row td:nth-child(2){background:#eef3ff}
 .product-table tbody tr:hover .summary-row td:nth-child(1),.product-table tbody tr:hover .summary-row td:nth-child(2){background:#eef3ff}
 /* Reset-width button matches the adjacent page-size select height. */
+.sort{align-items:flex-end}
 .sort select,.sort button{height:33px;align-items:center}
 .sort button{display:inline-flex}
+.col-toggle-wrap{position:relative;display:inline-flex;align-items:flex-end}
+.columns-popover{position:absolute;top:calc(100% + 6px);right:0;z-index:50;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(24,36,59,.18);padding:10px 12px;min-width:190px;max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:7px}
+.columns-popover label{display:flex;align-items:center;gap:7px;font-size:12px;color:#33465f;cursor:pointer}
+.columns-popover label.disabled{color:#9aa7bb;cursor:not-allowed}
+.columns-popover input{margin:0}
+/* Hidden columns. */
+.product-table.hide-c0 th:nth-child(1),.product-table.hide-c0 td:nth-child(1){display:none}
+.product-table.hide-c1 th:nth-child(2),.product-table.hide-c1 td:nth-child(2){display:none}
+.product-table.hide-c2 th:nth-child(3),.product-table.hide-c2 td:nth-child(3){display:none}
+.product-table.hide-c3 th:nth-child(4),.product-table.hide-c3 td:nth-child(4){display:none}
+.product-table.hide-c4 th:nth-child(5),.product-table.hide-c4 td:nth-child(5){display:none}
+.product-table.hide-c5 th:nth-child(6),.product-table.hide-c5 td:nth-child(6){display:none}
+.product-table.hide-c6 th:nth-child(7),.product-table.hide-c6 td:nth-child(7){display:none}
+.product-table.hide-c7 th:nth-child(8),.product-table.hide-c7 td:nth-child(8){display:none}
+.product-table.hide-c8 th:nth-child(9),.product-table.hide-c8 td:nth-child(9){display:none}
+.product-table.hide-c9 th:nth-child(10),.product-table.hide-c9 td:nth-child(10){display:none}
+.product-table.hide-c10 th:nth-child(11),.product-table.hide-c10 td:nth-child(11){display:none}
+.product-table.hide-c11 th:nth-child(12),.product-table.hide-c11 td:nth-child(12){display:none}
+.product-table.hide-c12 th:nth-child(13),.product-table.hide-c12 td:nth-child(13){display:none}
+/* Summary row: first two frozen cells keep sticky left alignment. */
+.product-table .summary-row td:nth-child(1){position:sticky;left:0;z-index:3}
+.product-table .summary-row td:nth-child(2){position:sticky;left:64px;z-index:3;box-shadow:8px 0 10px -8px rgba(80,110,150,.22)}

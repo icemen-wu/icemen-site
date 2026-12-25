@@ -149,7 +149,7 @@
   let group=tableEl.querySelector('colgroup');if(!group){group=document.createElement('colgroup');tableEl.prepend(group);}
   group.innerHTML=defaults.map(()=>'<col>').join('');
   const cols=[...group.children];
-  const apply=()=>{cols.forEach((c,i)=>c.style.width=widths[i]+'px');tableEl.style.width=sum(widths)+'px';};
+  const apply=()=>{cols.forEach((c,i)=>c.style.width=widths[i]+'px');const total=sum(widths);tableEl.style.width=total+'px';tableEl.style.minWidth=total+'px';};
   const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(widths));}catch{}};
   tableEl.querySelectorAll('th').forEach((header,i)=>{
    if(header.querySelector('.column-resizer'))return;
@@ -164,6 +164,26 @@
   const reset=$('reset-columns');if(reset&&!reset.dataset.bound){reset.dataset.bound='1';reset.addEventListener('click',()=>{widths=[...defaults];apply();tableEl.querySelectorAll('.column-resizer').forEach((h,i)=>h.setAttribute('aria-valuenow',String(widths[i])));save();});}
   apply();
  }
+ const COLUMNS=[
+  ['img','主图'],['product','产品'],['brand','品牌 · 品类'],['topic','专题'],['price','标价 EUR'],['reviews','评论数'],['rating','评分'],['sales','预估销量'],['revenue','销售额 EUR'],['tags','卖点 / 评论标签'],['reviewEntry','评论查看 / 覆盖'],['specs','卖点与参数'],['source','来源']
+ ];
+ const HIDDEN_KEY='otto-market-product-cols-hidden-v1';
+ let hiddenCols=new Set();
+ try{const saved=JSON.parse(localStorage.getItem(HIDDEN_KEY));if(Array.isArray(saved))hiddenCols=new Set(saved.map(Number).filter(i=>Number.isInteger(i)&&COLUMNS[i]&&i>1));}catch{}
+ function applyColumnVisibility(){
+  const table=$('product-table')?.closest('table');if(!table)return;
+  COLUMNS.forEach((c,i)=>{const off=hiddenCols.has(i);table.classList.toggle('hide-c'+i,off);const col=table.querySelector('colgroup col:nth-child('+(i+1)+')');if(col)col.style.display=off?'none':'';});
+ }
+ function buildColumnPopover(){
+  const pop=$('columns-popover');if(!pop)return;
+  pop.innerHTML=COLUMNS.map((c,i)=>{const locked=i<=1,label=c[1],visible=!hiddenCols.has(i);return `<label class="${locked?'disabled':''}"><input type="checkbox" data-col="${i}" ${locked?'disabled':''} ${visible?'checked':''}>${esc(label)}</label>`;}).join('');
+  pop.querySelectorAll('input[data-col]').forEach(inp=>{inp.onchange=()=>{const i=Number(inp.dataset.col);if(i<=1)return;inp.checked?hiddenCols.delete(i):hiddenCols.add(i);try{localStorage.setItem(HIDDEN_KEY,JSON.stringify([...hiddenCols]));}catch{}applyColumnVisibility();};});
+ }
+ function initColumnToggle(){
+  const btn=$('toggle-columns'),pop=$('columns-popover');if(!btn||!pop)return;
+  btn.addEventListener('click',e=>{e.stopPropagation();pop.hidden=!pop.hidden;});
+  document.addEventListener('click',e=>{if(!e.target.closest('.col-toggle-wrap'))pop.hidden=true;});
+ }
  function renderProducts(){
   const [field,direction]=$('sort').value.split(':'),size=Number($('page-size').value);
   const rf=reviewFilters(),scoped=reviewMetricsActive(rf),metricMap=productReviewMetricMap(rows,rf,scoped),metricFor=p=>metricMap.get(p.key),metrics=rows.map(metricFor),reviewTotal=metrics.reduce((n,m)=>n+(C.numeric(m.count)?m.count:0),0),ratings=metrics.filter(m=>C.numeric(m.rating)).map(m=>m.rating),avgRating=ratings.length?ratings.reduce((a,b)=>a+b,0)/ratings.length:null;
@@ -176,7 +196,7 @@
   const scopeLabel=scoped?'当前评论筛选':'公开总量',revenueShown=revenueTotal>0?revenueTotal:null,summary=rows.length?`<tr class="summary-row"><td></td><td><strong>当前筛选汇总</strong><div class="product-sub">${num(rows.length)} 条链接；缺失字段不计入汇总</div></td><td></td><td></td><td></td><td><strong>${num(reviewTotal)}</strong><div class="product-sub">评论数合计</div></td><td><strong>${avgRating===null?'—':num(avgRating)}</strong><div class="product-sub">平均评分</div></td><td><strong>${num(salesTotal)}</strong><div class="product-sub">评论数×20</div></td><td><strong>${money(revenueShown)}</strong><div class="product-sub">销售额估算</div></td><td><div class="product-sub">筛选后实时更新；销售额按目录标价估算</div></td><td></td><td></td><td></td></tr>`:'';
   const visibleProducts=sorted.slice(page*size,(page+1)*size);
   $('product-table').innerHTML=summary+visibleProducts.map(p=>{const m=metricFor(p),label=m.scoped?'当前评论筛选':'公开总量';const sales=salesOf(m),revenue=revenueOf(p,m);const specsStr=Object.keys(activeSpecs).map(k=>p.specs[k]?.values?.length?`${activeSpecs[k][0]} ${p.specs[k].values.join('/')} ${activeSpecs[k][1]}`:'').filter(Boolean).join(' · ');const paramsStr=Array.isArray(p.parameters)&&p.parameters.length?p.parameters.map(x=>esc(x.label+'：'+x.value)).join(' · '):'';return `<tr><td><div class="product-main">${image(p)}</div></td><td><div data-title-key="${esc(p.key)}"><span class="product-title" title="${esc(p.title)}">${esc(p.titleZh||p.title)}</span><div class="title-translation-state product-sub"></div>${p.titleZh?`<details class="product-sub"><summary>德文原始标题</summary>${esc(p.title)}</details>`:''}<div class="product-sub">Artikel-Nr. ${esc(p.articleNumber||'未采到')}<br>原商品族 ${esc(p.productId)} · 原变体 ${esc(p.variationId||'未指定')}</div><div class="product-actions"><button data-product="${esc(p.id)}">买点与证据</button><button data-single="${esc(p.key)}">只看此链接</button>${p.href?`<a class="action-link" href="${esc(p.href)}" target="_blank" rel="noopener noreferrer">打开链接 ↗</a>`:''}</div></div></td><td><strong>${esc(p.brandNorm)}</strong><br>${esc(p.category)}<br><span class="muted">${esc(p.kind)}</span></td><td>${esc(p.topic||'—')}</td><td>${num(p.price)}${p.priceType==='starting'?' 起':''}${p.priceCaveat?`<div class="product-sub">${p.analysisPrice==null?'未纳入价格统计：':'价格来源：'}${esc(p.priceCaveat)}</div>`:''}</td><td>${num(m.count)}<div class="product-sub">${label}</div></td><td>${num(m.rating)}<div class="product-sub">${m.scoped?'按当前评论筛选平均值':esc(p.ratingBasis)}</div></td><td>${num(sales)}</td><td>${money(revenue)}</td><td><div class="chips">${C.displayTags(p,$('product-tag-mode').value).map(t=>{const k=C.tagKind(t);const cls=k==='negative'?'neg-chip':k==='positive'?'pos-chip':k==='score'?'score-chip':k==='neutral'?'neutral-chip':'selling-chip';return `<button class="chip ${cls}" data-tag="${esc(t.label)}" title="${esc(t.basis)}">${k==='negative'?'✕ ':k==='positive'?'✓ ':''}${esc(C.tagLabel(t.label))}${t.count?' · '+t.count:''}</button>`;}).join('')}</div></td><td><button class="review-entry" data-single="${esc(p.key)}" data-review-jump="1">查看此链接评论（${num(m.count)}）</button><div class="product-sub">${label} · ${esc(coverageText(p))}</div></td><td><div class="product-spec">规格：${specsStr||'数值参数未取得'}</div>${paramsStr?`<div class="product-spec">参数：${paramsStr}</div>`:''}${p.sellingPoints?`<div class="product-spec selling-points">具体卖点：${esc(p.sellingPoints)}</div>`:''}${p.differentiation?`<div class="product-spec">差异：${esc(p.differentiation)}</div>`:''}</td><td><a class="source-link" href="${esc(p.href)}" target="_blank" rel="noopener noreferrer">打开 OTTO ↗</a></td></tr>`;}).join('')||'<tr><td colspan="13" class="empty">没有匹配链接，调整筛选后再试。</td></tr>';
-  $('page-info').textContent=`第 ${page+1} / ${pages} 页 · ${num(rows.length)} 条`;$('prev').disabled=page===0;$('next').disabled=page>=pages-1;for(const b of $('product-table').querySelectorAll('[data-product]'))b.onclick=()=>openProduct(b.dataset.product);for(const b of $('product-table').querySelectorAll('[data-single]'))b.onclick=()=>{chosenLink=b.dataset.single;apply();if(b.dataset.reviewJump){activateTab('reviews-section');requestAnimationFrame(()=>$('reviews-section').scrollIntoView({block:'start'}));}};for(const b of $('product-table').querySelectorAll('[data-tag]'))b.onclick=()=>toggleTag(b.dataset.tag);bindProductSortHeaders();bindProductColumnWidths();refreshProductTranslations();scheduleProductTranslations();
+  $('page-info').textContent=`第 ${page+1} / ${pages} 页 · ${num(rows.length)} 条`;$('prev').disabled=page===0;$('next').disabled=page>=pages-1;for(const b of $('product-table').querySelectorAll('[data-product]'))b.onclick=()=>openProduct(b.dataset.product);for(const b of $('product-table').querySelectorAll('[data-single]'))b.onclick=()=>{chosenLink=b.dataset.single;apply();if(b.dataset.reviewJump){activateTab('reviews-section');requestAnimationFrame(()=>$('reviews-section').scrollIntoView({block:'start'}));}};for(const b of $('product-table').querySelectorAll('[data-tag]'))b.onclick=()=>toggleTag(b.dataset.tag);bindProductSortHeaders();bindProductColumnWidths();applyColumnVisibility();refreshProductTranslations();scheduleProductTranslations();
 }
  function matchedReviews(){const f=reviewFilters(),scope=JSON.stringify(f),sort=$('review-sort').value;if(reviewCache?.rows===rows&&reviewCache.scope===scope&&reviewCache.sort===sort)return reviewCache.value;const value=C.reviewFilter(data.reviews,rows,f).sort((a,b)=>((C.reviewDate(a)||'').localeCompare(C.reviewDate(b)||'')||a.id.localeCompare(b.id))*(sort==='oldest'?1:-1));reviewCache={rows,scope,sort,value};return value;}
  function renderReviews(){
@@ -242,6 +262,7 @@
  $('export-reviews-all').onclick=()=>exportReviews(true);
  $('export-reviews').onclick=()=>exportReviews(false);
  $('product-tag-mode').onchange=renderProducts;
+ buildColumnPopover();initColumnToggle();
  $('review-language').onchange=languageChanged;
  $('translate-all').onclick=()=>{$('review-language').value='zh';languageChanged();};
  $('translation-retry').onclick=()=>{liveTranslate=true;translator.retry();languageChanged();};
