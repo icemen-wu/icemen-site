@@ -2,7 +2,7 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const A = window.ZhioAnalytics;
-  const DATA_VERSION = '20261225-zhio10';
+  const DATA_VERSION = '20261225-zhio11';
   const PLAN_KEY = 'zhio-filter-plans-v1';
   const TAG_MODE_KEY = 'zhio-product-tag-display';
   const COLUMN_KEY = 'zhio-product-column-widths-v1';
@@ -868,8 +868,8 @@
     const chipBtn = (tag, count) => `<button type="button" class="review-tag kind-${A.tagKind(tag)}${state.filterTags.includes(tag) ? ' selected' : ''}" data-review-tag="${escapeHtml(tag)}" aria-pressed="${state.filterTags.includes(tag)}" title="${escapeHtml(tag)}"><b>${A.tagKind(tag) === 'neg' ? '✕ ' : A.tagKind(tag) === 'pos' ? '✓ ' : ''}${escapeHtml(A.displayTag(tag))}</b><em>${fmtNum(count)}</em></button>`;
     const groupOf = (kind) => [...counts].filter(([tag]) => A.tagKind(tag) === kind).sort((a, b) => b[1] - a[1]);
     $('reviews-tags').innerHTML = [
-      { kind: 'neg', title: '中差评标签', note: '✕ 具体故障现象' },
-      { kind: 'pos', title: '好评标签', note: '✓ 好评与中性提及' },
+      { kind: 'neg', title: '中差评标签', note: '✕ 具体到部件与故障' },
+      { kind: 'pos', title: '好评标签', note: '✓ 具体到优点' },
       { kind: 'score', title: '只评分无评论', note: '未提供文字' },
       { kind: 'unknown', title: '未归类主题', note: '有文字未命中主题' }
     ].map((group) => {
