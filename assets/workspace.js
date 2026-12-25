@@ -245,7 +245,7 @@
     if(item.view){row.classList.add('file-tool');select.setAttribute('aria-label','打开'+item.name);select.removeAttribute('aria-pressed');}
     const star = make('button', 'icon-button favorite-button' + (favorites.has(item.id) ? ' is-favorite' : '')); star.type = 'button'; star.title = favorites.has(item.id) ? '取消收藏' : '收藏'; star.setAttribute('aria-label', (favorites.has(item.id) ? '取消收藏' : '收藏') + item.name); star.setAttribute('aria-pressed', String(favorites.has(item.id))); star.append(icon('star')); star.addEventListener('click', () => toggleFavorite(item.id));
     const actions = make('div', 'file-actions'), rename = make('button', 'file-update tool-card-edit', '编辑'), update = make('button', 'file-update', '更新'), remove = make('button', 'file-update file-delete', '删除');
-    rename.type='button';rename.setAttribute('aria-label','编辑'+item.name);rename.disabled=fileActionBusy();rename.hidden=!fileEditing||item.id.startsWith('builtin-');rename.addEventListener('click',()=>openToolEditor(item.id));
+    rename.type='button';rename.setAttribute('aria-label','编辑'+item.name);rename.disabled=fileActionBusy();rename.hidden=!fileEditing;rename.addEventListener('click',()=>openToolEditor(item.id));
     update.type = 'button'; update.setAttribute('aria-label', '更新' + item.name); update.disabled = fileActionBusy();
     remove.type = 'button'; remove.setAttribute('aria-label', '删除' + item.name); remove.disabled = fileActionBusy();
     update.addEventListener('click', () => openUpload('update', item.id)); remove.addEventListener('click', () => openDelete(item.id)); actions.append(rename);if(!item.view)actions.append(update, remove);actions.append(star);
@@ -347,7 +347,7 @@
     return result;
   }
   function openToolEditor(moduleId){
-    if(!unlocked||fileActionBusy())return;const item=modules.find(entry=>entry.id===moduleId);if(!item||item.id.startsWith('builtin-'))return;
+    if(!unlocked||fileActionBusy())return;const item=modules.find(entry=>entry.id===moduleId);if(!item)return;
     editingToolId=moduleId;editRequestId='';editExpectedHead='';$('tool-card-name').value=item.name;$('tool-card-description').value=item.description||'';
     const span=item.cardSize?.span||Math.max(1,Math.min(3,item.cardSize?.width||1))*4,width=$('tool-card-width'),height=$('tool-card-height');
     width.querySelector('.custom-size')?.remove();height.querySelector('.custom-size')?.remove();
