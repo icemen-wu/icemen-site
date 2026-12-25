@@ -43,7 +43,7 @@
   return {links:products.length,families:unique(products.map(p=>p.productId)).length,brands:unique(products.filter(p=>p.brandKnown).map(p=>p.brandNorm)).length,categories:unique(products.map(p=>p.category)).length,prices:prices.length,min:prices.length?Math.min(...prices):null,max:prices.length?Math.max(...prices):null,median:median(prices),reviewCoverage:counts.length,reviews:counts.length?counts.reduce((s,p)=>s+p.reviews,0):null,ratingCoverage:products.filter(p=>numeric(p.rating)).length};
  }
  function groups(products,field){return unique(products.map(p=>p[field])).map(label=>{const rows=products.filter(p=>p[field]===label);return {label,...stats(rows),tags:tagStats(rows).slice(0,4)};}).sort((a,b)=>b.links-a.links||a.label.localeCompare(b.label,'zh'));}
- function tagStats(products){const labels=unique(products.flatMap(p=>p.tags.map(t=>t.label)));return labels.map(label=>{const rows=products.filter(p=>p.tags.some(t=>t.label===label));return {label,reviewCount:unique(rows.flatMap(p=>p.tags.filter(t=>t.label===label).flatMap(t=>t.reviewIds||[]))).length,count:rows.length,share:products.length?rows.length/products.length:0,...stats(rows)};}).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label,'zh'));}
+ function tagStats(products){const labels=unique(products.flatMap(p=>p.tags.map(t=>t.label)));return labels.map(label=>{const rows=products.filter(p=>p.tags.some(t=>t.label===label));const src=products.flatMap(p=>p.tags).find(t=>t.label===label);return {label,reviewDerived:Boolean(src?.reviewDerived),kind:src?.kind,reviewCount:unique(rows.flatMap(p=>p.tags.filter(t=>t.label===label).flatMap(t=>t.reviewIds||[]))).length,count:rows.length,share:products.length?rows.length/products.length:0,...stats(rows)};}).sort((a,b)=>b.count-a.count||a.label.localeCompare(b.label,'zh'));}
  function stock(rows){const known=rows.filter(p=>numeric(p.reviews));return {links:rows.length,coverage:known.length,value:known.length?known.reduce((s,p)=>s+p.reviews,0):null};}
  function comparableDelta(before,after){
   const previous=new Map(before.map(p=>[p.key,p]));let count=0,sum=0,declines=0;
@@ -137,6 +137,7 @@
  // Display tags represent topics once, regardless of sentiment. Legacy tags remain readable.
  const isReviewTag=label=>/^评论(?:标签|关注|认可|购买理由)·|^(?:好评|差评)·/.test(label)||String(label||'').endsWith('只评分无评论');
  const tagLabel=label=>String(label||'').replace(/^(?:评论(?:标签|关注|认可|购买理由)|好评|差评)·/,'');
+ const tagIsReview=tag=>Boolean(tag?.reviewDerived)||isReviewTag(tag?.label);
  const tagKind=tag=>{const l=tag?.label||'';if(/^差评·/.test(l))return 'negative';if(/^好评·/.test(l))return 'positive';if(l.endsWith('只评分无评论'))return 'score';return tag?.reviewDerived?'neutral':'selling';};
  const reviewLabelCache=new WeakMap();
  function reviewLabels(r){
@@ -191,7 +192,7 @@
   const schema=document?.schema;if(schema!=='otto-market-image-recovery-v1'&&schema!=='otto-category-images-v1')return products;
   const entries=new Map((document.entries||[]).map(e=>[e.key,e]));
   return products.map(p=>{const entry=entries.get(p.key);if(p.image||p.imageUrl||!entry||entry.productId!==p.productId)return p;let image=entry.image;if(!image&&schema==='otto-category-images-v1'&&entry.imageUrl){const match=String(entry.imageUrl).match(/otto\/([0-9a-f-]{36})/i);if(match)image='recovered-boxspring-'+match[1]+'.jpg';}return /^recovered-[\w-]+\.(?:jpg|png|webp)$/.test(image||'')?{...p,image,imageMatch:entry.match,imageEvidence:entry}:p;});
- } const api={articleNumber,searchTerms,matchesAny,uniqueProducts,trendOptions,resolveTargets,mergeImages,isReviewTag,tagLabel,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,reviewSentimentEntries,enrichReviewTags};
+ } const api={articleNumber,searchTerms,matchesAny,uniqueProducts,trendOptions,resolveTargets,mergeImages,isReviewTag,tagLabel,tagIsReview,reviewLabels,displayTags,reviewTagStats,enrichDisplayTags,reportState,reportHash,parseReportState,numeric,inRange,median,filter,stats,groups,tagStats,trend,comparableDelta,sortProducts,reviewDate,reviewCity,reviewFilter,reviewCityStats,reviewTrend,reviewInsights,reviewSentimentEntries,enrichReviewTags};
  api.tagKind=tagKind;
  root.OttoMarketCore=api;if(typeof module==='object')module.exports=api;
 })(window);
